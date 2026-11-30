@@ -7,6 +7,8 @@ Either way a 5-hour window read long ago says nothing about now: a window counts
 reset, and with no recent week figure the widget falls back to the Hub's own numbers.
 """
 import json
+import sys
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -102,17 +104,26 @@ def _let_claude_renew() -> bool:
         return False
 
 
+def _credentials():
+    # The Hub also calls this module, without widget_mac.py's Keychain adapter.
+    if sys.platform == "darwin" and isinstance(CREDENTIALS, Path):
+        result = subprocess.run(["/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+                                capture_output=True, text=True, timeout=10, check=True)
+        return json.loads(result.stdout)["claudeAiOauth"]
+    return json.loads(CREDENTIALS.read_text(encoding="utf-8"))["claudeAiOauth"]
+
+
 def refresh_from_account(path: Path = USAGE, timeout: float = 8) -> bool:
     """Asks the Claude account for the usage figures, with the sign-in Claude Code keeps on this PC. True when saved.
 
     Only the short-lived access token is read and it only goes to api.anthropic.com. The refresh token is never touched:
     renewing it would sign Claude Code itself out. When the access token has run out, this waits for Claude Code to renew it."""
     try:
-        oauth = json.loads(CREDENTIALS.read_text(encoding="utf-8"))["claudeAiOauth"]
+        oauth = _credentials()
         if oauth.get("expiresAt") and oauth["expiresAt"] / 1000 <= time.time():
             if not _let_claude_renew():
                 return False
-            oauth = json.loads(CREDENTIALS.read_text(encoding="utf-8"))["claudeAiOauth"]
+            oauth = _credentials()
             if oauth.get("expiresAt") and oauth["expiresAt"] / 1000 <= time.time():
                 return False
         token = oauth["accessToken"]
@@ -120,7 +131,7 @@ def refresh_from_account(path: Path = USAGE, timeout: float = 8) -> bool:
                                                          "Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as res:
             limits = rate_limits_from_account(json.load(res))
-    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError, subprocess.SubprocessError):
         return False
     if "seven_day" not in limits:
         return False

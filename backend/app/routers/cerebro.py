@@ -32,7 +32,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import codex_watch, crew
+from .. import codex_watch, crew, limits
 from ..db import get_db
 from ..db import SessionLocal
 from ..models import Approval, BrainMessage, Memory, Notification, Plan, Task, User
@@ -164,10 +164,19 @@ async def cerebro(user: User = Depends(current_user), db: AsyncSession = Depends
     state = await company(db, user)
     await db.commit()   # nothing more from the database: let the lock go before reading files
     here = user.username.lower() == await _owner_login()
-    return {"now": round(time.time()), "people": people, "sessions": office["sessions"], "film": office["film"],
+    gpt = await asyncio.to_thread(codex_watch.threads, 24) if here else []
+    quotas = {"claude": limits.plan(), "codex": codex_watch.usage(gpt)} if here else {}
+    return {"now": round(time.time()), "quotas": quotas, "people": people, "sessions": office["sessions"], "film": office["film"],
             "pulse": {**{k: len(state[k]) for k in ("tasks", "mine", "blocked", "late", "approvals", "plans")}, "unread": state["unread"]},
-            "chatgpt": codex_watch.threads() if here else [], "asks": codex_watch.jobs() if here else [],
+            "chatgpt": gpt, "asks": codex_watch.jobs() if here else [],
             "chatgpt_ready": bool(codex_watch.cli()) if here else False, "here": here}
+
+
+@router.post("/cerebro/refresh")
+async def refresh_readings(user: User = Depends(current_user)):
+    if user.username.lower() != await _owner_login():
+        raise HTTPException(403, "Os limites locais só se verificam no computador da própria pessoa.")
+    return await limits.refresh_here()
 
 
 @router.post("/cerebro/plan")

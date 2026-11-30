@@ -6,6 +6,7 @@ Also the one way the Cérebro talks to ChatGPT: `ask()` runs the Codex CLI that 
 (it may read, never change a file), and the conversation it makes shows up here like any other.
 """
 import json
+from datetime import datetime
 import os
 import re
 import shutil
@@ -49,9 +50,37 @@ def _path(sid: str) -> Path | None:
     return _paths.get(sid)
 
 
+def _events_backwards(path: Path):
+    """Walk complete records backwards; lifecycle events may precede the visible tail."""
+    with path.open("rb") as f:
+        f.seek(0, 2)
+        pos, pending = f.tell(), b""
+        while pos:
+            size = min(pos, 65536)
+            pos -= size
+            f.seek(pos)
+            parts = (f.read(size) + pending).split(b"\n")
+            pending = parts[0]
+            for line in reversed(parts[1:]):
+                # Only lifecycle and quota events; skip huge tool output lines.
+                if b'"event_msg"' not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                    if row.get("type") == "event_msg":
+                        yield row
+                except (ValueError, AttributeError):
+                    continue
+        if pending:
+            try:
+                yield json.loads(pending)
+            except ValueError:
+                pass
+
+
 def _read(path: Path) -> dict:
     """What a conversation says, from its last 256 KB (and its first line, for the folder it works in)."""
-    out = {"asked": "", "answer": "", "tools": [], "working": False, "cwd": "", "model": "", "steps": []}
+    out = {"asked": "", "answer": "", "tools": [], "working": False, "cwd": "", "model": "", "steps": [], "rate_limits": None, "limits_at": None, "state_known": False}
     try:
         with open(path, "rb") as f:
             first = f.readline()
@@ -65,6 +94,25 @@ def _read(path: Path) -> dict:
         out["cwd"] = str(meta.get("cwd") or "")
     except (ValueError, AttributeError):
         pass
+    # A long turn can push task_started outside TAIL. Find its latest lifecycle
+    # event independently, and stop once both lifecycle and quota are known.
+    try:
+        for row in _events_backwards(path):
+            event = row.get("payload") or {}
+            sub = event.get("type")
+            if not out["state_known"] and sub in ("task_started", "task_complete", "task_completed", "turn_aborted"):
+                out["working"] = sub == "task_started"
+                out["state_known"] = True
+            if out["rate_limits"] is None and sub == "token_count" and event.get("rate_limits"):
+                out["rate_limits"] = event["rate_limits"]
+                try:
+                    out["limits_at"] = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00")).timestamp()
+                except (KeyError, ValueError, TypeError):
+                    pass
+            if out["state_known"] and out["rate_limits"] is not None:
+                break
+    except OSError:
+        pass
     for line in lines:
         try:
             r = json.loads(line)
@@ -77,18 +125,14 @@ def _read(path: Path) -> dict:
         at = r.get("timestamp") or ""
         if kind == "turn_context" and p.get("model"):
             out["model"] = str(p["model"])
-        if kind == "event_msg" and sub == "task_started":
-            out["working"] = True
-        elif kind == "event_msg" and sub in ("task_complete", "turn_aborted"):
-            out["working"] = False
-        elif kind == "response_item" and sub == "message":
+        if kind == "response_item" and sub == "message":
             text = _text(p.get("content")).strip()
             if not text or text.startswith("<"):   # the environment and instructions the app sends by itself
                 continue
             if p.get("role") == "user":
                 out["asked"] = _cut(text, 2000)
                 out["steps"].append([at, "pediu: " + _cut(text, 140)])
-            elif p.get("role") == "assistant":
+            elif p.get("role") == "assistant" and p.get("channel") != "analysis":
                 out["answer"] = _cut(text, 1200)
                 out["steps"].append([at, "respondeu: " + _cut(text, 140)])
         elif kind == "response_item" and sub in ("custom_tool_call", "function_call"):
@@ -121,7 +165,15 @@ def threads(limit: int = 8) -> list[dict]:
             latest[r["id"]] = r
     out = []
     now = time.time()
-    for sid, r in sorted(latest.items(), key=lambda kv: kv[1].get("updated_at") or "", reverse=True)[:limit * 2]:
+    candidates = []
+    for sid, row in latest.items():
+        path = _path(sid)
+        try:
+            if path:
+                candidates.append((path.stat().st_mtime, sid, row, path))
+        except OSError:
+            continue
+    for mtime, sid, r, path in sorted(candidates, reverse=True):
         path = _path(sid)
         if not path:
             continue
@@ -135,8 +187,9 @@ def threads(limit: int = 8) -> list[dict]:
         data = hit[1]
         working = data["working"] and now - mtime < 15 * 60   # a conversation closed half way says nothing for long
         out.append({"id": sid, "name": _cut(r.get("thread_name") or "Conversa", 80), "updated_at": round(mtime),
-                    "state": "working" if working else "idle", "project": Path(data["cwd"]).name if data["cwd"] else "",
+                    "state": "working" if working else "stalled" if data["working"] else "idle", "project": Path(data["cwd"]).name if data["cwd"] else "",
                     "asked": data["asked"], "answer": data["answer"], "tools": data["tools"], "model": data["model"],
+                    "rate_limits": data["rate_limits"], "limits_at": data["limits_at"],
                     "steps": [{"at": s[0], "text": s[1]} for s in data["steps"]],
                     "from_brain": any(j.get("sid") == sid for j in _jobs.values())})
         if len(out) >= limit:
@@ -180,3 +233,24 @@ def ask(prompt: str, job_id: str) -> dict:
 
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True, "job": job_id}
+
+
+def usage(rows=None, now=None) -> dict:
+    """Observed Codex plan quotas, never a fabricated ChatGPT chat allowance."""
+    now = time.time() if now is None else now
+    rows = threads(32) if rows is None else rows
+    hit = max((r for r in rows if r.get("limits_at") and r.get("rate_limits")),
+              key=lambda r: r["limits_at"], default=None)
+    out = {"five": None, "week": None, "five_reset": None, "week_reset": None,
+           "saved_at": hit["limits_at"] if hit else None, "source": "Codex · registo local"}
+    if not hit:
+        return out
+    for key, window in (("five", "primary"), ("week", "secondary")):
+        data = hit["rate_limits"].get(window) or {}
+        pct, reset = data.get("used_percent"), data.get("resets_at")
+        expected = 300 if key == "five" else 10080
+        if data.get("window_minutes") != expected:
+            continue
+        if isinstance(pct, (int, float)) and 0 <= pct <= 100 and now - hit["limits_at"] < 3600 and (not reset or reset > now):
+            out[key], out[key + "_reset"] = pct, reset
+    return out

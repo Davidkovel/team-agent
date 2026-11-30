@@ -84,7 +84,8 @@
       <div class="cb-now" id="cb-list"></div>${chatBlock()}</div>`;
     return `<div id="cb" class="cb">
       ${ui.head("", t("Cérebro"), t("Todas as IAs da empresa, ao vivo. Fala com ele: escolhe a melhor IA e põe-na a trabalhar."),
-        `<span class="cb-count" id="cb-count"></span><button type="button" class="btn sm" id="cb-pip" title="${esc(t("Uma janela pequena, por cima de tudo, enquanto trabalhas"))}">${svgPip()}${esc(t("Janela flutuante"))}</button>`)}
+        `<span class="cb-count" id="cb-count"></span><button type="button" class="btn sm" id="cb-refresh">Verificar limites</button><button type="button" class="btn sm" id="cb-pip" title="${esc(t("Uma janela pequena, por cima de tudo, enquanto trabalhas"))}">${svgPip()}${esc(t("Janela flutuante"))}</button>`)}
+      <div class="cb-telemetry" id="cb-telemetry"></div>
       <nav class="cb-pulse" id="cb-pulse" aria-label="${esc(t("A empresa agora"))}"></nav>
       <div class="cb-grid">
         <section class="cb-left">
@@ -124,17 +125,18 @@
   function gptRow(g, ask) {
     const id = ask ? `a${g.id}` : `g${g.id}`;
     const open = st.open === id;
-    const state = ask ? g.state : g.state === "working" ? "working" : "idle";
-    const tone = state === "working" ? "ok" : state === "failed" ? "bad" : "idle";
+    const state = g.state;
+    const tone = state === "working" ? "ok" : state === "failed" || state === "stalled" ? "bad" : "idle";
     const answer = ask ? g.answer || g.error : g.answer;
     return `<article class="cb-row ${open ? "open" : ""}" data-open="${id}">
       <div class="cb-row-top">${appIcon("ChatGPT", "sm")}
         <div class="cb-row-main"><div class="cb-row-who"><b>ChatGPT</b><span>${esc(ask ? t("pedido pelo Cérebro") : g.project || "")}</span>
-          <em class="${tone}">${esc(state === "working" ? t("A pensar") : state === "failed" ? t("Falhou") : t("Respondeu"))}, ${esc(ago(ask ? g.at : g.updated_at))}</em></div>
+          <em class="${tone}">${esc(state === "working" ? t("A pensar") : state === "failed" ? t("Falhou") : state === "stalled" ? t("Sem sinal recente") : t("Livre"))}, ${esc(ago(ask ? g.at : g.updated_at))}</em></div>
           <h4>${esc((ask ? g.prompt : g.name) || "")}</h4>
           ${answer && !open ? `<p class="cb-clip">${esc(answer)}</p>` : ""}</div></div>
       ${open ? `<div class="cb-detail">${!ask && g.asked ? `<h5>${esc(t("Pedido"))}</h5><pre>${esc(g.asked)}</pre>` : ""}
         ${answer ? `<h5>${esc(t("Resposta"))}</h5><pre>${esc(answer)}</pre>` : ""}
+        ${!ask && g.model ? `<p class="cb-meta">${esc(g.model)}</p>` : ""}
         ${!ask && (g.steps || []).length ? `<h5>${esc(t("Passos"))}</h5>${trail(g.steps.map((x) => ({ at: isoS(x.at), text: x.text, engine: "" })))}` : ""}</div>` : ""}
     </article>`;
   }
@@ -151,15 +153,21 @@
     const busy = busyCount();
     if ($("cb-count")) paint($("cb-count"), `<i class="${busy ? "on" : ""}"></i>${busy} ${esc(t(busy === 1 ? "IA a trabalhar" : "IAs a trabalhar"))}`);
     if (MINI) {   // the small window: only who works now, one line each
-      const now = wins.filter((s) => s.state === "working" || s.state === "waiting").slice(0, 3);
+      const now = [...wins.filter((s) => s.state === "working" || s.state === "waiting"),
+        ...d.chatgpt.filter((g) => g.state === "working").map((g) => ({...g, name: "ChatGPT", topic: g.name, links: [], codex: true}))].slice(0, 6);
       paint($("cb-list"), now.length ? now.map((s) => `<div class="cb-nowrow">${face(s.name, "xs")}<b>${esc(s.name)}</b><span>${esc(s.topic || s.project || "")}</span>
-        <span class="cb-nowais">${["Claude Code", ...(s.links || [])].slice(0, 4).map((n) => appIcon(n, "xxs")).join("")}</span><i class="cb-st ${(STATE[s.state] || ["", "idle"])[1]}"></i></div>`).join("")
+        <span class="cb-nowais">${[s.codex ? "ChatGPT" : "Claude Code", ...(s.links || [])].slice(0, 4).map((n) => appIcon(n, "xxs")).join("")}</span><i class="cb-st ${(STATE[s.state] || ["", "idle"])[1]}"></i></div>`).join("")
         : `<p class="cb-quiet">${esc(t("Nenhuma IA a trabalhar agora."))}</p>`);
       return;
     }
     document.querySelectorAll("#cb-seg button").forEach((b) => b.classList.toggle("on", b.dataset.tab === st.tab));
     let html;
-    if (st.tab === "agora") html = wins.length ? `<div class="cb-group">${wins.slice(0, 16).map(winRow).join("")}</div>` : ui.empty("bot", "Nenhuma janela do Claude aberta", "Fala com o Cérebro e ele abre uma.");
+    if (st.tab === "agora") {
+      const rows = [...wins.map((s) => ({state: s.state, at: isoS(s.updated_at), html: winRow(s)})),
+        ...d.chatgpt.map((g) => ({state: g.state, at: g.updated_at, html: gptRow(g, false)}))];
+      rows.sort((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4) || b.at - a.at);
+      html = rows.length ? `<div class="cb-group">${rows.map((r) => r.html).join("")}</div>` : ui.empty("bot", "Nenhuma conversa detetada", "As conversas locais aparecem aqui quando trabalhas no Claude ou no Codex.");
+    }
     else if (st.tab === "gpt") {
       const rows = [...(d.asks || []).map((a) => gptRow(a, true)), ...d.chatgpt.map((g) => gptRow(g, false))];
       html = !d.here ? ui.empty("chat", "O ChatGPT vê-se no PC de cada um", "Aqui só aparece o deste computador.")
@@ -234,10 +242,10 @@
     const el = $("cb-pulse"), d = st.data;
     if (!el || !d || !d.pulse) return;
     const p = d.pulse, wins = live();
-    const busy = wins.filter(working).length, wait = wins.filter((s) => s.state === "waiting").length;
+    const busy = busyCount(), wait = wins.filter((s) => s.state === "waiting").length;
     const cell = (n, label, href, tone = "") => `<a class="cb-pv ${n && tone ? tone : ""}" href="${href}"><b>${Number(n).toLocaleString("pt-PT")}</b><span>${esc(t(label))}</span></a>`;
     paint(el, [
-      cell(busy, busy === 1 ? "janela a trabalhar" : "janelas a trabalhar", "#/escritorio", "ok"),
+      cell(busy, busy === 1 ? "IA a trabalhar" : "IAs a trabalhar", "#/cerebro", "ok"),
       cell(wait, "à espera de resposta", "#/escritorio", "warn"),
       cell(p.tasks, p.tasks === 1 ? "tarefa aberta" : "tarefas abertas", "#/tarefas"),
       cell(p.mine, p.mine === 1 ? "é tua" : "são tuas", "#/tarefas"),
@@ -337,7 +345,9 @@
     st.raf = requestAnimationFrame(loop);
     if (document.hidden) return;
     const quiet = !st.data || !busyCount();
-    if (quiet && now - lastT < 1000 / 30 - 2) return;   // 60 fps while an AI works, 30 when all is quiet
+    if (quiet && !st.redraw) return;
+    if (!quiet && now - lastT < 1000 / 24 - 2) return;
+    st.redraw = false;   // 60 fps while an AI works, 30 when all is quiet
     lastT = now;
     frame(now);
   }
@@ -578,11 +588,27 @@
   }
 
   /* ---------- data ---------- */
+  function paintTelemetry(error = "") {
+    const el = $("cb-telemetry");
+    if (!el) return;
+    const d = st.data;
+    const status = error ? `<span class="cb-sync bad">Ligação interrompida · a tentar novamente</span>`
+      : `<span class="cb-sync">Hub ligado · atualização a cada 3 s · ${esc(ago(d.now))}</span>`;
+    const reset = (at) => at ? new Date(at * 1000).toLocaleString("pt-PT", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "";
+    const card = (name, data, source) => `<section class="cb-quota"><header><b>${esc(name)}</b><small>${esc(source)}</small></header>
+      ${[["five", "Sessão · 5 h"], ["week", "Semana"]].map(([k, label]) => {
+        const v = data?.[k];
+        return `<div class="cb-quota-line"><span>${label}</span><strong>${v == null ? "Sem dados" : `${esc(v)}%`}</strong></div>
+          <div class="cb-meter" role="meter" aria-label="${esc(name + " " + label)}" aria-valuemin="0" aria-valuemax="100" ${v == null ? 'aria-valuetext="Sem dados"' : `aria-valuenow="${Number(v)}"`}><i style="width:${v == null ? 0 : Math.min(100, Math.max(0, Number(v)))}%"></i></div>
+          ${data?.[k + "_reset"] ? `<small>Renova ${esc(reset(data[k + "_reset"]))}</small>` : ""}`;
+      }).join("")}<footer>${data?.saved_at ? `Lido ${esc(ago(data.saved_at))}` : "Sem leitura recente"}</footer></section>`;
+    paint(el, `${status}${d?.here ? `<div class="cb-quotas">${card("Claude", d.quotas?.claude, "Plano · conta Claude")}${card("ChatGPT / Codex", d.quotas?.codex, "Limites do Codex · registo local")}</div>` : ""}`);
+  }
   async function load() {
     if (!$("cb")) return;
     try { st.data = await api("/api/cerebro"); }
-    catch (e) { if (!st.data && !MINI) paint($("cb-list"), ui.error(e.message)); return; }
-    layout(); paintCore(); paintRight(); paintPulse();
+    catch (e) { paintTelemetry(e.message); if (!st.data && !MINI) paint($("cb-list"), ui.error(e.message)); return; }
+    st.redraw = true; layout(); paintCore(); paintRight(); paintPulse(); paintTelemetry();
   }
 
   HUB_VIEWS.cerebro = async function () {
@@ -591,6 +617,14 @@
     paintToggles();
     const root = $("cb");
     root.addEventListener("click", (e) => {
+      if (e.target.closest("#cb-refresh")) {
+        const b = $("cb-refresh"); b.disabled = true; b.textContent = "A verificar…";
+        api("/api/cerebro/refresh", {method: "POST"}).then((r) => {
+          if (!r.fresh) note(t("Sem nova leitura do Claude. O Codex atualiza os limites ao receber uma resposta."));
+          return load();
+        }).catch((e) => note(e.message)).finally(() => { b.disabled = false; b.textContent = "Verificar limites"; });
+        return;
+      }
       const seg = e.target.closest("[data-tab]");
       if (seg) { st.tab = seg.dataset.tab; paintRight(); return; }
       const a = e.target.closest("[data-act]");
@@ -625,7 +659,7 @@
       if (e.key.toLowerCase() === "m" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) { e.preventDefault(); if (st.rec) stopRec(); else startRec(); }
     };
     document.addEventListener("keydown", keys);
-    new ResizeObserver(() => { st.sig = ""; layout(); }).observe($("cb-stage"));
+    new ResizeObserver(() => { st.sig = ""; st.redraw = true; layout(); }).observe($("cb-stage"));
     if (window.speechSynthesis) speechSynthesis.getVoices();
     await Promise.all([load(), loadChat()]);
     cancelAnimationFrame(st.raf); st.raf = requestAnimationFrame(loop);

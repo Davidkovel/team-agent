@@ -3,6 +3,7 @@
     cd widget && ../.venv/Scripts/python -m pytest tests -q
 """
 import json
+from pathlib import Path
 import time
 
 from team_widget.limits import claude_plan_usage, rate_limits_from_account, save_rate_limits
@@ -125,3 +126,17 @@ def test_the_hub_is_started_only_once_however_many_ask(monkeypatch, tmp_path):
     started.clear()
     monkeypatch.setattr(hub, "STARTING_FOR", 1)
     assert hub.start_local_server("http://127.0.0.1:8000") is False and started == []   # it waits for that one, it does not start a second
+
+
+def test_mac_account_reader_uses_keychain(monkeypatch):
+    from team_widget import limits
+    from types import SimpleNamespace
+    calls = []
+    monkeypatch.setattr(limits.sys, "platform", "darwin")
+    monkeypatch.setattr(limits, "CREDENTIALS", Path("unused.json"))
+    def run(args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(stdout='{"claudeAiOauth":{"accessToken":"test-only"}}')
+    monkeypatch.setattr(limits.subprocess, "run", run)
+    assert limits._credentials()["accessToken"] == "test-only"
+    assert calls[0][0] == "/usr/bin/security"

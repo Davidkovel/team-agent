@@ -25,6 +25,14 @@ def view(user: User = Depends(viewer)):
     return DESK.out()
 
 
+@router.get("/widget")
+def widget(request: Request):
+    """The widget's Copy Trading card (no sign-in: this PC, or a widget with the team key)."""
+    from .local import local_or_team_key
+    local_or_team_key(request)
+    return DESK.widget()
+
+
 @router.get("/alert")
 def alert(after: int = 0, user: User = Depends(viewer)):
     """The alerts after this id (the corner of the Hub asks on each live event). after=0: only the newest id."""

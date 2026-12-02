@@ -744,6 +744,21 @@ class Desk:
                 "claude": {"today": day[0], "cost": day[1], "cap": self.cfg("cap")},
                 "unread": sum(1 for p in self.st["posts"] if p["read"] is None)}
 
+    def widget(self) -> dict:
+        """A few words for the widget: the trade in play (or the wait and the nearest level) and his score."""
+        live = [t for t in self.st["trades"] if t.get("status") in ("aberta", "pendente")]
+        g = self.price.get("gc_now")
+        lv = [x for x in self.st["levels"] if time.time() - _ts(x["at"]) <= 72 * 3600]
+        near = min(lv, key=lambda x: abs(x["preco"] - g)) if lv and g else None
+        st = stats(self.st["trades"])
+        tr = max(live, key=lambda t: t["at"]) if live else None
+        return {"ok": True, "xau": self.price.get("xau"),
+                "trade": {"lado": tr["lado"], "entrada": tr["entrada"], "xau": self.to_xau(tr["entrada"]), "status": tr["status"],
+                          "r": tr.get("r")} if tr else None,
+                "nivel": {"preco": near["preco"], "xau": self.to_xau(near["preco"]), "dist": round(near["preco"] - g, 1)} if near else None,
+                "acerto": st["acerto"], "r": st["r"], "n": st["n"],
+                "ultimo": (self.st["alerts"][-1]["title"] if self.st["alerts"] else None)}
+
     def _trade_out(self, t: dict) -> dict:
         x = self.to_xau
         return {**{k: v for k, v in t.items() if not k.startswith("_")},

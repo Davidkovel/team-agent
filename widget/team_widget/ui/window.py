@@ -2527,6 +2527,7 @@ class WidgetWindow(QWidget):
         self._expander = None
         self._week, self._week_seen = None, None  # what is being touched right now, from the Hub on this computer
         self._fn, self._fn_seen = None, None      # the FundedNext card (the Hub's /api/fundednext/widget)
+        self._cp, self._cp_seen = None, None      # the Copy Trading card (the Hub's /api/copy/widget)
         self._live, self._live_seen = None, None  # what each partner is doing (the Hub's /api/local/live)
         self._fast = False          # the tokens are on the screen: the Hub is asked every 4 s instead of 8
         self._token_center = None   # the token central's window (tokens.py), made the first time it is opened
@@ -2781,6 +2782,18 @@ class WidgetWindow(QWidget):
         # to try the notifications (the others see this person go offline): the «Invisível» control
         self.btn_away = self.ctl_away
         col.addWidget(self.fn)
+
+        # Copy Trading (2 Dec, Marco: «metas isso tudo no widget»): the 044's trade in play, or the wait and his nearest level
+        self.cp = Platter("Copy Trading · 044", "", "06")
+        self.cp_main = label("", 13, TEXT, QFont.DemiBold, DISPLAY)
+        self.cp.box.addWidget(self.cp_main)
+        self.cp_sub = label("", 8.5, MUTED, wrap=True)
+        self.cp.box.addWidget(self.cp_sub)
+        self.cp.setCursor(Qt.PointingHandCursor)
+        self.cp.setToolTip("Abrir o Copy Trading no Hub")
+        self.cp.mousePressEvent = lambda e: self._open_notice("#/copy")
+        self.cp.hide()
+        col.addWidget(self.cp)
 
         # the plan limits as three small rings in one module
         self.tile_session, self.tile_week, self.tile_higgs = Ring("Claude 5 h"), Ring("Semana"), Ring("Higgsfield")
@@ -3580,6 +3593,10 @@ class WidgetWindow(QWidget):
                     self._fn = hub.get_json(url + "/api/fundednext/widget")
                 except (OSError, ValueError, urllib.error.URLError):
                     pass   # an older Hub has no such door, or it is busy: the last card stays
+                try:
+                    self._cp = hub.get_json(url + "/api/copy/widget")
+                except (OSError, ValueError, urllib.error.URLError):
+                    pass   # a Hub without the Copy Trading (no trading room on that PC): no card
             if tick % ACCOUNT_EVERY == 0:
                 refresh_from_account()  # the Claude usage figures straight from the account, here and never on the UI thread
             tick += 1
@@ -3883,6 +3900,28 @@ class WidgetWindow(QWidget):
         if changed:
             self._refresh_orb()
 
+    def _render_cp(self, c: dict):
+        """The Copy Trading card: his trade in play with the broker's price, or the wait and the nearest level; his score."""
+        if not c.get("ok"):
+            self.cp.hide()
+            return
+        n1 = lambda v: "—" if v is None else f"{v:,.1f}".replace(",", " ")  # noqa: E731
+        tr, lv = c.get("trade"), c.get("nivel")
+        if tr:
+            word = "COMPRA" if tr["lado"] == "compra" else "VENDA"
+            state = "em jogo" if tr["status"] == "aberta" else "à espera da entrada"
+            r = tr.get("r")
+            self.cp_main.setText(f"{word} {n1(tr['entrada'])} · {state}" + (f" · {r:+.1f} R" if r else ""))
+            recolour(self.cp_main, COLORS["ONLINE"] if tr["lado"] == "compra" else RED)
+            first = f"Na corretora ≈ {n1(tr.get('xau'))}"
+        else:
+            self.cp_main.setText(f"À espera · nível {n1(lv['preco'])} a {abs(lv['dist']):.1f} $" if lv else "À espera de uma trade")
+            recolour(self.cp_main, TEXT)
+            first = f"Na corretora ≈ {n1(lv.get('xau'))}" if lv else "Avisa quando ele publicar"
+        score = f"acerto {c['acerto']}% · {c['r']:+.1f} R em {c['n']}" if c.get("n") else "livro ainda vazio"
+        self.cp_sub.setText(f"{first} · {score}")
+        self.cp.show()
+
     def _render_fn(self, f: dict):
         """The FundedNext card: equity and today, what can still be lost today and the phase target. With no account it is
         there only on the PC with the MT5, to say how to link it."""
@@ -4170,6 +4209,10 @@ class WidgetWindow(QWidget):
         # look at the Hub every 4 s while the tokens are on the screen, every 8 s otherwise
         self._fast = (self.mode == "panel" or bool(self._token_center and self._token_center.isVisible())
                       or bool(self._spot and self._spot.isVisible()))
+        if self._cp is not None and self._cp is not self._cp_seen:
+            if self._cp != self._cp_seen:
+                self._render_cp(self._cp)
+            self._cp_seen = self._cp
         if self._fn is not None and self._fn is not self._fn_seen:
             if self._fn != self._fn_seen:
                 self._render_fn(self._fn)

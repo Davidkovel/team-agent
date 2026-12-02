@@ -16,3 +16,4 @@ tzdata; sys_platform == "win32"   # zoneinfo finds no time zones on Windows with
 # Cérebro: microfone transcrito neste PC (av 16+ parte o faster-whisper 1.2)
 faster-whisper
 av<16
+Pillow>=10

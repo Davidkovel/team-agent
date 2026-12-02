@@ -177,7 +177,7 @@ async def local_live(request: Request, db: AsyncSession = Depends(get_db)):
     return {"people": people, "done_today": done_today}
 
 
-CAPTION = {"message": "MENSAGEM PARA TI"}   # the widget card's small capitals; a task keeps its own
+CAPTION = {"message": "MENSAGEM PARA TI", "copytrade": "COPY TRADING · 044"}   # the widget card's small capitals; a task keeps its own
 
 
 @router.get("/notices")
@@ -188,7 +188,7 @@ async def local_notices(request: Request, user: str, after: int | None = None, d
     replay old news. Each item says whether it is `directed` at this person (the widget rings for those)."""
     local_or_team_key(request)
     person = await _person(db, user)
-    mine = (Notification.user_id == person.id, Notification.kind.in_(("task_new", "message")))   # a message is a card too (Mensagens)
+    mine = (Notification.user_id == person.id, Notification.kind.in_(("task_new", "message", "copytrade")))   # a message is a card too (Mensagens); a trade of the 044 too (Copy Trading)
     if sync.ACTIVE:  # ids are not in arrival order between computers: count by when each one got here
         latest, found = await sync.notices(db, Notification, mine, after)
         return {"latest": latest, "items": [{"id": seq, "title": n.title, "body": n.body, "href": n.href, "directed": bool(n.directed),

@@ -11,7 +11,7 @@ const BN_KIND = {
   approval_required: ["alert", "Pede aprovação", "warn"], approval_decided: ["check", "Aprovação"],
   agent_failed: ["alert", "Agente falhou", "bad"], agent_waiting: ["clock", "Agente à espera", "warn"],
   message: ["chat", "Mensagem"], market_alert: ["bolt", "Mercados"], market_investor: ["bolt", "Mercados"],
-  market_insider: ["bolt", "Mercados"], sinal: ["bolt", "Sinal"], gap: ["bolt", "Gap da manhã"], etsy: ["bag", "Etsy"],
+  market_insider: ["bolt", "Mercados"], sinal: ["bolt", "Sinal"], copytrade: ["trend", "Copy Trading"], gap: ["bolt", "Gap da manhã"], etsy: ["bag", "Etsy"],
 };
 const bnQueue = [];
 function bnBox() {

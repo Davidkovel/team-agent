@@ -45,7 +45,12 @@
   // ================================================================ the page
   // The standard anatomy of a Hub page (docs/hub-paginas.md): the head with the actions and the Claude switch as the
   // state, the sessions as the row of figures, then one section per idea, in the order the desk uses them.
-  const FOCUS = ["XAUUSD", "EURUSD", "GER40", "GBPUSD"];   // what the team trades; the room reads a few more
+  const FOCUS = ["XAUUSD", "EURUSD", "GER40", "GBPUSD"];
+  const TR_VIEWS = [["agora", "Agora"], ["grafico", "Gráfico e mesa"], ["contas", "Contas e diário"], ["noticias", "Notícias"]];
+  const TR_TOOLS = [["copy", "Copy Trading", "As trades do 044 no momento em que saem, com os níveis dele."],
+    ["sinal", "Sinal na notícia", "BUY ou SELL no segundo em que sai a notícia."],
+    ["reforco", "Reforço na notícia", "Escada de ordens na VWAP depois da tua entrada manual."],
+    ["gap", "Gap da manhã", "O gap do GER40 e quando fecha."], ["mprofile", "Market Profile", "Os relatórios do market-profile-bot."]];   // what the team trades; the room reads a few more
   // a section label (ui.sec), with a short hint on the right (hidden on the phone) and maybe a control after it
   const sec = (title, hint = "", id = "", extra = "") => `<div class="sec"><span${id ? ` id="${id}"` : ""}>${esc(t(title))}</span>${hint || extra
     ? `<small class="tr-sr">${hint ? `<span class="tr-sr-t">${hint}</span>` : ""}${extra}</small>` : ""}</div>`;
@@ -59,12 +64,18 @@
     page(`<div class="tr" id="tr">
       ${ui.head("Trading", t("Sala de Trading"), t("A mesa da AMG Capital: o Macro lê as notícias, a Análise técnica lê o gráfico e os dois reúnem-se para decidir as trades."), actions)}
       <div id="tr-kpis"></div>
+      <div class="segx tr-views" id="tr-views" role="tablist">${TR_VIEWS.map(([k, l]) => `<button type="button" role="tab" data-trv-go="${k}">${esc(t(l))}</button>`).join("")}</div>
+      <div class="tr-v" data-trv="agora">
       <section class="bd-stats tr-clock" id="tr-clocks"></section>
       ${sec("Mercados", esc(t("toca num para o abrir no gráfico")))}
       <section class="tr-radar" id="tr-radar"></section>
       <div class="tr-also" id="tr-also"></div>
       <div id="tr-react-w" hidden><div id="tr-react-h"></div><section class="panel pad tr-react" id="tr-react"></section></div>
       <div id="tr-live-w" hidden>${sec("Trades em jogo agora", esc(t("o plano de cada uma, a hora ideal e se ainda dá para entrar")))}<section class="tr-live" id="tr-live"></section></div>
+      ${sec("Mais ferramentas")}
+      <div class="tr-tools">${TR_TOOLS.map(([id, l, d]) => `<a class="panel pad hover tr-tool" href="#/${id}"><b>${esc(t(l))}</b><small>${esc(t(d))}</small></a>`).join("")}</div>
+      </div>
+      <div class="tr-v" data-trv="grafico">
       <div class="tr-main">
         <div class="tr-left">
           ${sec("Gráfico", esc(t("arrasta para andar no tempo · roda para aproximar · duplo clique volta ao início")))}
@@ -86,6 +97,8 @@
           <section class="panel pad tr-table" id="tr-table"></section>
         </aside>
       </div>
+      </div>
+      <div class="tr-v" data-trv="contas">
       ${sec("Desafio 50k", esc(t("cada agente com uma conta de funda de 50 000 $ e as regras dela · toca numa para ver as trades")))}
       <div class="tr-pr-rules" id="tr-pr-rules"></div>
       <section class="cards tr-prop" id="tr-prop"></section>
@@ -102,14 +115,26 @@
       </section>
       ${sec("Backtest do Modelo SMC", esc(t("as regras da sala, vela a vela, sem olhar para o futuro")), "", `<button type="button" class="btn sm" id="tr-bt-run">${esc(t("Correr o backtest"))}</button>`)}
       <section class="panel pad tr-bt"><div id="tr-bt"></div></section>
+      </div>
+      <div class="tr-v" data-trv="noticias">
       <div class="tr-lower">
         <div>${sec("Calendário económico", esc(t("alto e médio impacto · hora de Lisboa")))}<section class="panel tr-cal"><div id="tr-cal"></div></section></div>
         <div>${sec("Manchetes", "Reuters · Dow Jones · FXStreet")}<section class="panel tr-news"><div id="tr-news"></div></section></div>
       </div>
       ${sec("Contexto", esc(t("o dólar, os juros, o petróleo e o medo do mercado · variação do dia")))}
       <section class="bd-stats tr-ctx" id="tr-tape"></section>
+      </div>
     </div>`);
     const root = $("tr");
+    // four views instead of one long page (Marco, 2 Dec: «bué opções... completamente confuso, impossível de operar lá»)
+    const showView = (k) => {
+      if (!TR_VIEWS.some(([x]) => x === k)) k = "agora";
+      localStorage.setItem("trading.view", k);
+      root.querySelectorAll("[data-trv]").forEach((el) => { el.hidden = el.dataset.trv !== k; });
+      root.querySelectorAll("[data-trv-go]").forEach((b) => { b.classList.toggle("on", b.dataset.trvGo === k); b.setAttribute("aria-selected", b.dataset.trvGo === k); });
+    };
+    root.querySelector("#tr-views").onclick = (e) => { const b = e.target.closest("[data-trv-go]"); if (b) showView(b.dataset.trvGo); };
+    showView(localStorage.getItem("trading.view") || "agora");
     root.querySelector("#tr-tfs").onclick = (e) => { const b = e.target.closest("[data-tf]"); if (b) { tf = b.dataset.tf; localStorage.setItem("trading.tf", tf); view = { n: 120, off: 0 }; loadChart(true); paintBar(); } };
     root.querySelector("#tr-layers").onclick = (e) => { const b = e.target.closest("[data-layer]"); if (b) { layers[b.dataset.layer] = layers[b.dataset.layer] ? 0 : 1; localStorage.setItem("trading.layers", JSON.stringify(layers)); paintBar(); drawMain(); } };
     root.querySelector("#tr-radar").onclick = (e) => { const b = e.target.closest("[data-sym]"); if (b) pick(b.dataset.sym); };

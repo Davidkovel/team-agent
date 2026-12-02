@@ -405,3 +405,10 @@ html.is-phone .tr-talk { max-height: none; }
 .tr-pr-why { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .tr-pr-why span { display: block; margin-top: 3px; color: var(--faint); }
 html.is-phone .tr-pr-k { grid-template-columns: repeat(2, 1fr); }
+
+/* four views instead of one long page (2 Dec) */
+.tr-views { align-self: flex-start; margin: 2px 0 6px; }
+.tr-v[hidden] { display: none !important; }
+.tr-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.tr-tool { display: flex; flex-direction: column; gap: 4px; color: var(--text); text-decoration: none; }
+.tr-tool small { color: var(--faint); font-size: 12px; line-height: 1.4; }

@@ -2,6 +2,7 @@
 Per PC, nothing by sync."""
 from __future__ import annotations
 
+import asyncio
 import re
 
 import httpx
@@ -9,7 +10,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..copytrade import DESK, DIR, UA, loop, tv_png  # noqa: F401  (loop: started by main.py)
+from ..copytrade import DESK, DIR, UA, kept, loop, shrink, tv_png  # noqa: F401  (loop: started by main.py)
 from ..db import get_db
 from ..models import User
 from ..security import user_from_jwt
@@ -107,13 +108,14 @@ async def img(key: str, n: int, token: str = Query(...), db: AsyncSession = Depe
     urls = ([tv_png(s) for s in p["tv"]] + p["photos"]) if p else []
     if not 0 <= n < len(urls):
         raise HTTPException(404, "imagem desconhecida")
-    f = DIR / "ler" / "img" / f'{key.replace(":", "_")}_{n}.png'
-    if not f.exists():
-        f.parent.mkdir(parents=True, exist_ok=True)
+    base = DIR / "ler" / "img" / f'{key.replace(":", "_")}_{n}'
+    f = kept(base)
+    if not f:
+        base.parent.mkdir(parents=True, exist_ok=True)
         async with httpx.AsyncClient() as c:
             r = await c.get(urls[n], headers=UA, timeout=20, follow_redirects=True)
         if r.status_code != 200:
             raise HTTPException(404, "imagem indisponível")
-        f.write_bytes(r.content)
+        f = await asyncio.to_thread(shrink, r.content, base)
     kind = "image/jpeg" if f.read_bytes()[:3] == b"\xff\xd8\xff" else "image/png"
     return FileResponse(f, media_type=kind, headers={"Cache-Control": "private, max-age=604800"})

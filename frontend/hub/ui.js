@@ -63,6 +63,7 @@ lazyView("anuncios", "hub/anuncios.js", "hub/anuncios.css"); // Anúncios em alt
 for (const id of ["meme-cerebro", "memes", "meme-calls", "meme-moedas", "meme-agentes"]) lazyView(id, "hub/memes.js", "hub/memes.css"); // Memecoins: Quem acerta, Calls, Moedas, Agentes (backend/app/memes.py, memes_calls.py)
 lazyView("mprofile", "hub/mprofile.js", "hub/mprofile.css"); // Sala de Trading › Market Profile: a pesquisa do market-profile-bot
 lazyView("etsy", "hub/etsy.js", "hub/etsy.css"); // Fábrica Etsy: Riddler, Catwoman e Joker a fazer a loja de print-on-demand
+lazyView("copy", "hub/copy.js", "hub/copy.css"); // Copy Trading: as trades do 044 (Telegram), os níveis dele e o livro em papel
 lazyView("sinal", "hub/sinal.js", "hub/sinal.css"); // Sinal na notícia: BUY/SELL the second a US figure is out
 lazyView("fundednext", "hub/fundednext.js", "hub/fundednext.css"); // Painel FundedNext: the prop account, its objectives, ticket and statistics
 lazyView("reforco", "hub/reforco.js", "hub/reforco.css"); // Reforço na notícia: the Hub adds to the trader's news position on MT5 // Escritório de Robôs: the robots at their desks, the FundedNext accounts by API

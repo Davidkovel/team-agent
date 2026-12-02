@@ -31,6 +31,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -49,7 +50,7 @@ SOURCES = [
     {"id": "tg:traderO44", "kind": "telegram", "handle": "traderO44", "name": "044 Trader", "trader": "044",
      "role": "autor", "on": True},
 ]
-CFG = {"claude": True, "model": "sonnet", "cap": 80, "near": 4.0, "every": 20, "risk": 0.5, "backfill_days": 30}
+CFG = {"claude": True, "model": "sonnet", "cap": 40, "near": 4.0, "every": 20, "risk": 0.5, "backfill_days": 30}
 GC, XAU = "COMEX:GC1!", "OANDA:XAUUSD"
 KEEP_POSTS = 600
 KEEP_ALERTS = 120
@@ -138,6 +139,42 @@ def parse_tg(page: str, handle: str) -> list[dict]:
                       "photos": photos[:4], "tv": tv[:4], "video": video,
                       "link": f"https://t.me/{handle}/{pid.group(1)}"})
     return posts
+
+
+def shrink(raw: bytes, base: Path, width: int = 1600) -> Path:
+    """A chart small enough for the Claude to read cheaply: TradingView sends 3274 x 2112 PNGs (~1,25 $ a call of six on
+    2 Dec); 1600 px JPEG keeps every label legible. Pillow where installed, macOS's own sips, else the original (.png).
+    Returns the file written (the Read tool knows an image by its extension)."""
+    jpg, png = base.with_suffix(".jpg"), base.with_suffix(".png")
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+        im = Image.open(BytesIO(raw)).convert("RGB")
+        if im.width > width:
+            im = im.resize((width, round(im.height * width / im.width)), Image.LANCZOS)
+        im.save(jpg, "JPEG", quality=82)
+        return jpg
+    except ImportError:
+        pass
+    except Exception:
+        png.write_bytes(raw)
+        return png
+    if sys.platform == "darwin":
+        import subprocess
+        png.write_bytes(raw)
+        r = subprocess.run(["sips", "-Z", str(width), "-s", "format", "jpeg", "-s", "formatOptions", "82", str(png), "--out", str(jpg)],
+                           capture_output=True, timeout=30)
+        if r.returncode == 0 and jpg.exists():
+            png.unlink()
+            return jpg
+        return png
+    png.write_bytes(raw)
+    return png
+
+
+def kept(base: Path) -> Path | None:
+    return next((f for f in (base.with_suffix(".jpg"), base.with_suffix(".png")) if f.exists()), None)
 
 
 def tv_png(sid: str) -> str:
@@ -274,6 +311,8 @@ Tipos:
 - "contexto": leitura de mercado, premarket, notícia, sem trade nem níveis acionáveis.
 - "conversa": o resto (vlogs, motivação, publicidade).
 
+Imagens: lê TODAS de uma vez, com várias chamadas Read na mesma resposta (nunca uma por turno), e depois responde.
+
 Responde SÓ com JSON: {"posts": [{"key": "...", "tipo": "...", "ativo": "GC|XAUUSD|SI|...|null", "lado": "compra|venda|null",
 "entrada": n|null, "stop": n|null, "alvos": [n], "niveis": [{"preco": n, "lado": "compra|venda|null", "nota": "o que ele espera lá, em 6-12 palavras"}],
 "gestao": {"acao": "parcial|stop_entrada|mover_stop|fechar|cancelar", "preco": n|null, "pct": n|null} | null,
@@ -308,8 +347,10 @@ class Desk:
         st.setdefault("last", {})       # source id -> last post id seen
         st.setdefault("spent", {})      # day -> [calls, dollars]
         st.setdefault("seq", 0)
+        self.price = st.get("price") or {}   # the last one seen: the page has a price right after a restart
 
     def save(self):
+        self.st["price"] = self.price
         DIR.mkdir(parents=True, exist_ok=True)
         tmp = STATE.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.st, ensure_ascii=False), "utf-8")
@@ -406,15 +447,23 @@ class Desk:
         from .tradingroom import council
         if not council.claude_exe():
             return
+        # the past only where it pays: 10 days of the trades channel; the rest stays in his words (~0,6 $ a call of charts)
+        limit = time.time() - 10 * 86400
+        for p in self.st["posts"]:
+            if p["read"] is None and p["old"] and (p["role"] != "trades" or _ts(p["at"]) < limit):
+                p["read"] = {"tipo": "contexto", "resumo": "", "nao_lido": True}
         todo = [p for p in self.st["posts"] if p["read"] is None and (p["text"] or p["tv"] or p["photos"])]
         if not todo:
             return
         day = self.today()
         if day[0] >= self.cfg("cap"):
             return
-        # the newest first: what is happening now matters more than the backlog
-        fresh = [p for p in todo if not p["old"]]
-        batch = (fresh or sorted(todo, key=lambda p: p["at"], reverse=True))[:6]
+        # the newest first: what is happening now matters more than the backlog; charts with Sonnet five at a time,
+        # text alone ten at a time with Haiku (a tenth of the price)
+        fresh = [p for p in todo if not p["old"]] or sorted(todo, key=lambda p: p["at"], reverse=True)
+        pics = bool(fresh[0]["tv"] or fresh[0]["photos"])
+        batch = [p for p in fresh if bool(p["tv"] or p["photos"]) == pics][:5 if pics else 10]
+        model = self.cfg("model") if pics or not batch[0]["old"] else "haiku"
         batch.sort(key=lambda p: p["at"])
         work = DIR / "ler"
         img_dir = work / "img"
@@ -424,12 +473,13 @@ class Desk:
         for p in batch:
             files = []
             for i, url in enumerate([tv_png(s) for s in p["tv"]] + p["photos"]):
-                f = img_dir / f'{p["key"].replace(":", "_")}_{i}.png'
+                base = img_dir / f'{p["key"].replace(":", "_")}_{i}'
                 try:
-                    if not f.exists():
+                    f = kept(base)
+                    if not f:
                         r = await self.client.get(url, headers=UA, timeout=20, follow_redirects=True)
                         r.raise_for_status()
-                        f.write_bytes(r.content)
+                        f = await asyncio.to_thread(shrink, r.content, base)
                     files.append(str(f.relative_to(work)))
                     imgs += 1
                 except Exception:
@@ -446,7 +496,7 @@ class Desk:
         from .tradingroom import council
         self.busy = "leitor"
         try:
-            text, cost = await council.ask_claude(READER, prompt, self.cfg("model"), work, timeout=300,
+            text, cost = await council.ask_claude(READER, prompt, model, work, timeout=300,
                                                   tools="Read" if imgs else "")
         except Exception as e:
             log.warning("copytrade reader: %s", e)
@@ -737,8 +787,8 @@ async def tell(kind: str, title: str, body: str):
             me = _me()
             ids = [u.id for u in users if u.username == me]
             if ids:
-                await services.notify(db, ids, "copytrade", "high" if kind in ("trade", "gestao") else "info", title, body,
-                                      href="#/copy")
+                await services.notify(db, ids, "copytrade", "high" if kind in ("trade", "gestao") else "medium", title, body,
+                                      href="#/copy", directed=kind in ("trade", "gestao", "nivel"))   # directed: the widget rings
     except Exception:
         log.exception("copytrade: tell")
 

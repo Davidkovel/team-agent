@@ -1,0 +1,794 @@
+"""Copy Trading (#/copy, 2 Dec 2026, Marco: «pegues todas as informações desses discords, telegrams... fique sempre a copiar
+as tradings que saem, a avisar com antecedência... uma máquina de operar dinheiro»).
+
+Follows traders who post their trades in public channels. The first is the 044 (MSNR method, gold): t.me/livetrading044
+(the live trades: «Логика позиции: SL / Entry / TP», the partials, the levels he waits for) and t.me/traderO44 (his
+author channel: the weekly premarket, the method). Per PC like the Sala de Trading: ~/.team-agent/copytrade/state.json,
+nothing by sync; the alerts go to this PC's person and to the phones subscribed on this Hub.
+
+Every 20 s:
+1. **Ler**: the public page of each channel (t.me/s/<canal>), the new posts with their text, photos and TradingView
+   snapshots (tradingview.com/x/<id> -> s3.tradingview.com/snapshots/<x>/<id>.png). On the first run, 30 days back,
+   quietly (no alerts for the past).
+2. **Perceber**: at once by rule (`quick`: the «SL / Entry / TP» lines, the prices written in the text) so a trade rings
+   in seconds; then the Claude of this PC (council.ask_claude, the subscription, Read on the images) reads text + charts
+   of up to 6 posts in one call: trade, plano, gestão (parcial, stop na entrada, fecho), resultado, contexto or conversa,
+   with the numbers only when written in the text or on the chart («zero invenção»: what is not there stays null).
+3. **Vigiar**: the levels of his recent posts against gold live. His prices are COMEX gold futures (GC1!, «Gold Futures
+   · COMEX» on every chart); the broker's XAUUSD is spot and sits some dollars lower. The difference (`basis`) is
+   measured every pass from the two TradingView feeds at the same 5-minute bar (GC1! comes 10 min late without login),
+   and every price is shown both ways. Price within `near` dollars of a level: one alert, again only after 2 h.
+4. **Seguir**: each trade of his is followed bar by bar on GC1! (his own instrument), with his partials, stop to entry
+   and closes as he posts them; the result in R. That is the scoreboard («vale a pena copiar?»).
+
+Copying to a real account is a click in the page (step 9 of plan #216529107), never automatic by default.
+"""
+from __future__ import annotations
+
+import asyncio
+import html as htmlmod
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+log = logging.getLogger(__name__)
+
+DIR = Path(os.environ.get("COPYTRADE_DIR") or Path.home() / ".team-agent" / "copytrade")   # COPYTRADE_DIR: a test folder
+STATE = DIR / "state.json"
+UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"}
+
+SOURCES = [
+    {"id": "tg:livetrading044", "kind": "telegram", "handle": "livetrading044", "name": "044 Live Trading", "trader": "044",
+     "role": "trades", "on": True},
+    {"id": "tg:traderO44", "kind": "telegram", "handle": "traderO44", "name": "044 Trader", "trader": "044",
+     "role": "autor", "on": True},
+]
+CFG = {"claude": True, "model": "sonnet", "cap": 80, "near": 4.0, "every": 20, "risk": 0.5, "backfill_days": 30}
+GC, XAU = "COMEX:GC1!", "OANDA:XAUUSD"
+KEEP_POSTS = 600
+KEEP_ALERTS = 120
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _iso(t: datetime) -> str:
+    return t.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+def _ts(iso: str) -> float:
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return 0.0
+
+
+# ------------------------------------------------------------------ numbers and the quick read
+NUM = r"(\d{1,2}[ ,]?\d{3}(?:[.,]\d{1,2})?|\d{3,5}(?:[.,]\d{1,2})?)"
+
+
+def num(s: str) -> float | None:
+    """«3,613.6» / «3 613,6» / «3613.6» / «3,500» -> 3613.6 / 3613.6 / 3613.6 / 3500. Gold is in the thousands, so a comma
+    or a space followed by three digits is a thousands separator, anything else a decimal point."""
+    s = s.strip().replace(" ", " ")
+    s = re.sub(r"(?<=\d)[ ,](?=\d{3}(\D|$))", "", s)
+    s = s.replace(",", ".")
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+LINE = {
+    "sl": r"(?:\bSL\b|\bstop(?:\s*loss)?\b|стоп)",
+    "entry": r"(?:\bentry\b|\bentrada\b|вход)",
+    "tp": r"(?:\bTP\d?\b|\btake(?:\s*profit)?\b|тейк|цель)",
+}
+
+
+def quick(text: str) -> dict:
+    """What a post says by rule, in milliseconds: a full trade («SL / Entry / TP»), and the prices it names. The Claude
+    reads it properly afterwards; this is only so a trade rings at once."""
+    out: dict = {}
+    for k, word in LINE.items():
+        vals = [num(m.group(1)) for m in re.finditer(word + r"\s*[:=\-–]?\s*" + NUM, text, re.I)]
+        vals = [v for v in vals if v]
+        if vals:
+            out[k] = vals if k == "tp" else vals[0]
+    if out.get("sl") and out.get("entry"):
+        side = "venda" if out["sl"] > out["entry"] else "compra"
+        tps = [v for v in out.get("tp", []) if (v < out["entry"]) == (side == "venda")]
+        out = {"tipo": "trade", "lado": side, "entrada": out["entry"], "stop": out["sl"], "alvos": tps}
+    else:
+        out = {}
+    prices = []
+    for m in re.finditer(NUM, text):
+        v = num(m.group(1))
+        if v and 500 <= v <= 20000 and v not in prices:
+            prices.append(v)
+    out["precos"] = prices[:8]
+    return out
+
+
+# ------------------------------------------------------------------ Telegram's public page
+def parse_tg(page: str, handle: str) -> list[dict]:
+    """The posts of one t.me/s page: id, time, text, photos and the TradingView snapshots linked."""
+    posts = []
+    for b in page.split('<div class="tgme_widget_message_wrap')[1:]:
+        pid = re.search(r'data-post="[^"/]+/(\d+)"', b)
+        when = re.search(r'<time[^>]*datetime="([^"]+)"', b)
+        if not pid or not when:
+            continue
+        tx = re.search(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', b, re.S)
+        text = ""
+        if tx:
+            text = re.sub(r"<br\s*/?>", "\n", tx.group(1))
+            text = htmlmod.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+        photos = re.findall(r"tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'\)", b)
+        tv = list(dict.fromkeys(re.findall(r"tradingview\.com/x/([A-Za-z0-9]{6,12})", b)))
+        video = "tgme_widget_message_video" in b or "tgme_widget_message_voice" in b
+        posts.append({"id": int(pid.group(1)), "at": _iso(datetime.fromisoformat(when.group(1))), "text": text[:4000],
+                      "photos": photos[:4], "tv": tv[:4], "video": video,
+                      "link": f"https://t.me/{handle}/{pid.group(1)}"})
+    return posts
+
+
+def tv_png(sid: str) -> str:
+    return f"https://s3.tradingview.com/snapshots/{sid[0].lower()}/{sid}.png"
+
+
+# ------------------------------------------------------------------ the paper book: his trades on his own instrument
+def follow(tr: dict, bars: list[tuple], now: float) -> dict:
+    """Walks one trade over GC1! 5-minute bars (t, o, h, l, c, ...) from the time it was posted, with the management he
+    posted (`mgmt`: [{at, acao, preco, pct}]). Returns the trade with status, the result in R, and the price path."""
+    side = 1 if tr["lado"] == "compra" else -1
+    entry, sl0 = tr["entrada"], tr["stop"]
+    risk = abs(entry - sl0)
+    if risk <= 0:
+        return {**tr, "status": "invalida", "r": 0.0}
+    tps = sorted(tr.get("alvos") or [], key=lambda x: side * x)
+    t0 = _ts(tr["at"])
+    mg = sorted(tr.get("mgmt") or [], key=lambda m: _ts(m["at"]))
+    left, real, sl = 1.0, 0.0, sl0
+    status = "pendente"
+    filled_at = None
+    # he posts after he is in (41 min after, on 24 Nov): the last touch of the entry before the post, up to `look` back
+    look = tr.get("look", 3600)
+    for b in bars:
+        if t0 - look <= b[0] < t0 + 300 and b[3] <= entry <= b[2]:
+            filled_at = b[0]
+    if filled_at is not None:
+        status = "aberta"
+    start = filled_at if filled_at is not None else t0 - 300
+    best = worst = 0.0
+    last = None
+    for b in bars:
+        if b[0] < start:
+            continue
+        t, h, lo, c = b[0], b[2], b[3], b[4]
+        last = c
+        # the management posted up to this bar
+        while mg and _ts(mg[0]["at"]) <= t + 300:
+            m = mg.pop(0)
+            px = m.get("preco") or c
+            if status == "pendente" and m["acao"] in ("fechar", "cancelar"):
+                status = "cancelada"
+                break
+            if status != "aberta":
+                continue
+            if m["acao"] == "parcial":
+                part = min(left, (m.get("pct") or 50) / 100)
+                real += part * side * (px - entry) / risk
+                left -= part
+            elif m["acao"] == "stop_entrada":
+                sl = entry
+            elif m["acao"] == "mover_stop" and m.get("preco"):
+                sl = m["preco"]
+            elif m["acao"] == "fechar":
+                real += left * side * (px - entry) / risk
+                left = 0
+            if left <= 1e-9:
+                status = "fechada"
+        if status in ("cancelada", "fechada"):
+            break
+        if status == "pendente":
+            if t >= t0 - 300 and lo <= entry <= h:
+                status, filled_at = "aberta", t
+                continue   # the bar of the entry: which came first inside it is unknown
+            if t - t0 > 24 * 3600:
+                status = "expirou"
+                break
+            continue
+        if t == filled_at:
+            continue
+        best = max(best, side * ((h if side > 0 else lo) - entry) / risk)
+        worst = min(worst, side * ((lo if side > 0 else h) - entry) / risk)
+        # the stop first in the same bar (the careful way)
+        if side * ((lo if side > 0 else h) - sl) < 0:   # past the stop, not only touching it
+            real += left * side * (sl - entry) / risk
+            left = 0
+            status = "stop" if sl != entry else "entrada"
+            break
+        while tps and side * ((h if side > 0 else lo) - tps[0]) >= 0:
+            tp = tps.pop(0)
+            part = left if not tps else left / 2
+            real += part * side * (tp - entry) / risk
+            left -= part
+        if left <= 1e-9:
+            status = "alvo"
+            break
+        if t - (filled_at or t0) > 7 * 86400:
+            real += left * side * (c - entry) / risk
+            left = 0
+            status = "tempo"
+            break
+    open_r = left * side * ((last or entry) - entry) / risk if status == "aberta" else 0.0
+    done = status in ("alvo", "stop", "entrada", "fechada", "tempo")
+    return {**tr, "status": status, "r": round(real + open_r, 2), "r_real": round(real, 2), "left": round(left, 2),
+            "sl_now": sl, "best": round(best, 2), "worst": round(worst, 2), "filled_at": filled_at, "done": done,
+            "risk_pts": round(risk, 2)}
+
+
+def stats(trades: list[dict]) -> dict:
+    done = [t for t in trades if t.get("done")]
+    wins = [t for t in done if t["r"] > 0.05]
+    total = sum(t["r"] for t in done)
+    gw = sum(t["r"] for t in done if t["r"] > 0)
+    gl = -sum(t["r"] for t in done if t["r"] < 0)
+    eq, peak, dd, curve = 0.0, 0.0, 0.0, []
+    for t in sorted(done, key=lambda x: _ts(x["at"])):
+        eq += t["r"]
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+        curve.append(round(eq, 2))
+    told = [t for t in trades if t.get("status") == "dita"]
+    return {"ditas": len(told), "ditas_r": round(sum(t["r"] for t in told), 2), "n": len(done), "abertas": sum(1 for t in trades if t.get("status") == "aberta"),
+            "pendentes": sum(1 for t in trades if t.get("status") == "pendente"),
+            "acerto": round(100 * len(wins) / len(done)) if done else None, "r": round(total, 2),
+            "pf": round(gw / gl, 2) if gl else None, "dd": round(dd, 2), "curva": curve,
+            "media": round(total / len(done), 2) if done else None}
+
+
+# ------------------------------------------------------------------ the Claude reader
+READER = """És o leitor da mesa de Copy Trading da Empresa AMG. Lês publicações de um trader de ouro (o 044, método MSNR:
+níveis A/V, gaps, QML, SBR/RBS, storyline) escritas em russo, com gráficos do TradingView, e dizes em JSON o que cada uma é.
+Vai haver dinheiro real em cima disto: ZERO INVENÇÃO. Um preço só entra se estiver escrito no texto ou legível no gráfico
+(etiquetas do eixo, caixas de posição, linhas com nome). O que não está lá fica null. Não completes com conhecimento de trading.
+Os preços dele são do ouro em futuros (COMEX GC1!, «Gold Futures · COMEX» no gráfico), salvo se o gráfico disser outro ativo.
+
+Tipos:
+- "trade": abriu ou mandou uma posição (entrada + stop, alvos se houver). Uma caixa de posição do TradingView no gráfico também
+  conta (entrada = linha do meio, stop = lado vermelho, alvo = lado verde).
+- "plano": ainda não entrou; diz os níveis/zonas que espera e o que faz lá («жду НЙ», «от 3700 шорт»). É o aviso antecipado.
+- "gestao": JÁ MEXEU numa posição aberta (verbo no passado ou agora): parcial feita («срезал 50%», «зафиксировал часть»), stop
+  na entrada («перевел в БУ»), mover stop, fechar, cancelar. Uma intenção («на гэпе срежу 50%», «буду фиксировать») NÃO é
+  gestão: é "plano", com o preço/zona em `niveis`.
+- "resultado": mostra o resultado (RR) de uma trade. Se trouxer a entrada e o stop dessa trade, põe-nos (e o lado).
+- "contexto": leitura de mercado, premarket, notícia, sem trade nem níveis acionáveis.
+- "conversa": o resto (vlogs, motivação, publicidade).
+
+Responde SÓ com JSON: {"posts": [{"key": "...", "tipo": "...", "ativo": "GC|XAUUSD|SI|...|null", "lado": "compra|venda|null",
+"entrada": n|null, "stop": n|null, "alvos": [n], "niveis": [{"preco": n, "lado": "compra|venda|null", "nota": "o que ele espera lá, em 6-12 palavras"}],
+"gestao": {"acao": "parcial|stop_entrada|mover_stop|fechar|cancelar", "preco": n|null, "pct": n|null} | null,
+"rr": n|null, "do_grafico": true|false, "resumo": "uma ou duas frases em português de Portugal, claras para quem não sabe russo",
+"citacao": "o trecho original que decide (curto)"}]}
+`do_grafico` = algum número veio só do gráfico. Números sempre como 3641.6 (ponto decimal, sem separador de milhares)."""
+
+
+class Desk:
+    def __init__(self):
+        self.st: dict = {}
+        self.busy = ""
+        self.news = False   # something the open page should hear
+        self.pushes: list[tuple[str, str, str]] = []
+        self.gc: list[tuple] = []
+        self.gc_at = 0.0
+        self.price: dict = {}
+        self.client: httpx.AsyncClient | None = None
+        self.load()
+
+    # ---------------------------------------------------------------- state
+    def load(self):
+        try:
+            self.st = json.loads(STATE.read_text("utf-8"))
+        except (OSError, ValueError):
+            self.st = {}
+        st = self.st
+        st.setdefault("sources", [dict(s) for s in SOURCES])
+        st["cfg"] = {**CFG, **st.get("cfg", {})}
+        for k in ("posts", "trades", "levels", "alerts"):
+            st.setdefault(k, [])
+        st.setdefault("last", {})       # source id -> last post id seen
+        st.setdefault("spent", {})      # day -> [calls, dollars]
+        st.setdefault("seq", 0)
+
+    def save(self):
+        DIR.mkdir(parents=True, exist_ok=True)
+        tmp = STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.st, ensure_ascii=False), "utf-8")
+        tmp.replace(STATE)
+
+    def cfg(self, k):
+        return self.st["cfg"].get(k, CFG.get(k))
+
+    def post(self, key: str) -> dict | None:
+        return next((p for p in self.st["posts"] if p["key"] == key), None)
+
+    # ---------------------------------------------------------------- 1. read the channels
+    async def read_sources(self):
+        for src in self.st["sources"]:
+            if not src.get("on") or src["kind"] != "telegram":
+                continue
+            try:
+                await self._read_tg(src)
+            except Exception as e:
+                src["erro"] = str(e)[:160]
+                log.warning("copytrade: %s: %s", src["id"], e)
+
+    async def _page(self, handle: str, before: int | None = None) -> str:
+        url = f"https://t.me/s/{handle}" + (f"?before={before}" if before else "")
+        r = await self.client.get(url, headers=UA, timeout=20, follow_redirects=True)
+        r.raise_for_status()
+        return r.text
+
+    async def _read_tg(self, src: dict):
+        handle = src["handle"]
+        page = await self._page(handle)
+        got = parse_tg(page, handle)
+        if not got:
+            raise RuntimeError("canal vazio ou privado")
+        m = re.search(r'<meta property="og:title" content="([^"]*)"', page)
+        if m:
+            src["title"] = htmlmod.unescape(m.group(1))[:80]
+        m = re.search(r'<meta property="og:image" content="([^"]*)"', page)
+        if m:
+            src["photo"] = m.group(1)
+        last = self.st["last"].get(src["id"])
+        first_time = last is None
+        if first_time:   # 30 days back, quietly
+            limit = time.time() - 86400 * self.cfg("backfill_days")
+            before = min(p["id"] for p in got)
+            for _ in range(25):
+                if _ts(min(got, key=lambda p: p["id"])["at"]) < limit:
+                    break
+                older = parse_tg(await self._page(handle, before), handle)
+                if not older:
+                    break
+                got = older + got
+                before = min(p["id"] for p in older)
+                await asyncio.sleep(0.6)
+            got = [p for p in got if _ts(p["at"]) >= limit]
+        new = [p for p in got if last is None or p["id"] > last]
+        src["erro"] = ""
+        src["lido"] = _iso(_now())
+        if not new:
+            return
+        self.st["last"][src["id"]] = max(p["id"] for p in got)
+        for p in sorted(new, key=lambda x: x["id"]):
+            key = f'{src["id"]}:{p["id"]}'
+            if self.post(key):
+                continue
+            q = quick(p["text"])
+            post = {**p, "key": key, "src": src["id"], "trader": src.get("trader", ""), "role": src.get("role", ""),
+                    "quick": q, "read": None, "old": first_time}
+            self.st["posts"].append(post)
+            if not first_time:
+                self.on_new(post)
+        self.st["posts"] = sorted(self.st["posts"], key=lambda x: x["at"])[-KEEP_POSTS:]
+        self.news = True
+
+    def on_new(self, post: dict):
+        """A fresh post: a trade by rule rings at once, before the Claude has read it."""
+        q = post["quick"]
+        if q.get("tipo") == "trade" and post["role"] == "trades":
+            tr = self.add_trade(post, q, "regra")
+            if tr:
+                self.alert_trade(tr, post)
+
+    # ---------------------------------------------------------------- 2. the Claude reads
+    def today(self) -> list:
+        d = _now().strftime("%Y-%m-%d")
+        sp = self.st["spent"]
+        for k in [k for k in sp if k < (_now() - timedelta(days=14)).strftime("%Y-%m-%d")]:
+            del sp[k]
+        return sp.setdefault(d, [0, 0.0])
+
+    async def read_posts(self):
+        if not self.cfg("claude"):
+            return
+        from .tradingroom import council
+        if not council.claude_exe():
+            return
+        todo = [p for p in self.st["posts"] if p["read"] is None and (p["text"] or p["tv"] or p["photos"])]
+        if not todo:
+            return
+        day = self.today()
+        if day[0] >= self.cfg("cap"):
+            return
+        # the newest first: what is happening now matters more than the backlog
+        fresh = [p for p in todo if not p["old"]]
+        batch = (fresh or sorted(todo, key=lambda p: p["at"], reverse=True))[:6]
+        batch.sort(key=lambda p: p["at"])
+        work = DIR / "ler"
+        img_dir = work / "img"
+        img_dir.mkdir(parents=True, exist_ok=True)
+        blocks = []
+        imgs = 0
+        for p in batch:
+            files = []
+            for i, url in enumerate([tv_png(s) for s in p["tv"]] + p["photos"]):
+                f = img_dir / f'{p["key"].replace(":", "_")}_{i}.png'
+                try:
+                    if not f.exists():
+                        r = await self.client.get(url, headers=UA, timeout=20, follow_redirects=True)
+                        r.raise_for_status()
+                        f.write_bytes(r.content)
+                    files.append(str(f.relative_to(work)))
+                    imgs += 1
+                except Exception:
+                    pass
+            blocks.append(f'### key: {p["key"]}\ncanal: {p["src"]} ({p["role"]}) · hora UTC: {p["at"]}\n'
+                          f'texto:\n{p["text"] or "(sem texto)"}\n' +
+                          (f'imagens (lê-as com a ferramenta Read): {", ".join(files)}\n' if files else ""))
+        ctx = [f'- {p["at"][:16]} {p["text"][:160]!r}' for p in self.st["posts"][-12:] if p not in batch]
+        opened = [f'- {t["lado"]} entrada {t["entrada"]} stop {t["stop"]} ({t["status"]}, post {t["post"]})'
+                  for t in self.st["trades"] if t.get("status") in ("aberta", "pendente")]
+        prompt = ("Contexto (publicações anteriores):\n" + "\n".join(ctx[-10:]) +
+                  "\n\nPosições dele em aberto que conhecemos:\n" + ("\n".join(opened) or "- nenhuma") +
+                  "\n\nPublicações para ler:\n\n" + "\n".join(blocks))
+        from .tradingroom import council
+        self.busy = "leitor"
+        try:
+            text, cost = await council.ask_claude(READER, prompt, self.cfg("model"), work, timeout=300,
+                                                  tools="Read" if imgs else "")
+        except Exception as e:
+            log.warning("copytrade reader: %s", e)
+            for p in batch:
+                p["tries"] = p.get("tries", 0) + 1
+                if p["tries"] >= 3:
+                    p["read"] = {"tipo": "erro", "resumo": str(e)[:200]}
+            return
+        finally:
+            self.busy = ""
+        day[0] += 1
+        day[1] = round(day[1] + cost, 4)
+        got = parse_reader(text)
+        for p in batch:
+            r = got.get(p["key"])
+            if r is None:
+                p["tries"] = p.get("tries", 0) + 1
+                if p["tries"] >= 3:
+                    p["read"] = {"tipo": "conversa", "resumo": ""}
+                continue
+            p["read"] = r
+            self.apply(p, r)
+        self.news = True
+
+    def apply(self, post: dict, r: dict):
+        """What the Claude read becomes trades, management and levels; fresh ones ring."""
+        quiet = post["old"]
+        if r["tipo"] in ("trade", "resultado") and r.get("entrada") and r.get("stop") and r.get("lado"):
+            tr = self.add_trade(post, r, "claude")
+            if tr and r["tipo"] == "resultado":
+                tr["dele_rr"] = r.get("rr")
+                tr["look"] = 2 * 86400   # a result is told after the trade: its entry can be days before   # what he says it made; our book still follows it bar by bar
+            if tr and not quiet and r["tipo"] == "trade":
+                self.alert_trade(tr, post)
+        if r["tipo"] == "gestao" and r.get("gestao"):
+            tr = self.target_trade(post)
+            if tr:
+                m = {**r["gestao"], "at": post["at"], "post": post["key"]}
+                if not any(x.get("post") == post["key"] for x in tr.setdefault("mgmt", [])):
+                    tr["mgmt"].append(m)
+                if not quiet:
+                    self.alert("gestao", f'044 · {GEST.get(m["acao"], m["acao"])}', r.get("resumo") or post["text"][:200],
+                               post=post["key"], trade=tr["id"])
+        for lv in r.get("niveis") or []:
+            if lv.get("preco"):
+                self.add_level(post, lv)
+        if r["tipo"] == "plano" and not quiet and r.get("niveis"):
+            ps = " · ".join(f'{fmt(lv["preco"])} (≈{fmt(self.to_xau(lv["preco"]))})' for lv in r["niveis"][:4] if lv.get("preco"))
+            self.alert("plano", "044 · plano: níveis a vigiar", f'{r.get("resumo", "")} {ps}'.strip(), post=post["key"])
+
+    def target_trade(self, post: dict) -> dict | None:
+        """The trade a management post talks about: the newest one still open or waiting, posted before it."""
+        t = _ts(post["at"])
+        live = [x for x in self.st["trades"] if _ts(x["at"]) <= t and x.get("status") in ("aberta", "pendente", None)]
+        return max(live, key=lambda x: _ts(x["at"])) if live else None
+
+    def add_trade(self, post: dict, r: dict, how: str) -> dict | None:
+        side = r["lado"]
+        entry, sl = float(r["entrada"]), float(r["stop"])
+        if (side == "compra") != (sl < entry):
+            return None
+        for x in self.st["trades"]:   # the same trade, told again (the rule first, then the Claude)
+            if x["lado"] == side and abs(x["entrada"] - entry) <= 1.0 and abs(_ts(x["at"]) - _ts(post["at"])) < 12 * 3600:
+                if how == "claude":
+                    x["alvos"] = x.get("alvos") or [float(v) for v in r.get("alvos") or []]
+                    x["how"] = "regra+claude" if x["how"] == "regra" else x["how"]
+                return None
+        tps = [float(v) for v in r.get("alvos") or []]
+        ativo = (r.get("ativo") or "GC").upper()
+        if ativo in ("XAUUSD", "XAU") and self.price.get("basis") is not None:   # a spot chart: put it on GC1! to follow it
+            b = self.price["basis"]
+            entry, sl, tps, ativo = entry + b, sl + b, [v + b for v in tps], "GC"
+        self.st["seq"] += 1
+        tr = {"id": self.st["seq"], "post": post["key"], "trader": post.get("trader", ""), "at": post["at"], "lado": side,
+              "entrada": entry, "stop": sl, "alvos": tps, "ativo": ativo,
+              "how": how, "do_grafico": bool(r.get("do_grafico")), "basis": self.price.get("basis"), "mgmt": [],
+              "status": "pendente"}
+        self.st["trades"].append(tr)
+        return tr
+
+    def add_level(self, post: dict, lv: dict):
+        p = float(lv["preco"])
+        for x in self.st["levels"]:
+            if abs(x["preco"] - p) <= 0.5 and _ts(post["at"]) - _ts(x["at"]) < 72 * 3600:
+                x["nota"] = lv.get("nota") or x["nota"]
+                x["at"] = max(x["at"], post["at"])
+                return
+        self.st["levels"].append({"preco": p, "lado": lv.get("lado"), "nota": (lv.get("nota") or "")[:120],
+                                  "post": post["key"], "at": post["at"], "avisado": 0, "tocado": None})
+        self.st["levels"] = self.st["levels"][-80:]
+
+    # ---------------------------------------------------------------- 3. gold live and the levels
+    async def prices(self):
+        from .tradingroom.markets import tv_candles
+        need_long = time.time() - self.gc_at > 600 or not self.gc
+        bars = {"M5": 5000} if need_long else None
+        got = await tv_candles([(GC, "M5"), (XAU, "M5")], seconds=20, bars=bars)
+        gc, xau = got.get((GC, "M5")) or [], got.get((XAU, "M5")) or []
+        if gc:
+            if need_long:
+                self.gc, self.gc_at = gc, time.time()
+            else:   # the short window on top of the long one
+                cut = gc[0][0]
+                self.gc = [b for b in self.gc if b[0] < cut] + gc
+        if not xau:
+            return
+        x_by = {b[0]: b[4] for b in xau}
+        both = [(b[4], x_by[b[0]]) for b in gc[-40:] if b[0] in x_by]
+        if both:
+            diffs = sorted(g - x for g, x in both[-12:])
+            self.price["basis"] = round(diffs[len(diffs) // 2], 2)
+            self.price["basis_at"] = _iso(_now())
+        self.price.update({"xau": xau[-1][4], "xau_t": xau[-1][0], "gc": gc[-1][4] if gc else None,
+                           "gc_t": gc[-1][0] if gc else None})
+        # the futures price now = spot now + the difference (GC1! is 10 min late)
+        if self.price.get("basis") is not None:
+            self.price["gc_now"] = round(xau[-1][4] + self.price["basis"], 1)
+
+    def to_xau(self, p: float | None) -> float | None:
+        b = self.price.get("basis")
+        return round(p - b, 1) if p is not None and b is not None else None
+
+    def watch_levels(self):
+        g = self.price.get("gc_now")
+        if g is None:
+            return
+        near = float(self.cfg("near"))
+        now = time.time()
+        for lv in self.st["levels"]:
+            if now - _ts(lv["at"]) > 72 * 3600:
+                continue
+            d = abs(g - lv["preco"])
+            if d <= 0.6 and not lv["tocado"]:
+                lv["tocado"] = _iso(_now())
+            if d <= near and now - lv.get("avisado", 0) > 2 * 3600:
+                lv["avisado"] = now
+                up = "a subir para" if g < lv["preco"] else "a descer para"
+                self.alert("nivel", f'Ouro {up} o nível {fmt(lv["preco"])} do 044',
+                           f'Falta {d:.1f} $. Na tua corretora (XAUUSD) ≈ {fmt(self.to_xau(lv["preco"]))}. '
+                           f'{lv.get("nota", "")}'.strip(), post=lv["post"])
+
+    # ---------------------------------------------------------------- 4. the book
+    def follow_all(self):
+        if not self.gc:
+            return
+        now = time.time()
+        for i, tr in enumerate(self.st["trades"]):
+            if tr.get("done") and tr.get("_f") == len(tr.get("mgmt", [])):
+                continue
+            if (tr.get("ativo") or "GC").upper() not in ("GC", "GC1!", "OURO", "GOLD"):
+                tr.update(status="fora", done=False, r=0.0)   # silver or another market: told, not followed on gold
+                continue
+            if tr.get("dele_rr") is not None:   # only known from his result post: his number, kept apart in the score
+                tr.update(status="dita", r=float(tr["dele_rr"]), done=False)
+                continue
+            was = tr.get("status")
+            nt = follow(tr, self.gc, now)
+            nt["_f"] = len(nt.get("mgmt", []))
+            self.st["trades"][i] = nt
+            if was != nt["status"] and nt["done"] and not self.post_old(nt):
+                self.alert("fim", f'044 · trade {nt["lado"]} {fmt(nt["entrada"])}: {FIM.get(nt["status"], nt["status"])}',
+                           f'Resultado no papel: {nt["r"]:+.2f} R.', trade=nt["id"])
+
+    def post_old(self, tr: dict) -> bool:
+        p = self.post(tr["post"])
+        return bool(p and p.get("old"))
+
+    # ---------------------------------------------------------------- alerts
+    def alert_trade(self, tr: dict, post: dict):
+        side = "COMPRA" if tr["lado"] == "compra" else "VENDA"
+        x = self.to_xau
+        tps = " / ".join(fmt(v) for v in tr["alvos"]) or "—"
+        body = (f'Entrada {fmt(tr["entrada"])} · Stop {fmt(tr["stop"])} · Alvo {tps} (ouro futuros).'
+                + (f' Na tua corretora ≈ {fmt(x(tr["entrada"]))} / {fmt(x(tr["stop"]))}' if x(tr["entrada"]) else ""))
+        self.alert("trade", f"044 abriu {side} no ouro", body, post=post["key"], trade=tr["id"])
+
+    def alert(self, kind: str, title: str, body: str, **extra):
+        self.st["seq"] += 1
+        a = {"id": self.st["seq"], "kind": kind, "title": title[:140], "body": body[:400], "at": _iso(_now()), **extra}
+        self.st["alerts"] = (self.st["alerts"] + [a])[-KEEP_ALERTS:]
+        self.pushes.append((kind, title, body))
+        self.news = True
+
+    # ---------------------------------------------------------------- the page
+    def out(self) -> dict:
+        posts = self.st["posts"][-120:][::-1]
+        trades = sorted(self.st["trades"], key=lambda t: t["at"], reverse=True)
+        now = time.time()
+        g = self.price.get("gc_now")
+        lv = [{**x, "xau": self.to_xau(x["preco"]), "dist": round(x["preco"] - g, 1) if g else None,
+               "ativo": now - _ts(x["at"]) <= 72 * 3600}
+              for x in sorted(self.st["levels"], key=lambda x: x["preco"], reverse=True)]
+        day = self.today()
+        by_trader: dict = {}
+        for t in trades:
+            by_trader.setdefault(t.get("trader") or "044", []).append(t)
+        return {"cfg": self.st["cfg"], "sources": self.st["sources"], "price": self.price, "busy": self.busy,
+                "posts": [{k: v for k, v in p.items() if k != "quick"} | {"quick": p.get("quick")} for p in posts],
+                "trades": [self._trade_out(t) for t in trades[:80]],
+                "levels": lv, "alerts": self.st["alerts"][-30:][::-1],
+                "stats": {k: stats(v) for k, v in by_trader.items()},
+                "claude": {"today": day[0], "cost": day[1], "cap": self.cfg("cap")},
+                "unread": sum(1 for p in self.st["posts"] if p["read"] is None)}
+
+    def _trade_out(self, t: dict) -> dict:
+        x = self.to_xau
+        return {**{k: v for k, v in t.items() if not k.startswith("_")},
+                "xau": {"entrada": x(t["entrada"]), "stop": x(t.get("sl_now") or t["stop"]), "alvos": [x(v) for v in t["alvos"]]}}
+
+    def alerts_after(self, after: int) -> list[dict]:
+        return [a for a in self.st["alerts"] if a["id"] > after][-5:]
+
+    # ---------------------------------------------------------------- one pass
+    async def step(self):
+        if self.client is None:
+            self.client = httpx.AsyncClient()
+        try:
+            await self.prices()
+        except Exception as e:
+            log.warning("copytrade prices: %s", e)
+        await self.read_sources()
+        self.follow_all()
+        self.watch_levels()
+        self.save()
+
+
+GEST = {"parcial": "fechou uma parte", "stop_entrada": "stop na entrada", "mover_stop": "mexeu no stop", "fechar": "fechou a posição",
+        "cancelar": "cancelou"}
+FIM = {"alvo": "alvo atingido", "stop": "bateu no stop", "entrada": "saiu na entrada", "fechada": "fechada por ele",
+       "tempo": "fechada ao fim de 7 dias"}
+
+
+def fmt(v) -> str:
+    if v is None:
+        return "—"
+    return f"{v:,.1f}".replace(",", " ")
+
+
+def parse_reader(text: str) -> dict[str, dict]:
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        return {}
+    try:
+        j = json.loads(m.group(0))
+    except ValueError:
+        return {}
+    out = {}
+    for p in j.get("posts") or []:
+        if not isinstance(p, dict) or not p.get("key"):
+            continue
+        tipo = p.get("tipo") if p.get("tipo") in ("trade", "plano", "gestao", "resultado", "contexto", "conversa") else "conversa"
+
+        def f(v):
+            try:
+                return float(v) if v is not None else None
+            except (TypeError, ValueError):
+                return None
+        g = p.get("gestao") if isinstance(p.get("gestao"), dict) else None
+        if g and g.get("acao") not in GEST:
+            g = None
+        if g:
+            g = {"acao": g["acao"], "preco": f(g.get("preco")), "pct": f(g.get("pct"))}
+        out[p["key"]] = {
+            "tipo": tipo, "ativo": p.get("ativo"), "lado": p.get("lado") if p.get("lado") in ("compra", "venda") else None,
+            "entrada": f(p.get("entrada")), "stop": f(p.get("stop")),
+            "alvos": [v for v in (f(x) for x in p.get("alvos") or []) if v],
+            "niveis": [{"preco": f(n.get("preco")), "lado": n.get("lado"), "nota": str(n.get("nota") or "")[:120]}
+                       for n in p.get("niveis") or [] if isinstance(n, dict) and f(n.get("preco"))],
+            "gestao": g, "rr": f(p.get("rr")), "do_grafico": bool(p.get("do_grafico")),
+            "resumo": str(p.get("resumo") or "")[:400], "citacao": str(p.get("citacao") or "")[:240]}
+    return out
+
+
+DESK = Desk()
+
+
+async def tell(kind: str, title: str, body: str):
+    """The corner of the Hub hears it by the live event; the phones by web push; the bell of this PC's person."""
+    from sqlalchemy import select
+
+    from . import services, webpush
+    from .db import SessionLocal
+    from .models import User
+    try:
+        async with SessionLocal() as db:
+            users = (await db.execute(select(User))).scalars().all()
+            await webpush.to_people(db, [u.id for u in users], title, body, "#/copy")
+            me = _me()
+            ids = [u.id for u in users if u.username == me]
+            if ids:
+                await services.notify(db, ids, "copytrade", "high" if kind in ("trade", "gestao") else "info", title, body,
+                                      href="#/copy")
+    except Exception:
+        log.exception("copytrade: tell")
+
+
+def _me() -> str | None:
+    """The login of this PC's person: by the VPN address, else the widget's user (the Mac has no Radmin)."""
+    try:
+        from . import sync
+        w = sync.whoami()
+        if w:
+            return w[1]
+    except Exception:
+        pass
+    try:
+        u = json.loads((Path.home() / ".team-agent" / "widget.json").read_text("utf-8")).get("user", "")
+        return {"marco": "mark", "kovel": "owner", "david": "david"}.get(u.strip().lower(), u.strip().lower() or None)
+    except (OSError, ValueError):
+        return None
+
+
+async def reader_loop():
+    """The Claude reads apart from the watch: one call can take minutes, the prices and the levels cannot wait."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await DESK.read_posts()
+            DESK.follow_all()
+            DESK.save()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("copytrade reader")
+        await asyncio.sleep(10)
+
+
+async def loop():
+    from .realtime import rt
+    await asyncio.sleep(12)
+    asyncio.get_running_loop().create_task(reader_loop())
+    while True:
+        started = time.time()
+        try:
+            await DESK.step()
+            while DESK.pushes:
+                await tell(*DESK.pushes.pop(0))
+            if DESK.news:
+                DESK.news = False
+                await rt.publish("copytrade", 0, "team")
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("copytrade step")
+        await asyncio.sleep(max(5.0, DESK.cfg("every") - (time.time() - started)))

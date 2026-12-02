@@ -20,7 +20,7 @@ from .routers import agent, agents, ai, analytics, auth, hub, local, markets, me
 from .memes import loop as memes_loop
 from .routers import memes, mprofile
 from .routers import cerebro
-from .routers import affiliates, anuncios, angariacao, conversas, crm, emails, etsy, fundednext, gap, newsadd, plans, radar, robots, sinal, skills, tradingroom, vinted
+from .routers import affiliates, anuncios, angariacao, conversas, copytrade, crm, emails, etsy, fundednext, gap, newsadd, plans, radar, robots, sinal, skills, tradingroom, vinted
 from .security import hash_password
 from .services import (AWAY, ONLINE_VIA, PENDING_ONLINE, SOFT_VIA, dashboard_open, hub_seen, log_activity, purge_trash, save_agent_state,
                        widget_recent)
@@ -128,6 +128,7 @@ async def lifespan(app: FastAPI):
     trading_room = asyncio.create_task(tradingroom.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Sala de Trading
     robots_loop = asyncio.create_task(robots.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Escritório de Robôs: the accounts
     signal = asyncio.create_task(sinal.loop()) if trading_room else None  # Sinal na notícia: BUY/SELL the second a US figure is out
+    copying = asyncio.create_task(copytrade.loop()) if trading_room or os.environ.get("COPYTRADE") == "1" else None  # Copy Trading: the 044's channels
     reforco = asyncio.create_task(newsadd.loop()) if robots_loop else None  # Reforço na notícia: the ladder on the MT5 account
     gaps = asyncio.create_task(gap.loop()) if robots_loop else None  # Gap da manhã: the gaps on the MT5 account's quotes
     kit = asyncio.create_task(claude_kit.loop()) if settings.sync else None  # idle until the PC's person turns it on (Trabalho › Kit do Claude)
@@ -169,6 +170,8 @@ async def lifespan(app: FastAPI):
         robots_loop.cancel()
     if signal:
         signal.cancel()
+    if copying:
+        copying.cancel()
     if trading_room:
         trading_room.cancel()
     if watching:
@@ -192,6 +195,7 @@ app.include_router(tradingroom.router)  # Sala de Trading
 app.include_router(robots.router)  # Escritório de Robôs
 app.include_router(newsadd.router)  # Reforço na notícia
 app.include_router(sinal.router)  # Sinal na notícia
+app.include_router(copytrade.router)  # Copy Trading: seguir as trades do 044 (Telegram) com avisos e livro em papel
 app.include_router(gap.router)  # Gap da manhã
 app.include_router(fundednext.router)  # Painel FundedNext
 app.include_router(etsy.router)  # Fábrica Etsy

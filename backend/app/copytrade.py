@@ -571,7 +571,7 @@ class Desk:
                     x["alvos"] = x.get("alvos") or [float(v) for v in r.get("alvos") or []]
                     x["how"] = "regra+claude" if x["how"] == "regra" else x["how"]
                 return None
-        tps = [float(v) for v in r.get("alvos") or []]
+        tps = list(dict.fromkeys(float(v) for v in r.get("alvos") or []))
         ativo = (r.get("ativo") or "GC").upper()
         if ativo in ("XAUUSD", "XAU") and self.price.get("basis") is not None:   # a spot chart: put it on GC1! to follow it
             b = self.price["basis"]

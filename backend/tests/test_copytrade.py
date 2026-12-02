@@ -93,3 +93,27 @@ def test_management_goes_to_open_trade_and_plan_levels():
     assert d.st["alerts"][-1]["kind"] == "nivel"
     d.watch_levels()   # no second alert within 2 h
     assert sum(1 for a in d.st["alerts"] if a["kind"] == "nivel") == 1
+
+
+def test_plan_copy():
+    from app.copytrade import plan_copy
+    tr = {"lado": "venda", "entrada": 3700.0, "stop": 3706.0, "alvos": [3650.0], "status": "aberta"}
+    # basis 26 (futures over OANDA), broker 0.3 over OANDA: 3700 futures = 3674.3 at the broker
+    p = plan_copy(tr, 3701.0, 26.0, 0.3)
+    assert p["ok"] and p["kind"] == "market" and p["dir"] == "sell"
+    assert (p["entry"], p["sl"], p["tp"]) == (3674.3, 3680.3, 3624.3)
+    p = plan_copy(tr, 3690.0, 26.0, 0.3)    # 1.7 R gone: a limit back at his entry
+    assert p["ok"] and p["kind"] == "limit" and "note" in p
+    assert not plan_copy(tr, 3707.0, 26.0, 0.3)["ok"]   # past his stop
+    pend = {**tr, "status": "pendente"}
+    assert plan_copy(pend, 3695.0, 26.0, 0.0)["kind"] == "limit"   # sell entry above the price
+    assert plan_copy(pend, 3703.0, 26.0, 0.0)["kind"] == "stop"    # sell entry below the price
+    assert not plan_copy({**tr, "status": "alvo"}, 3690.0, 26.0, 0.0)["ok"]
+
+
+def test_close_on_another_account_does_not_close_ours():
+    rows = [(3641, 3642, 3640, 3641.5)] + [(3640, 3641, 3620, 3621)] * 3
+    tr = {"at": "2026-11-24T12:30:00+00:00", "lado": "venda", "entrada": 3641.6, "stop": 3645.8, "alvos": [3500], "conta": "pessoal",
+          "mgmt": [{"at": "2026-11-24T12:45:00+00:00", "acao": "fechar", "preco": 3621.0, "outra_conta": True, "conta": "ftmo"}]}
+    out = follow(tr, bars(rows), T0)
+    assert out["status"] == "aberta"

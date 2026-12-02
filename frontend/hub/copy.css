@@ -99,3 +99,16 @@ html.is-phone .cp-word { font-size: 40px; }
 html.is-phone .cp-feed { grid-template-columns: 1fr; }
 html.is-phone .cp-ladder li { grid-template-columns: 70px 1fr auto; gap: 8px; }
 html.is-phone .cp-pxs { grid-template-columns: 1fr 1fr; }
+
+/* copy to the account */
+.cp-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.cp-copy label { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.cp-copy .inp { width: 70px; }
+.cp-prev { flex-basis: 100%; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.cp-prev[hidden] { display: none; }
+.cp-prev small { color: var(--faint); line-height: 1.45; }
+.cp-prev .ok { color: var(--ok); } .cp-prev .bad { color: var(--bad); }
+.cp-prev a { color: var(--text); }
+.cp-pv { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
+.cp-pv b { color: var(--text); font-variant-numeric: tabular-nums; }
+.cp-prev .btn { align-self: flex-start; }

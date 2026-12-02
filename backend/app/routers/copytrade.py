@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 
 import httpx
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..copytrade import DESK, DIR, UA, kept, loop, shrink, tv_png  # noqa: F401  (loop: started by main.py)
+from ..copytrade import DESK, DIR, UA, kept, loop, plan_copy, shrink, tv_png  # noqa: F401  (loop: started by main.py)
 from ..db import get_db
 from ..models import User
 from ..security import user_from_jwt
@@ -98,6 +99,18 @@ def reread(body: dict = Body(...), user: User = Depends(viewer)):
     return {"ok": True}
 
 
+@router.post("/rebuild")
+def rebuild(body: dict = Body(default={}), user: User = Depends(viewer)):
+    """Reads these posts again (keys) and makes the trades and levels again from what was read."""
+    for k in body.get("reread") or []:
+        p = DESK.post(str(k))
+        if p:
+            p["read"] = None
+            p.pop("tries", None)
+    DESK.rebuild()
+    return {"ok": True, "trades": len(DESK.st["trades"])}
+
+
 @router.get("/img/{key}/{n}")
 async def img(key: str, n: int, token: str = Query(...), db: AsyncSession = Depends(get_db)):
     """A chart of a post (the TradingView snapshot or the photo), kept on this PC; the token is in the address (<img>)."""
@@ -119,3 +132,47 @@ async def img(key: str, n: int, token: str = Query(...), db: AsyncSession = Depe
         f = await asyncio.to_thread(shrink, r.content, base)
     kind = "image/jpeg" if f.read_bytes()[:3] == b"\xff\xd8\xff" else "image/png"
     return FileResponse(f, media_type=kind, headers={"Cache-Control": "private, max-age=604800"})
+
+
+@router.post("/order")
+async def copy_order(request: Request, body: dict = Body(...), user: User = Depends(viewer)):
+    """Copies one of his trades to an MT5/MetaApi account of the Escritório de Robôs, through the FundedNext ticket (its
+    prop guard, its «what you can still lose today» and its only-from-this-PC rule). `send` false = only the preview."""
+    from ..tradingroom import fundednext as fn
+    from ..tradingroom.robots import OFFICE
+    from . import fundednext as fnr
+    tr = next((x for x in DESK.st["trades"] if x["id"] == int(body.get("trade") or 0)), None)
+    if not tr:
+        raise HTTPException(404, "trade desconhecida")
+    accs = fn.overview()["accounts"]
+    if not accs:
+        raise HTTPException(400, "Nenhuma conta ligada. Liga a conta MT5 no painel FundedNext (no PC com o MetaTrader).")
+    aid = body.get("account") or accs[0]["id"]
+    acc = OFFICE.account(aid)
+    if acc is None:
+        raise HTTPException(404, "conta desconhecida")
+    P = DESK.price
+    if P.get("basis") is None or P.get("gc_now") is None or time.time() - (P.get("xau_t") or 0) > 900:
+        raise HTTPException(400, "Sem o preço do ouro ao vivo: espera uns segundos.")
+    q = await fnr._run(acc, fn.quotes, acc)
+    spec = ((q or {}).get("quotes") or {}).get("XAUUSD") if (q or {}).get("ok") else None
+    if not spec:
+        raise HTTPException(400, (q or {}).get("error") or "A conta não deu a cotação do ouro.")
+    gap = round((spec["bid"] + spec["ask"]) / 2 - P["xau"], 2)
+    plan = plan_copy(tr, P["gc_now"], P["basis"], gap)
+    risk = max(0.1, min(2.0, float(body.get("risk") or DESK.cfg("risk"))))
+    preview = {**plan, "gap": gap, "basis": P["basis"], "risk": risk, "account": aid, "symbol": "XAUUSD",
+               "bid": spec["bid"], "ask": spec["ask"]}
+    if not plan["ok"] or not body.get("send"):
+        return {"preview": preview}
+    res = await fnr.order(aid, {"symbol": "XAUUSD", "dir": plan["dir"], "kind": plan["kind"], "entry": plan["entry"],
+                                "sl": plan["sl"], "tp": plan["tp"], "risk": risk}, request, user)
+    tr.setdefault("copias", []).append({"at": _now_iso(), "account": aid, "kind": plan["kind"], "entry": plan["entry"],
+                                        "sl": plan["sl"], "tp": plan["tp"], "risk": risk, "ticket": (res.get("result") or {}).get("ticket")})
+    DESK.save()
+    return {"preview": preview, "sent": res.get("result")}
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

@@ -54,7 +54,7 @@
   onLive(["copytrade"], () => ($("cp") ? load() : Promise.resolve()));
 
   function paintAll() {
-    paintLive(); paintKpis(); paintNow(); paintLadder(); paintFeed(); paintBook(); paintSrc();
+    paintLive(); paintKpis(); if (!$("cp-prev") || $("cp-prev").hidden) paintNow(); paintLadder(); paintFeed(); paintBook(); paintSrc();
   }
 
   function paintLive() {
@@ -106,7 +106,41 @@
         ${mg ? `<ul class="cp-mg">${mg}</ul>` : ""}
         <p class="cp-fine">${esc(t("Preços dele em ouro futuros (COMEX). «corretora» = o mesmo nível no XAUUSD, com a diferença de agora."))}
           <a href="${esc(postLink(tr.post))}" target="_blank" rel="noopener">${esc(t("Ver o post"))}</a></p>
+        ${tr.status === "aberta" || tr.status === "pendente" ? `<div class="cp-copy" id="cp-copy" data-trade="${tr.id}">
+          <label>${esc(t("Risco"))} <input class="inp" type="number" min="0.1" max="2" step="0.05" value="${S.cfg.risk}" id="cp-risk"> %</label>
+          <button type="button" class="btn primary" data-cp="ver">${esc(t("Copiar para a conta"))}</button>
+          <div class="cp-prev" id="cp-prev" hidden></div></div>` : ""}
+        ${(tr.copias || []).length ? `<p class="cp-fine">${esc(t("Copiada {n}× para a conta · última {a}", { n: tr.copias.length, a: ago(tr.copias[tr.copias.length - 1].at) }))}</p>` : ""}
       </div>`);
+  }
+
+  // the order that would go to the account, then a second click sends it (the FundedNext ticket checks the prop's limits)
+  async function copy(send) {
+    const box = $("cp-copy"), prev = $("cp-prev");
+    if (!box) return;
+    const body = { trade: Number(box.dataset.trade), risk: Number($("cp-risk").value), send };
+    box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+    try {
+      const r = await api("/api/copy/order", { method: "POST", body });
+      const P = r.preview, K = { market: "a mercado", limit: "ordem limite", stop: "ordem stop" };
+      prev.hidden = false;
+      if (r.sent) {
+        paint(prev, `<b class="ok">${esc(t("Enviada"))}</b> ${esc(t("{v} lotes de XAUUSD", { v: r.sent.volume }))} · ${esc(t("risco"))} ${esc(String((r.sent.risk || 0).toFixed ? r.sent.risk.toFixed(2) : r.sent.risk))}`);
+        load();
+        return;
+      }
+      if (!P.ok) { paint(prev, `<b class="bad">${esc(t("Não dá para copiar"))}</b> ${esc(P.why)}`); return; }
+      paint(prev, `<div class="cp-pv"><span>${esc(P.dir === "buy" ? t("Compra") : t("Venda"))} ${esc(t(K[P.kind]))}</span>
+          <span>${esc(t("Entrada"))} <b>${n1(P.kind === "market" ? (P.dir === "buy" ? P.ask : P.bid) : P.entry)}</b></span><span>${esc(t("Stop"))} <b>${n1(P.sl)}</b></span>
+          <span>${esc(t("Alvo"))} <b>${P.tp ? n1(P.tp) : "—"}</b></span><span>${esc(t("Risco"))} <b>${P.risk}%</b></span></div>
+        <small>${esc(t("Preços da tua corretora: futuros − {b} $ (diferença para o ouro à vista) {g} $ (corretora vs. OANDA).", { b: n1(P.basis), g: (P.gap >= 0 ? "+ " : "− ") + n1(Math.abs(P.gap)) }))}${P.note ? " " + esc(P.note) : ""}</small>
+        <button type="button" class="btn primary" data-cp="enviar">${esc(t("Enviar para a conta"))}</button>`);
+    } catch (e) {
+      prev.hidden = false;
+      paint(prev, `<b class="bad">${esc(t("Não enviada"))}</b> ${esc(e.message)}${/conta/i.test(e.message) ? ` <a href="#/fundednext">${esc(t("Abrir o painel FundedNext"))}</a>` : ""}`);
+    } finally {
+      box.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+    }
   }
   const postLink = (key) => { const p = S.posts.find((x) => x.key === key); return p ? p.link : "#"; };
 
@@ -192,6 +226,8 @@
       const a = e.target.closest("[data-cp]");
       if (!a) return;
       if (a.dataset.cp === "zoomx") $("cp-zoom").hidden = true;
+      if (a.dataset.cp === "ver") copy(false);
+      if (a.dataset.cp === "enviar") copy(true);
       if (a.dataset.cp === "fontes") { const w = $("cp-fontes-w"); w.hidden = !w.hidden; if (!w.hidden) w.scrollIntoView({ behavior: "smooth" }); }
     });
     $("cp-zoom").addEventListener("click", (e) => { if (e.target.id === "cp-zoom") e.currentTarget.hidden = true; });

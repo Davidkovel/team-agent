@@ -192,12 +192,12 @@ def follow(tr: dict, bars: list[tuple], now: float) -> dict:
         return {**tr, "status": "invalida", "r": 0.0}
     tps = sorted(tr.get("alvos") or [], key=lambda x: side * x)
     t0 = _ts(tr["at"])
-    mg = sorted(tr.get("mgmt") or [], key=lambda m: _ts(m["at"]))
+    mg = sorted([m for m in tr.get("mgmt") or [] if not m.get("outra_conta")], key=lambda m: _ts(m["at"]))
     left, real, sl = 1.0, 0.0, sl0
     status = "pendente"
     filled_at = None
-    # he posts after he is in (41 min after, on 24 Nov): the last touch of the entry before the post, up to `look` back
-    look = tr.get("look", 3600)
+    # he posts after he is in (41 min after on 24 Nov, 6 h after on 2 Dec): the last touch of the entry before the post
+    look = tr.get("look", 86400)
     for b in bars:
         if t0 - look <= b[0] < t0 + 300 and b[3] <= entry <= b[2]:
             filled_at = b[0]
@@ -307,6 +307,8 @@ Tipos:
 - "gestao": JÁ MEXEU numa posição aberta (verbo no passado ou agora): parcial feita («срезал 50%», «зафиксировал часть»), stop
   na entrada («перевел в БУ»), mover stop, fechar, cancelar. Uma intenção («на гэпе срежу 50%», «буду фиксировать») NÃO é
   gestão: é "plano", com o preço/zona em `niveis`.
+  Só com uma ação explícita: um gráfico sem ação, um desabafo («сейчас будет делать нервы») ou um comentário NÃO é gestão.
+  Ele tem várias contas (depósito pessoal, FTMO, outras props): diz em `conta` de qual fala («челлендж на FTMO» = FTMO).
 - "resultado": mostra o resultado (RR) de uma trade. Se trouxer a entrada e o stop dessa trade, põe-nos (e o lado).
 - "contexto": leitura de mercado, premarket, notícia, sem trade nem níveis acionáveis.
 - "conversa": o resto (vlogs, motivação, publicidade).
@@ -316,7 +318,8 @@ Imagens: lê TODAS de uma vez, com várias chamadas Read na mesma resposta (nunc
 Responde SÓ com JSON: {"posts": [{"key": "...", "tipo": "...", "ativo": "GC|XAUUSD|SI|...|null", "lado": "compra|venda|null",
 "entrada": n|null, "stop": n|null, "alvos": [n], "niveis": [{"preco": n, "lado": "compra|venda|null", "nota": "o que ele espera lá, em 6-12 palavras"}],
 "gestao": {"acao": "parcial|stop_entrada|mover_stop|fechar|cancelar", "preco": n|null, "pct": n|null} | null,
-"rr": n|null, "do_grafico": true|false, "resumo": "uma ou duas frases em português de Portugal, claras para quem não sabe russo",
+"rr": n|null, "do_grafico": true|false, "contrato": "o código escrito no gráfico, ex. GCG2027, ou null",
+"conta": "pessoal|FTMO|prop|null", "resumo": "uma ou duas frases em português de Portugal, claras para quem não sabe russo",
 "citacao": "o trecho original que decide (curto)"}]}
 `do_grafico` = algum número veio só do gráfico. Números sempre como 3641.6 (ponto decimal, sem separador de milhares)."""
 
@@ -329,6 +332,8 @@ class Desk:
         self.pushes: list[tuple[str, str, str]] = []
         self.gc: list[tuple] = []
         self.gc_at = 0.0
+        self.contracts: dict[str, list[tuple]] = {}
+        self.contracts_at: dict[str, float] = {}
         self.price: dict = {}
         self.client: httpx.AsyncClient | None = None
         self.load()
@@ -534,7 +539,9 @@ class Desk:
         if r["tipo"] == "gestao" and r.get("gestao"):
             tr = self.target_trade(post)
             if tr:
-                m = {**r["gestao"], "at": post["at"], "post": post["key"]}
+                m = {**r["gestao"], "at": post["at"], "post": post["key"], "conta": r.get("conta")}
+                if r.get("conta") and tr.get("conta") and r["conta"] != tr["conta"]:
+                    m["outra_conta"] = True   # he closed it on the FTMO, the trade we follow runs on
                 if not any(x.get("post") == post["key"] for x in tr.setdefault("mgmt", [])):
                     tr["mgmt"].append(m)
                 if not quiet:
@@ -572,7 +579,7 @@ class Desk:
         self.st["seq"] += 1
         tr = {"id": self.st["seq"], "post": post["key"], "trader": post.get("trader", ""), "at": post["at"], "lado": side,
               "entrada": entry, "stop": sl, "alvos": tps, "ativo": ativo,
-              "how": how, "do_grafico": bool(r.get("do_grafico")), "basis": self.price.get("basis"), "mgmt": [],
+              "how": how, "do_grafico": bool(r.get("do_grafico")), "contrato": r.get("contrato"), "conta": r.get("conta"), "basis": self.price.get("basis"), "mgmt": [],
               "status": "pendente"}
         self.st["trades"].append(tr)
         return tr
@@ -639,6 +646,25 @@ class Desk:
                            f'{lv.get("nota", "")}'.strip(), post=lv["post"])
 
     # ---------------------------------------------------------------- 4. the book
+    def bars_for(self, tr: dict) -> list[tuple]:
+        """GC1! rolls (to February in late November): a chart that says GCZ2026 is followed on GCZ2026 itself."""
+        c = tr.get("contrato")
+        if not c:
+            return self.gc
+        return self.contracts.get(c) or []   # not here yet: wait for it rather than follow the wrong month
+
+    async def fetch_contracts(self):
+        from .tradingroom.markets import tv_candles
+        want = {t.get("contrato") for t in self.st["trades"] if t.get("contrato") and not t.get("done")}
+        want = [c for c in want if time.time() - self.contracts_at.get(c, 0) > 600]
+        if not want:
+            return
+        got = await tv_candles([(f"COMEX:{c}", "M5") for c in want], seconds=25, bars={"M5": 5000})
+        for c in want:
+            rows = got.get((f"COMEX:{c}", "M5"))
+            if rows:
+                self.contracts[c], self.contracts_at[c] = rows, time.time()
+
     def follow_all(self):
         if not self.gc:
             return
@@ -653,7 +679,10 @@ class Desk:
                 tr.update(status="dita", r=float(tr["dele_rr"]), done=False)
                 continue
             was = tr.get("status")
-            nt = follow(tr, self.gc, now)
+            bars = self.bars_for(tr)
+            if not bars:
+                continue
+            nt = follow(tr, bars, now)
             nt["_f"] = len(nt.get("mgmt", []))
             self.st["trades"][i] = nt
             if was != nt["status"] and nt["done"] and not self.post_old(nt):
@@ -679,6 +708,20 @@ class Desk:
         self.st["alerts"] = (self.st["alerts"] + [a])[-KEEP_ALERTS:]
         self.pushes.append((kind, title, body))
         self.news = True
+
+    def rebuild(self):
+        """Trades and levels made again from what the Claude read (after a fix in the rules), without any alert."""
+        self.st["trades"], self.st["levels"] = [], []
+        for p in sorted(self.st["posts"], key=lambda x: x["at"]):
+            r = p.get("read")
+            if isinstance(r, dict) and not r.get("nao_lido"):
+                was, p["old"] = p["old"], True
+                self.apply(p, r)
+                p["old"] = was
+            elif p.get("quick", {}).get("tipo") == "trade" and p["role"] == "trades":
+                self.add_trade(p, p["quick"], "regra")
+        self.follow_all()
+        self.save()
 
     # ---------------------------------------------------------------- the page
     def out(self) -> dict:
@@ -718,9 +761,39 @@ class Desk:
         except Exception as e:
             log.warning("copytrade prices: %s", e)
         await self.read_sources()
+        try:
+            await self.fetch_contracts()
+        except Exception as e:
+            log.warning("copytrade contracts: %s", e)
         self.follow_all()
         self.watch_levels()
         self.save()
+
+
+def plan_copy(tr: dict, gc_now: float, basis: float, gap: float) -> dict:
+    """How to copy one of his trades now, in the broker's prices. His prices are gold futures; the broker's = futures −
+    basis (futures − OANDA spot, measured live) + gap (broker − OANDA). Market when he is in and gold is still within a
+    third of the risk from his entry; a limit at his entry while he waits for it; refused when the entry is gone."""
+    side = 1 if tr["lado"] == "compra" else -1
+    sl = tr.get("sl_now") or tr["stop"]
+    risk = abs(tr["entrada"] - tr["stop"])
+    conv = lambda v: round(v - basis + gap, 2)  # noqa: E731
+    tp = (tr.get("alvos") or [None])[-1]
+    out = {"dir": "buy" if side > 0 else "sell", "sl": conv(sl), "tp": conv(tp) if tp else 0.0, "entry": conv(tr["entrada"])}
+    moved = side * (gc_now - tr["entrada"])   # + = gone our way
+    pend = "limit" if moved > 0 else "stop"    # a sell above the price waits as a limit, below it as a stop
+    if tr.get("status") == "pendente":
+        if side * (gc_now - sl) <= 0:
+            return {**out, "ok": False, "why": "O preço já está para lá do stop dele."}
+        return {**out, "ok": True, "kind": pend}
+    if tr.get("status") != "aberta":
+        return {**out, "ok": False, "why": "Esta trade já acabou."}
+    if side * (gc_now - sl) <= 0:
+        return {**out, "ok": False, "why": "O preço já passou o stop dele."}
+    if moved > risk / 3:
+        return {**out, "ok": True, "kind": pend,
+                "note": f"O ouro já andou {moved / risk:.1f} R a favor: fica uma ordem limite na entrada dele, caso volte."}
+    return {**out, "ok": True, "kind": "market"}
 
 
 GEST = {"parcial": "fechou uma parte", "stop_entrada": "stop na entrada", "mover_stop": "mexeu no stop", "fechar": "fechou a posição",
@@ -755,6 +828,10 @@ def parse_reader(text: str) -> dict[str, dict]:
             except (TypeError, ValueError):
                 return None
         g = p.get("gestao") if isinstance(p.get("gestao"), dict) else None
+        ct = str(p.get("contrato") or "").upper().strip()
+        ct = ct if re.fullmatch(r"GC[FGHJKMNQUVXZ]20\d\d", ct) else None
+        conta = str(p.get("conta") or "").strip().lower() or None
+        conta = None if conta in ("null", "none") else conta
         if g and g.get("acao") not in GEST:
             g = None
         if g:
@@ -765,7 +842,7 @@ def parse_reader(text: str) -> dict[str, dict]:
             "alvos": [v for v in (f(x) for x in p.get("alvos") or []) if v],
             "niveis": [{"preco": f(n.get("preco")), "lado": n.get("lado"), "nota": str(n.get("nota") or "")[:120]}
                        for n in p.get("niveis") or [] if isinstance(n, dict) and f(n.get("preco"))],
-            "gestao": g, "rr": f(p.get("rr")), "do_grafico": bool(p.get("do_grafico")),
+            "gestao": g, "rr": f(p.get("rr")), "do_grafico": bool(p.get("do_grafico")), "contrato": ct, "conta": conta,
             "resumo": str(p.get("resumo") or "")[:400], "citacao": str(p.get("citacao") or "")[:240]}
     return out
 

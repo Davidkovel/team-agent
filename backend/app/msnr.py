@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(os.environ.get("MSNR_DIR") or Path.home() / "msnr-research")
 KB = ROOT / "kb"
 OUT = ROOT / "brief" / "hub_mentor.json"
-ORDER = ["README.md", "00_msnr_osnovy.md", "01_044_logika.md", "02_billy_logika.md", "03_opciony_gex.md", "04_krylyuk_xau.md", "05_cot.md", "06_statistika_zhurnal.md", "07_makro_forex.md", "08_indeksy_ger40_sp500.md"]
+ORDER = ["README.md", "00_msnr_osnovy.md", "01_044_logika.md", "02_billy_logika.md", "03_opciony_gex.md", "04_krylyuk_xau.md", "05_cot.md", "06_statistika_zhurnal.md", "07_makro_forex.md", "08_indeksy_ger40_sp500.md", "09_strimy.md"]
 
 SYSTEM = """Ты — ментор Давида по MSNR и опционам. Он учится и сам решает, открывать ли позицию: ты не говоришь «входи», ты даёшь
 уровни, сценарии, условия и объясняешь. Пиши по-русски, коротко, Markdown (заголовки ##, списки, таблицы). Опирайся ТОЛЬКО на базу знаний

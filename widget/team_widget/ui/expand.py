@@ -494,7 +494,7 @@ def open_cerebro(url: str):
     global _cerebro
     from .mini import MiniWindow
     if _cerebro is None:
-        _cerebro = MiniWindow("cerebro_dock", "Cérebro AMG", (300, 225), (270, 192), top_right=True)
+        _cerebro = MiniWindow("cerebro_float", "Cérebro AMG", (216, 174), (196, 158), top_right=True, floating_sphere=True)
     qurl = QUrl(url)
     query = QUrlQuery(qurl)
     query.removeAllQueryItems("cbdock")

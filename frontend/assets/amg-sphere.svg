@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="216" height="174" viewBox="0 0 216 174">
+<defs>
+ <radialGradient id="halo"><stop offset=".42" stop-color="#08111c" stop-opacity=".85"/><stop offset=".70" stop-color="#27394f" stop-opacity=".20"/><stop offset="1" stop-color="#7997c4" stop-opacity="0"/></radialGradient>
+ <radialGradient id="core" cx=".38" cy=".35"><stop offset=".5" stop-color="#010305"/><stop offset=".86" stop-color="#070b12"/><stop offset="1" stop-color="#162138"/></radialGradient>
+ <linearGradient id="rim" x1="0" x2=".82" y1="0" y2="1"><stop stop-color="#f0f7ff"/><stop offset=".32" stop-color="#a7bedf"/><stop offset=".7" stop-color="#6982a9" stop-opacity=".63"/><stop offset="1" stop-color="#364962" stop-opacity=".40"/></linearGradient>
+ <linearGradient id="sweep"><stop stop-color="#91bdf0" stop-opacity="0"/><stop offset=".22" stop-color="#96b9e8" stop-opacity=".43"/><stop offset=".62" stop-color="#e7f2ff" stop-opacity=".93"/><stop offset="1" stop-color="#91bdf0" stop-opacity="0"/></linearGradient>
+ <linearGradient id="thread"><stop stop-color="#8c9bbb" stop-opacity=".30"/><stop offset="1" stop-color="#c1d9ff" stop-opacity=".66"/></linearGradient>
+</defs>
+<path d="M108 19Q112 43 108 69 M22 93Q62 106 86 90 M193 93Q153 106 131 90" fill="none" stroke="url(#thread)" stroke-width=".75"/>
+<circle cx="108" cy="85" r="61" fill="url(#halo)"/>
+<g fill="none" transform="rotate(-13 108 86)">
+ <ellipse cx="108" cy="86" rx="76" ry="15" stroke="#7186a8" stroke-opacity=".33" stroke-width=".75"/>
+ <ellipse cx="108" cy="86" rx="66" ry="12" stroke="url(#sweep)" stroke-width="1.25"/>
+</g>
+<circle cx="108" cy="85" r="35.5" fill="url(#core)" stroke="url(#rim)" stroke-width="1.25"/>
+<path d="M85 58a35.6 35.6 0 0 1 43-2" fill="none" stroke="#e4edfc" stroke-opacity=".81" stroke-width="1.35" stroke-linecap="round"/>
+<g fill="none" transform="rotate(-13 108 86)" stroke-linecap="round">
+ <path d="M34 84c15 19 131 21 148 0" stroke="url(#sweep)" stroke-width="2.4" opacity=".23"/>
+ <path d="M34 84c15 19 131 21 148 0" stroke="url(#sweep)" stroke-width="1.2"/>
+ <path d="M59 96q49 17 102-1" stroke="#9ab4dc" stroke-opacity=".27" stroke-width=".65"/>
+</g>
+<g fill="#ccdcf5" opacity=".72"><circle cx="77" cy="48" r=".75"/><circle cx="68" cy="113" r=".66"/><circle cx="151" cy="59" r=".8"/><circle cx="128" cy="128" r=".65"/><circle cx="159" cy="113" r=".75"/><circle cx="57" cy="75" r=".65"/></g>
+</svg>

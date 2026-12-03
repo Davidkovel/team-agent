@@ -9,8 +9,8 @@ Closing it unloads the page, so the cave stops drawing.
 """
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QUrl
-from PySide6.QtGui import QColor, QGuiApplication, QIcon
+from PySide6.QtCore import QRect, QSettings, Qt, QUrl
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QRegion
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -18,23 +18,65 @@ ICON = Path(__file__).resolve().parents[1] / "assets" / "app.ico"
 SIZE = (560, 400)   # the first time: the size of a small terminal, in the bottom right corner
 
 
+class _SphereGrip(QWidget):
+    """Native drag target over the sphere; no event filter on other apps."""
+    def __init__(self, owner):
+        super().__init__(owner)
+        self._owner = owner
+        self._offset = None
+        self.setCursor(Qt.OpenHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.RightButton:
+            self._owner.close()
+            event.accept()
+            return
+        if event.button() != Qt.LeftButton:
+            return super().mousePressEvent(event)
+        self._offset = event.globalPosition().toPoint() - self._owner.frameGeometry().topLeft()
+        self.setCursor(Qt.ClosedHandCursor)
+        event.accept()
+
+    def mouseMoveEvent(self, event):
+        if self._offset is None or not (event.buttons() & Qt.LeftButton):
+            return super().mouseMoveEvent(event)
+        self._owner.move(event.globalPosition().toPoint() - self._offset)
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        self._offset = None
+        self.setCursor(Qt.OpenHandCursor)
+        event.accept()
+
+
 class MiniWindow(QWidget):
     """`key` keeps each small window's own place and size: «mini» is the cave, «mensagens» the Messages app (3 Nov)."""
 
-    def __init__(self, key="mini", title="Empresa AMG · ao vivo", size=SIZE, minimum=(320, 220), *, top_right=False):
-        super().__init__(None, Qt.Window | Qt.WindowStaysOnTopHint)
+    def __init__(self, key="mini", title="Empresa AMG · ao vivo", size=SIZE, minimum=(320, 220), *, top_right=False, floating_sphere=False):
+        flags = Qt.Window | Qt.WindowStaysOnTopHint
+        if floating_sphere:
+            flags |= Qt.FramelessWindowHint
+        super().__init__(None, flags)
+        self._floating_sphere = floating_sphere
+        self._sphere_grip = None
+        if floating_sphere:
+            self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._key = key
         self.setWindowTitle(title)
         if ICON.exists():
             self.setWindowIcon(QIcon(str(ICON)))
         self.setMinimumSize(*minimum)
-        self.setStyleSheet("background:#030407;")
+        if not floating_sphere:
+            self.setStyleSheet("background:#030407;")
         self.view = QWebEngineView(self)
-        self.view.page().setBackgroundColor(QColor("#030407"))
+        self.view.page().setBackgroundColor(QColor(0,0,0,0) if floating_sphere else QColor("#030407"))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view)
         self._settings = QSettings("AgenteAMG", "widget")
+        if floating_sphere:
+            self._sphere_grip = _SphereGrip(self)
         saved = self._settings.value(f"{key}/geometry")
         if saved is None or not self.restoreGeometry(saved):
             screen = QGuiApplication.primaryScreen().availableGeometry()
@@ -45,7 +87,18 @@ class MiniWindow(QWidget):
         self.view.load(QUrl(url))
         self.show()
         self.raise_()
-        self.activateWindow()
+        if not self._floating_sphere:
+            self.activateWindow()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        grip = self._sphere_grip
+        if grip is not None:
+            diameter = max(30, round(min(self.width() / 216, self.height() / 174) * 63))
+            grip.setGeometry(round(self.width() * .5 - diameter / 2),
+                             round(self.height() * 85 / 174 - diameter / 2), diameter, diameter)
+            grip.setMask(QRegion(QRect(0, 0, diameter, diameter), QRegion.Ellipse))
+            grip.raise_()
 
     def closeEvent(self, e):
         self._settings.setValue(f"{self._key}/geometry", self.saveGeometry())

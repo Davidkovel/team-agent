@@ -17,6 +17,7 @@
   const MINI = /[?&]cb=1(&|$)/.test(location.search);
   const DOCK = MINI && new URLSearchParams(location.search).get("cbdock") === "1";
   if (MINI) document.documentElement.classList.add("cb-solo");
+  if (DOCK) document.documentElement.classList.add("cb-floating-sphere");
 
   /* ---------- the AIs, as app icons ---------- */
   const rays = (n, r1, r2) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return `M${(12 + Math.cos(a) * r1).toFixed(2)} ${(12 + Math.sin(a) * r1).toFixed(2)}L${(12 + Math.cos(a) * r2).toFixed(2)} ${(12 + Math.sin(a) * r2).toFixed(2)}`; }).join("");
@@ -81,8 +82,8 @@
   }
   function shell() {
     if (DOCK) return `<div id="cb" class="cb mini cb-dock">
-      <header class="cb-dock-heading"><b>AMG<span> / </span>${esc(t("Cérebro"))}</b><span>${esc(t("Equipa"))}</span></header>
-      <a class="cb-stage" id="cb-stage" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}"><img class="cb-dock-orbit" src="/assets/amg-orbit.svg?v=hub324-orbit" alt=""><span class="cb-dock-open" aria-hidden="true">↗</span></a>
+      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub325-float" alt=""></div>
+      <a class="cb-dock-open" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}">↗</a>
       <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
       <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
     if (MINI) return `<div id="cb" class="cb mini">

@@ -107,6 +107,18 @@ def reread(body: dict = Body(...), user: User = Depends(viewer)):
     return {"ok": True}
 
 
+@router.post("/brief")
+async def brief(user: User = Depends(viewer)):
+    """«O que é que ele pensa hoje?» agora, sem esperar pela manhã (uma chamada ao Claude deste PC, ~1 min)."""
+    if DESK.busy == "resumo do dia":
+        raise HTTPException(409, "o resumo já está a ser feito")
+    b = await DESK.make_brief("pedido")
+    if not b:
+        raise HTTPException(503, "sem Claude neste PC ou resposta ilegível")
+    DESK.save()
+    return b
+
+
 @router.post("/rebuild")
 def rebuild(body: dict = Body(default={}), user: User = Depends(viewer)):
     """Reads these posts again (keys) and makes the trades and levels again from what was read."""

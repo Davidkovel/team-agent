@@ -27,6 +27,7 @@
       ${ui.head("Trading", t("Copy Trading"), t("As trades do 044 no momento em que saem: avisa quando ele entra, quando mexe na posição e quando o ouro chega aos níveis que ele espera."),
         `<span class="cp-live" id="cp-live"></span><button type="button" class="btn quiet" data-cp="fontes">${icon("gear")}${esc(t("Fontes e regras"))}</button>`)}
       <div id="cp-kpis"></div>
+      <section class="panel pad cp-brief" id="cp-brief"></section>
       <div class="pn-split cp-heart">
         <section class="panel pad cp-now" id="cp-now"></section>
         <section class="panel pad cp-lad" id="cp-lad"></section>
@@ -54,7 +55,7 @@
   onLive(["copytrade"], () => ($("cp") ? load() : Promise.resolve()));
 
   function paintAll() {
-    paintLive(); paintKpis(); if (!$("cp-prev") || $("cp-prev").hidden) paintNow(); paintLadder(); paintFeed(); paintBook(); paintSrc();
+    paintLive(); paintKpis(); paintBrief(); if (!$("cp-prev") || $("cp-prev").hidden) paintNow(); paintLadder(); paintFeed(); paintBook(); paintSrc();
   }
 
   function paintLive() {
@@ -63,6 +64,32 @@
     const last = src.map((s) => s.lido).filter(Boolean).sort().pop();
     paint($("cp-live"), bad.length ? `<span class="cp-c bad">${esc(t("Sem ler: {c}", { c: bad.map((s) => s.handle).join(", ") }))}</span>`
       : `<span class="cp-c ok"><i class="cp-dot"></i>${esc(last ? t("A ler · {a}", { a: ago(last) }) : t("A arrancar"))}</span>${S.busy ? `<span class="cp-c">${esc(t("O Claude está a ler"))}</span>` : ""}`);
+  }
+
+  // «Acordei, o que é que ele pensa?»: the Claude's morning brief of his last 48 h (text, charts, videos)
+  function paintBrief() {
+    const B = S.brief, busy = S.busy === "resumo do dia";
+    const btn = `<button type="button" class="btn quiet" data-cp="brief"${busy ? " disabled" : ""}>${esc(busy ? t("A preparar…") : t("Fazer agora"))}</button>`;
+    if (!B || !B.titulo) {
+      paint($("cp-brief"), `<div class="cp-bh"><b>${esc(t("O dia dele"))}</b>${btn}</div><p class="cp-note">${esc(B && B.erro ? B.erro
+        : t("Todas as manhãs o Claude lê o que ele publicou nas últimas 48 h, incluindo o que diz nos vídeos, e conta-te a ideia dele, os níveis e o que fazer."))}</p>`);
+      return;
+    }
+    const V = { compra: ["COMPRA", "ok"], venda: ["VENDA", "bad"], neutro: ["NEUTRO", ""], espera: ["À ESPERA", "warn"] }[B.vies] || ["—", ""];
+    const lv = (B.niveis || []).map((n) => `<li><b>${n1(n.preco)}</b>${n.xau != null ? `<small>${esc(t("corretora ≈ {p}", { p: n1(n.xau) }))}</small>` : ""}
+      ${n.lado ? `<span class="cp-c ${n.lado === "compra" ? "ok" : "bad"}">${esc(side(n.lado))}</span>` : ""}<span>${esc(n.o_que || "")}</span></li>`).join("");
+    const cen = (B.cenarios || []).map((c) => `<li><b>${esc(t("Se"))}</b> ${esc(c.se || "")} → ${esc(c.entao || "")}</li>`).join("");
+    paint($("cp-brief"), `<div class="cp-bh"><span class="cp-c ${V[1]}">${esc(t(V[0]))}</span><b>${esc(B.titulo)}</b>
+        <small>${esc(t("feito {a} · {n} publicações", { a: ago(B.at), n: B.posts || 0 }))}</small>${btn}</div>
+      <p class="cp-bi">${esc(B.ideia || "")}</p>
+      <div class="cp-bg">
+        ${lv ? `<div><h4>${esc(t("Níveis dele"))}</h4><ul class="cp-bl">${lv}</ul></div>` : ""}
+        ${cen ? `<div><h4>${esc(t("Cenários"))}</h4><ul class="cp-bc">${cen}</ul></div>` : ""}
+      </div>
+      ${B.como_copiar ? `<p class="cp-bx"><b>${esc(t("Para copiar hoje"))}</b> ${esc(B.como_copiar)}</p>` : ""}
+      ${B.em_jogo ? `<p class="cp-bm"><b>${esc(t("Em jogo"))}</b> ${esc(B.em_jogo)}</p>` : ""}
+      ${B.do_video ? `<p class="cp-bm"><b>${esc(t("Dos vídeos"))}</b> ${esc(B.do_video)}</p>` : ""}
+      ${B.atencao ? `<p class="cp-bm warn"><b>${esc(t("Atenção"))}</b> ${esc(B.atencao)}</p>` : ""}`);
   }
 
   function paintKpis() {
@@ -180,7 +207,8 @@
         ${nums}
         ${p.text ? `<details class="cp-orig"${r && r.resumo ? "" : " open"}><summary>${esc(t("Original"))}</summary><p>${esc(p.text)}</p></details>` : ""}
         ${nImg ? `<div class="cp-imgs">${Array.from({ length: Math.min(nImg, 3) }, (_, i) => `<img loading="lazy" src="${img(p.key, i)}" data-zoom="${img(p.key, i)}" alt="${esc(t("Gráfico"))}">`).join("")}</div>` : ""}
-        ${p.video ? `<small class="cp-vid">${esc(t("Tem vídeo: abre no Telegram"))}</small>` : ""}
+        ${p.heard && p.heard.text ? `<details class="cp-heard"><summary>${esc(t("O que ele diz no vídeo"))}</summary><p>${esc(p.heard.text)}</p></details>`
+          : p.video ? `<small class="cp-vid">${esc(p.heard && p.heard.note ? p.heard.note : t("Vídeo: a ouvir quando o Claude ler"))}</small>` : ""}
       </article>`;
     }).join(""));
   }
@@ -226,6 +254,12 @@
       const a = e.target.closest("[data-cp]");
       if (!a) return;
       if (a.dataset.cp === "zoomx") $("cp-zoom").hidden = true;
+      if (a.dataset.cp === "brief") {
+        a.disabled = true; a.textContent = t("A preparar…");
+        try { S.brief = await request("/api/copy/brief", { method: "POST" }); paintBrief(); }
+        catch (err) { a.disabled = false; a.textContent = err.message.slice(0, 60); }
+        return;
+      }
       if (a.dataset.cp === "ver") copy(false);
       if (a.dataset.cp === "enviar") copy(true);
       if (a.dataset.cp === "fontes") { const w = $("cp-fontes-w"); w.hidden = !w.hidden; if (!w.hidden) w.scrollIntoView({ behavior: "smooth" }); }

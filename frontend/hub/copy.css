@@ -112,3 +112,20 @@ html.is-phone .cp-pxs { grid-template-columns: 1fr 1fr; }
 .cp-pv { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
 .cp-pv b { color: var(--text); font-variant-numeric: tabular-nums; }
 .cp-prev .btn { align-self: flex-start; }
+
+/* O dia dele: the morning brief */
+.cp-brief { margin: 0 0 14px; display: grid; gap: 10px; }
+.cp-bh { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cp-bh b { font-size: 16px; }
+.cp-bh small { color: var(--muted, #8a8f98); }
+.cp-bh .btn { margin-left: auto; }
+.cp-bi { margin: 0; font-size: 15px; line-height: 1.5; }
+.cp-bg { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.cp-bg h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8a8f98); }
+.cp-bl, .cp-bc { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.cp-bl li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cp-bl li small { color: var(--muted, #8a8f98); }
+.cp-bx { margin: 0; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.cp-bm { margin: 0; font-size: 13px; }
+.cp-heard summary { cursor: pointer; font-size: 12px; color: var(--muted, #8a8f98); }
+.cp-heard p { margin: 6px 0 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }

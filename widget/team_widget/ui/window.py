@@ -3915,7 +3915,11 @@ class WidgetWindow(QWidget):
             recolour(self.cp_main, COLORS["ONLINE"] if tr["lado"] == "compra" else RED)
             first = f"Na corretora ≈ {n1(tr.get('xau'))}"
         else:
-            self.cp_main.setText(f"À espera · nível {n1(lv['preco'])} a {abs(lv['dist']):.1f} $" if lv else "À espera de uma trade")
+            b = c.get("resumo") or {}
+            if b.get("titulo"):   # no trade: his idea of the day (the morning brief) says more than a level
+                self.cp_main.setText(f"Hoje: {b['titulo']}"[:60])
+            else:
+                self.cp_main.setText(f"À espera · nível {n1(lv['preco'])} a {abs(lv['dist']):.1f} $" if lv else "À espera de uma trade")
             recolour(self.cp_main, TEXT)
             first = f"Na corretora ≈ {n1(lv.get('xau'))}" if lv else "Avisa quando ele publicar"
         score = f"acerto {c['acerto']}% · {c['r']:+.1f} R em {c['n']}" if c.get("n") else "livro ainda vazio"

@@ -50,7 +50,7 @@ SOURCES = [
     {"id": "tg:traderO44", "kind": "telegram", "handle": "traderO44", "name": "044 Trader", "trader": "044",
      "role": "autor", "on": True},
 ]
-CFG = {"claude": True, "model": "sonnet", "cap": 40, "near": 4.0, "every": 20, "risk": 0.5, "backfill_days": 30}
+CFG = {"claude": True, "model": "sonnet", "cap": 40, "near": 4.0, "every": 20, "risk": 0.5, "backfill_days": 30, "brief": True, "brief_hour": 6}
 GC, XAU = "COMEX:GC1!", "OANDA:XAUUSD"
 KEEP_POSTS = 600
 KEEP_ALERTS = 120
@@ -135,8 +135,11 @@ def parse_tg(page: str, handle: str) -> list[dict]:
         photos = re.findall(r"tgme_widget_message_photo_wrap[^>]*background-image:url\('([^']+)'\)", b)
         tv = list(dict.fromkeys(re.findall(r"tradingview\.com/x/([A-Za-z0-9]{6,12})", b)))
         video = "tgme_widget_message_video" in b or "tgme_widget_message_voice" in b
+        from .memes_ler import tg_media
+        md = tg_media(b)
+        media = {"url": md.get("video") or md.get("voice"), "dur": md.get("dur", 0)} if (md.get("video") or md.get("voice")) else None
         posts.append({"id": int(pid.group(1)), "at": _iso(datetime.fromisoformat(when.group(1))), "text": text[:4000],
-                      "photos": photos[:4], "tv": tv[:4], "video": video,
+                      "photos": photos[:4], "tv": tv[:4], "video": video, "media": media,
                       "link": f"https://t.me/{handle}/{pid.group(1)}"})
     return posts
 
@@ -293,6 +296,26 @@ def stats(trades: list[dict]) -> dict:
             "media": round(total / len(done), 2) if done else None}
 
 
+# ------------------------------------------------------------------ the morning brief
+BRIEF = """És o analista da mesa de Copy Trading da Empresa AMG. Segues um trader de ouro (o 044, método MSNR: níveis A/V, gaps,
+QML, SBR/RBS, storyline). Recebes o que ele publicou nas últimas 48 h (texto em russo, o que se leu dos gráficos, transcrições
+dos vídeos), as trades dele em aberto, os níveis que disse e o preço do ouro agora. Quem te lê acabou de acordar, não fala russo
+e quer saber em 1 minuto: o que é que ele pensa, o que espera hoje, onde, e o que faz se lá chegar.
+
+ZERO INVENÇÃO: só o que ele disse ou mostrou. Uma ideia tua não entra. Sem preço escrito/dito, nada de preço. Se ele não disse
+nada útil, diz isso. Os preços dele são ouro futuros (GC1!); o Hub converte para a corretora, não converta tu.
+
+Responde SÓ com JSON: {"titulo": "6-10 palavras, a ideia dele hoje", "vies": "compra|venda|neutro|espera",
+"ideia": "2-3 frases em português de Portugal: o que ele pensa do ouro e porquê, como ele explica",
+"cenarios": [{"se": "o que o preço faz", "entao": "o que ele faz/espera"}],
+"niveis": [{"preco": n, "lado": "compra|venda|null", "o_que": "o que ele espera lá, 6-12 palavras"}],
+"em_jogo": "as trades dele abertas/pendentes em palavras, ou null",
+"como_copiar": "o que fazer hoje para copiar: esperar X, entrar em Y com stop Z, ou não fazer nada; só com o que ele disse",
+"atencao": "notícia, hora, risco que ele referiu, ou null",
+"do_video": "o que veio só dos vídeos/áudios, ou null",
+"fontes": ["hora UTC das publicações em que te baseaste"]}"""
+
+
 # ------------------------------------------------------------------ the Claude reader
 READER = """És o leitor da mesa de Copy Trading da Empresa AMG. Lês publicações de um trader de ouro (o 044, método MSNR:
 níveis A/V, gaps, QML, SBR/RBS, storyline) escritas em russo, com gráficos do TradingView, e dizes em JSON o que cada uma é.
@@ -314,6 +337,8 @@ Tipos:
 - "conversa": o resto (vlogs, motivação, publicidade).
 
 Imagens: lê TODAS de uma vez, com várias chamadas Read na mesma resposta (nunca uma por turno), e depois responde.
+Vídeos e áudios chegam como transcrição automática: um preço dito em voz só entra se for claro e plausível para o ouro;
+na dúvida, fica no `resumo` em palavras e o número fica null.
 
 Responde SÓ com JSON: {"posts": [{"key": "...", "tipo": "...", "ativo": "GC|XAUUSD|SI|...|null", "lado": "compra|venda|null",
 "entrada": n|null, "stop": n|null, "alvos": [n], "niveis": [{"preco": n, "lado": "compra|venda|null", "nota": "o que ele espera lá, em 6-12 palavras"}],
@@ -457,7 +482,7 @@ class Desk:
         for p in self.st["posts"]:
             if p["read"] is None and p["old"] and (p["role"] != "trades" or _ts(p["at"]) < limit):
                 p["read"] = {"tipo": "contexto", "resumo": "", "nao_lido": True}
-        todo = [p for p in self.st["posts"] if p["read"] is None and (p["text"] or p["tv"] or p["photos"])]
+        todo = [p for p in self.st["posts"] if p["read"] is None and (p["text"] or p["tv"] or p["photos"] or p.get("media"))]
         if not todo:
             return
         day = self.today()
@@ -476,6 +501,7 @@ class Desk:
         blocks = []
         imgs = 0
         for p in batch:
+            heard = await self.listen(p)
             files = []
             for i, url in enumerate([tv_png(s) for s in p["tv"]] + p["photos"]):
                 base = img_dir / f'{p["key"].replace(":", "_")}_{i}'
@@ -491,6 +517,7 @@ class Desk:
                     pass
             blocks.append(f'### key: {p["key"]}\ncanal: {p["src"]} ({p["role"]}) · hora UTC: {p["at"]}\n'
                           f'texto:\n{p["text"] or "(sem texto)"}\n' +
+                          (f'o que ele diz no vídeo/áudio (transcrição automática, pode errar nomes e números):\n{heard}\n' if heard else "") +
                           (f'imagens (lê-as com a ferramenta Read): {", ".join(files)}\n' if files else ""))
         ctx = [f'- {p["at"][:16]} {p["text"][:160]!r}' for p in self.st["posts"][-12:] if p not in batch]
         opened = [f'- {t["lado"]} entrada {t["entrada"]} stop {t["stop"]} ({t["status"]}, post {t["post"]})'
@@ -525,6 +552,107 @@ class Desk:
             p["read"] = r
             self.apply(p, r)
         self.news = True
+
+    async def listen(self, p: dict) -> str:
+        """His videos and voice notes, heard on this PC (faster-whisper, the Leitor dos memes' helper); the file is deleted."""
+        h = p.get("heard")
+        if h is not None or not p.get("media") or not p["media"].get("url"):
+            return (h or {}).get("text", "") if isinstance(h, dict) else ""
+        from .memes_ouvir import available
+        if not available():
+            return ""
+        if (p["media"].get("dur") or 0) > 20 * 60:
+            p["heard"] = {"text": "", "note": "mais de 20 min: não ouvido"}
+            return ""
+        f = DIR / "ouvir" / f'{p["key"].replace(":", "_")}.mp4'
+        f.parent.mkdir(parents=True, exist_ok=True)
+        self.busy = "a ouvir o vídeo"
+        try:
+            r = await self.client.get(p["media"]["url"], headers=UA, timeout=120, follow_redirects=True)
+            r.raise_for_status()
+            f.write_bytes(r.content)
+            backend = Path(__file__).resolve().parent.parent
+            proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "app.memes_ouvir", str(f), cwd=str(backend),
+                                                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=900)
+            j = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
+            p["heard"] = {"text": j["text"][:8000], "lang": j.get("lang"), "dur": j.get("dur")}
+        except Exception as e:
+            p["heard_fails"] = p.get("heard_fails", 0) + 1
+            if p["heard_fails"] >= 2:
+                p["heard"] = {"text": "", "note": f"não deu para ouvir: {type(e).__name__}"}
+            log.info("copytrade ouvir %s: %s", p["key"], e)
+        finally:
+            self.busy = ""
+            f.unlink(missing_ok=True)
+        return (p.get("heard") or {}).get("text", "")
+
+    # ---------------------------------------------------------------- the morning brief
+    async def make_brief(self, why: str = "manha") -> dict | None:
+        """«Acordei, o que é que ele pensa?»: the Claude reads the last 48 h of his posts (text, what was read of the charts,
+        what he said in the videos), his open trades and levels and gold now, and says in Portuguese his idea for today."""
+        from .tradingroom import council
+        if not council.claude_exe():
+            return None
+        since = time.time() - 48 * 3600
+        posts = [p for p in self.st["posts"] if _ts(p["at"]) >= since]
+        if not posts:
+            posts = self.st["posts"][-15:]
+        lines = []
+        for p in posts[-40:]:
+            r = p.get("read") if isinstance(p.get("read"), dict) else {}
+            h = (p.get("heard") or {}).get("text", "") if isinstance(p.get("heard"), dict) else ""
+            lines.append(f'[{p["at"][:16]} UTC · {p["role"]}] {p["text"][:900]}'
+                         + (f'\n  (vídeo, transcrição) {h[:1500]}' if h else "")
+                         + (f'\n  (leitura: {r.get("tipo")}) {r.get("resumo", "")}' if r.get("resumo") else ""))
+        live = [f'- {t["lado"]} entrada {t["entrada"]} stop {t.get("sl_now") or t["stop"]} alvos {t["alvos"]} ({t["status"]})'
+                for t in self.st["trades"] if t.get("status") in ("aberta", "pendente")]
+        lv = [f'- {x["preco"]} {x.get("lado") or ""} {x.get("nota", "")}' for x in self.st["levels"] if time.time() - _ts(x["at"]) <= 72 * 3600]
+        pr = self.price
+        prompt = (f'Agora: {_iso(_now())[:16]} UTC. Ouro futuros (GC1!, os preços dele) {pr.get("gc_now")}; XAUUSD spot da corretora '
+                  f'{pr.get("xau")}; diferença GC−XAU {pr.get("basis")}.\n\nTrades dele em aberto/pendentes:\n' + ("\n".join(live) or "- nenhuma") +
+                  "\n\nNíveis que ele disse (72 h):\n" + ("\n".join(lv) or "- nenhum") +
+                  "\n\nPublicações das últimas 48 h (antigas primeiro):\n" + "\n".join(lines))
+        system = BRIEF
+        self.busy = "resumo do dia"
+        try:
+            text, cost = await council.ask_claude(system, prompt, self.cfg("model"), DIR, timeout=300, tools="")
+        finally:
+            self.busy = ""
+        day = self.today()
+        day[0] += 1
+        day[1] = round(day[1] + cost, 4)
+        m = re.search(r"\{.*\}", text, re.S)
+        if not m:
+            return None
+        try:
+            b = json.loads(m.group(0))
+        except ValueError:
+            return None
+        basis = pr.get("basis")
+        for n in b.get("niveis") or []:
+            if isinstance(n, dict) and isinstance(n.get("preco"), (int, float)) and basis is not None:
+                n["xau"] = round(n["preco"] - basis, 1)
+        b.update({"at": _iso(_now()), "why": why, "posts": len(posts), "gc": pr.get("gc_now"), "xau_now": pr.get("xau")})
+        self.st["brief"] = b
+        self.news = True
+        self.alert("resumo", f'044 · {b.get("titulo") or "o dia dele"}', b.get("ideia") or "", brief=True)
+        return b
+
+    def brief_due(self) -> bool:
+        """Once a day at `brief_hour` (Lisbon = UTC in winter, +1 in summer: good enough at hour level), and again when he
+        posts a new plan or context after the last brief."""
+        b = self.st.get("brief") or {}
+        last = _ts(b["at"]) if b.get("at") else 0
+        now = _now()
+        hour = self.cfg("brief_hour")
+        today_at = now.replace(hour=hour, minute=0, second=0, microsecond=0).timestamp()
+        if now.timestamp() >= today_at > last:
+            return True
+        if time.time() - last < 3 * 3600:
+            return False
+        return any(_ts(p["at"]) > last and isinstance(p.get("read"), dict) and p["read"].get("tipo") in ("plano", "contexto")
+                   and not p["old"] and p["read"].get("resumo") for p in self.st["posts"])
 
     def apply(self, post: dict, r: dict):
         """What the Claude read becomes trades, management and levels; fresh ones ring."""
@@ -742,7 +870,9 @@ class Desk:
                 "levels": lv, "alerts": self.st["alerts"][-30:][::-1],
                 "stats": {k: stats(v) for k, v in by_trader.items()},
                 "claude": {"today": day[0], "cost": day[1], "cap": self.cfg("cap")},
-                "unread": sum(1 for p in self.st["posts"] if p["read"] is None)}
+                "unread": sum(1 for p in self.st["posts"] if p["read"] is None),
+                "brief": self.st.get("brief"),
+                "heard": sum(1 for p in self.st["posts"] if isinstance(p.get("heard"), dict) and p["heard"].get("text"))}
 
     def widget(self) -> dict:
         """A few words for the widget: the trade in play (or the wait and the nearest level) and his score."""
@@ -757,7 +887,8 @@ class Desk:
                           "r": tr.get("r")} if tr else None,
                 "nivel": {"preco": near["preco"], "xau": self.to_xau(near["preco"]), "dist": round(near["preco"] - g, 1)} if near else None,
                 "acerto": st["acerto"], "r": st["r"], "n": st["n"],
-                "ultimo": (self.st["alerts"][-1]["title"] if self.st["alerts"] else None)}
+                "ultimo": (self.st["alerts"][-1]["title"] if self.st["alerts"] else None),
+                "resumo": {k: (self.st.get("brief") or {}).get(k) for k in ("titulo", "vies", "at")} if self.st.get("brief") else None}
 
     def _trade_out(self, t: dict) -> dict:
         x = self.to_xau
@@ -880,7 +1011,7 @@ async def tell(kind: str, title: str, body: str):
             ids = [u.id for u in users if u.username == me]
             if ids:
                 await services.notify(db, ids, "copytrade", "high" if kind in ("trade", "gestao") else "medium", title, body,
-                                      href="#/copy", directed=kind in ("trade", "gestao", "nivel"))   # directed: the widget rings
+                                      href="#/copy", directed=kind in ("trade", "gestao", "nivel", "resumo"))   # directed: the widget rings
     except Exception:
         log.exception("copytrade: tell")
 
@@ -908,6 +1039,12 @@ async def reader_loop():
         try:
             await DESK.read_posts()
             DESK.follow_all()
+            if DESK.cfg("claude") and DESK.cfg("brief") and DESK.brief_due():
+                try:
+                    await DESK.make_brief()
+                except Exception as e:
+                    log.warning("copytrade brief: %s", e)
+                    DESK.st["brief"] = {**(DESK.st.get("brief") or {}), "at": _iso(_now()), "erro": str(e)[:200]}
             DESK.save()
         except asyncio.CancelledError:
             raise

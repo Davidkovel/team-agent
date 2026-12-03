@@ -82,7 +82,7 @@
   }
   function shell() {
     if (DOCK) return `<div id="cb" class="cb mini cb-dock">
-      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub328-controls" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
+      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub329-steady" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
       <a class="cb-dock-open" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}">↗</a>
       <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
       <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
@@ -730,7 +730,9 @@
   function dockPeople(rows) {
     return DOCK_ROSTER.map(user => rows.find(m => m?.user === user))
       .filter(m => typeof m?.display_name === "string")
-      .map(m => ({user:m.user, name:m.display_name, status:DOCK_STATUS[m.status] || ["unknown","Estado desconhecido"]}));
+      .map(m => ({user:m.user, name:m.display_name, status:DOCK_STATUS[m.status] || ["unknown","Estado desconhecido"],
+        task:typeof m.doing?.title === "string" ? m.doing.title.slice(0,120).trim() : "",
+        device:Array.isArray(m.where) ? ["pc","phone","mobile","cloud"].filter(x => m.where.includes(x)) : []}));
   }
   function dockKidLabel(k) {
     if (!k || k.v !== 1 || !Number.isInteger(k.now) || !Number.isInteger(k.issued_at) ||
@@ -741,7 +743,14 @@
   function dockView() {
     st.dockCleanup?.();
     const root = $("cb"), people = $("cb-dock-people"), info = $("cb-dock-info");
-    let last = [], pending = false, ctl = null, expiryTimer;
+    let last = [], pending = false, ctl = null, expiryTimer, selected = null, showPerson;
+    const show = (value) => { if (info.textContent !== value) info.textContent = value; };
+    people.addEventListener("click", e => {
+      const row = e.target.closest("[data-member]");
+      if (!row) return;
+      selected = selected === row.dataset.member ? null : row.dataset.member;
+      showPerson?.();
+    });
     const update = async () => {
       if (!root.isConnected || document.hidden || pending || !token) return;
       pending = true;
@@ -758,11 +767,18 @@
       if (!root.isConnected || token !== auth || document.hidden) return;
       const stale = team.status !== "fulfilled" || !Array.isArray(team.value);
       if (!stale) last = dockPeople(team.value);
-      paint(people,last.map(({name,status}) => {
+      paint(people,last.map(({user,name,status}) => {
         const [tone,label] = stale ? ["unknown","Estado desconhecido"] : status;
-        return `<span class="cb-dock-person ${tone}" aria-label="${esc(name + ": " + t(label))}" title="${esc(t(label))}">${face(name,"sm")}<b>${esc(name)}</b><i aria-hidden="true"></i></span>`;
+        return `<button type="button" class="cb-dock-person ${tone}" data-member="${esc(user)}" aria-label="${esc(name + ": " + t(label))}">${face(name,"sm")}<b>${esc(name)}</b><i aria-hidden="true"></i></button>`;
       }).join(""));
-      const fallback = stale ? t("Sem ligação ao Hub") : last.length < 3 ? t("Presença incompleta") : "";
+      const personLine = () => {
+        if (stale) return t("Sem ligação ao Hub");
+        const m = last.find(x => x.user === (selected || me?.username));
+        if (!m) return t("Sem tarefa assinalada");
+        const devices = {pc:"Computador",phone:"Telemóvel",mobile:"Telemóvel",cloud:"Cloud"};
+        const device = [...new Set(m.device.map(x => t(devices[x])))].join(" / ");
+        return [m.name, device, m.task || t("Sem tarefa assinalada")].filter(Boolean).join(" · ");
+      };
       const k = kid.status === "fulfilled" ? kid.value : null;
       const label = dockKidLabel(k);
       clearTimeout(expiryTimer);
@@ -775,12 +791,13 @@
       const current = Array.isArray(k?.recent) ? k.recent.at(-1) : null;
       const detail = current?.phase === "started" && Number.isInteger(current.at)
         && current.at <= k.now && k.now - current.at <= 1209600 ? kidDetail(current) : "";
-      info.textContent = remain > 0 ? detail || `AMG KID · ${t(label)}` : fallback;
-      info.title = remain > 0 && detail ? `AMG KID · ${detail}` : "";
+      let kidLine = remain > 0 ? detail || `AMG KID · ${t(label)}` : "";
+      showPerson = () => show(!selected && kidLine ? kidLine : personLine());
+      showPerson();
       signal();
       if (remain > 0) {
         root.classList.add("cb-star-from-kid");
-        expiryTimer=setTimeout(() => { info.textContent=fallback; info.title=""; signal(); },remain);
+        expiryTimer=setTimeout(() => { kidLine=""; showPerson(); signal(); },remain);
       }
     };
     void update();

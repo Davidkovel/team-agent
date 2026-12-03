@@ -92,7 +92,6 @@ class MiniWindow(QWidget):
             self._sphere_more = QToolButton(self)
             self._sphere_more.setText("⋯")
             self._sphere_more.setAccessibleName("Controlos do Cérebro")
-            self._sphere_more.setToolTip("Reduzir, voltar ao canto ou fechar")
             self._sphere_more.setStyleSheet("QToolButton{color:#f1f5ff;background:#172238;border-radius:8px;font-size:13px;} QToolButton:hover{background:#304567;}")
             self._sphere_more.clicked.connect(lambda: self._sphere_menu(self._sphere_more.mapToGlobal(self._sphere_more.rect().bottomLeft())))
         saved = self._settings.value(f"{key}/geometry")

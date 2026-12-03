@@ -329,3 +329,8 @@ html.cb-floating-sphere body::before { content:none !important; display:none !im
 @media (max-width: 120px) {
   .cb-dock .cb-dock-people, .cb-dock #cb-dock-info, .cb-dock .cb-dock-open { display:none !important; }
 }
+
+.cb-dock button.cb-dock-person { padding:0; border:0; appearance:none; background:none; box-shadow:none; cursor:pointer; }
+.cb-dock .cb-dock-person b, .cb-dock .cb-dock-person:hover b { clip-path:inset(50%); opacity:0; pointer-events:none; }
+#cb-dock-info { background:none!important; border:0; box-shadow:none; text-shadow:0 1px 3px #000,0 0 2px #000; }
+html.cb-floating-sphere #view .page { animation:none!important; }

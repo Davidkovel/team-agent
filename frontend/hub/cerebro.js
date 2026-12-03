@@ -82,7 +82,7 @@
   }
   function shell() {
     if (DOCK) return `<div id="cb" class="cb mini cb-dock">
-      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub326-star" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
+      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub327-corner" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
       <a class="cb-dock-open" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}">↗</a>
       <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
       <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;

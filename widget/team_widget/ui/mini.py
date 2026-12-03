@@ -9,7 +9,7 @@ Closing it unloads the page, so the cave stops drawing.
 """
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QSettings, Qt, QUrl
+from PySide6.QtCore import QRect, QSettings, QTimer, Qt, QUrl
 from PySide6.QtGui import QColor, QGuiApplication, QIcon, QRegion
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
@@ -24,6 +24,7 @@ class _SphereGrip(QWidget):
         super().__init__(owner)
         self._owner = owner
         self._offset = None
+        self._moved = False
         self.setCursor(Qt.OpenHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
 
@@ -35,16 +36,23 @@ class _SphereGrip(QWidget):
         if event.button() != Qt.LeftButton:
             return super().mousePressEvent(event)
         self._offset = event.globalPosition().toPoint() - self._owner.frameGeometry().topLeft()
+        self._moved = False
         self.setCursor(Qt.ClosedHandCursor)
         event.accept()
 
     def mouseMoveEvent(self, event):
         if self._offset is None or not (event.buttons() & Qt.LeftButton):
             return super().mouseMoveEvent(event)
-        self._owner.move(event.globalPosition().toPoint() - self._offset)
+        point = event.globalPosition().toPoint() - self._offset
+        if point != self._owner.pos():
+            self._moved = True
+            self._owner.move(point)
         event.accept()
 
     def mouseReleaseEvent(self, event):
+        if self._moved:
+            self._owner._remember_sphere_position()
+        self._moved = False
         self._offset = None
         self.setCursor(Qt.OpenHandCursor)
         event.accept()
@@ -89,6 +97,21 @@ class MiniWindow(QWidget):
         self.raise_()
         if not self._floating_sphere:
             self.activateWindow()
+        elif not self._settings.value(f"{self._key}/manual", False, type=bool):
+            QTimer.singleShot(90, self._position_sphere_in_corner)
+
+    def _position_sphere_in_corner(self):
+        if not self.isVisible() or self._settings.value(f"{self._key}/manual", False, type=bool):
+            return
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        work = screen.availableGeometry()
+        self.move(work.right() - self.width() - 24, work.top() + 16)
+
+    def _remember_sphere_position(self):
+        self._settings.setValue(f"{self._key}/manual", True)
+        self._settings.setValue(f"{self._key}/geometry", self.saveGeometry())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

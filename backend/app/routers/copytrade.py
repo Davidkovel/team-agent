@@ -123,7 +123,7 @@ async def brief(user: User = Depends(viewer)):
 def msnr_view(user: User = Depends(viewer)):
     """MSNR mentor: the knowledge base (044, Billy, options) and the last morning read."""
     from .. import msnr
-    return {"kb": msnr.kb(), "brief": msnr.last(), "here": msnr.KB.is_dir()}
+    return {"kb": msnr.kb(), "brief": msnr.last(), "qa": msnr.qa(), "here": msnr.KB.is_dir(), "hour": msnr.HOUR}
 
 
 _MSNR_BUSY = {"on": False}
@@ -147,6 +147,23 @@ def msnr_brief(user: User = Depends(viewer)):
         return msnr.keep(text, cost)
     finally:
         _MSNR_BUSY["on"] = False
+
+
+@router.post("/msnr/ask")
+def msnr_ask(body: dict = Body(...), user: User = Depends(viewer)):
+    """«Что это такое?»: David asks the mentor (a term, a chart he describes, a level); answer from the KB + today's read."""
+    from .. import msnr
+    from ..tradingroom import council
+    q = str(body.get("q") or "").strip()
+    if not q:
+        raise HTTPException(400, "пустой вопрос")
+    if not msnr.KB.is_dir():
+        raise HTTPException(404, "a base MSNR só existe no PC do David")
+    text, _cost = asyncio.run(council.ask_claude(msnr.SYSTEM, msnr.ask_prompt(q, DESK.price), "sonnet", msnr.ROOT,
+                                                 timeout=300, tools=""))
+    if not (text or "").strip():
+        raise HTTPException(503, "sem resposta do Claude neste PC")
+    return {"qa": msnr.remember_qa(q, text)}
 
 
 @router.post("/rebuild")

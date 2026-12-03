@@ -59,6 +59,15 @@
   // MSNR mentor (David): the knowledge base on 044 / Billy / options and the morning read the Claude writes from it
   let M = { kb: [], brief: null, here: false, open: "" };
   async function loadMsnr() {
+    $("cp-msnr")?.addEventListener("submit", async (e) => {
+      if (e.target.id !== "cp-ask") return;
+      e.preventDefault();
+      const q = e.target.q.value.trim(); if (!q || M.asking) return;
+      M.asking = true; paintMsnr();
+      try { M.qa = (await request("/api/copy/msnr/ask", { method: "POST", body: { q } })).qa; }
+      catch (err) { M.qa = [{ q, a: "Ошибка: " + err.message, at: new Date().toISOString() }, ...(M.qa || [])]; }
+      M.asking = false; paintMsnr();
+    });
     try { M = { ...M, ...(await request("/api/copy/msnr")) }; } catch (e) { M.err = e.message; }
     paintMsnr();
   }
@@ -97,8 +106,11 @@
     const kb = M.kb.filter((k) => k.file !== "README.md");
     el.innerHTML = `<div class="cp-bh"><b>Ментор MSNR · 044 + Billy</b><small>${B ? "разбор " + esc(ago(B.at)) : "разбора ещё не было"}</small>
         <button type="button" class="btn quiet" data-cp="msnr">${B ? "Новый разбор" : "Сделать разбор"}</button></div>
-      <p class="cp-note">Уровни и ожидание по логике 044, по логике Billy и общей. Решение о позиции — твоё.</p>
+      <p class="cp-note">Разбор пишется сам каждый день в ${esc(String(M.hour ?? 7))}:00 (и звонит в виджет). Уровни и ожидание по логике 044, Billy и общей. Решение о позиции — твоё.</p>
       ${B ? `<div class="cp-md">${md(B.md)}</div>` : ""}
+      <form class="cp-ask" id="cp-ask"><input name="q" autocomplete="off" placeholder="Спроси ментора: что такое HVL? / цена у 3,650 в 4H FVG — что ждать по 044?" ${M.asking ? "disabled" : ""}>
+        <button type="submit" class="btn quiet"${M.asking ? " disabled" : ""}>${M.asking ? "Думаю…" : "Спросить"}</button></form>
+      ${(M.qa || []).slice(0, 6).map((x, i) => `<details class="cp-qa"${i === 0 ? " open" : ""}><summary><b>${esc(x.q)}</b> <small>${esc(ago(x.at))}</small></summary><div class="cp-md">${md(x.a)}</div></details>`).join("")}
       <div class="cp-kb">${kb.map((k) => `<button type="button" class="chip${M.open === k.file ? " on" : ""}" data-cp="msnrkb" data-f="${esc(k.file)}">${esc(k.title.replace(/\s+—.*$/, ""))}</button>`).join("")}</div>
       ${M.open ? `<div class="cp-md cp-kbdoc">${md((M.kb.find((k) => k.file === M.open) || {}).md)}</div>` : ""}`;
   }

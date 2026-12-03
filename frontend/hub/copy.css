@@ -148,3 +148,8 @@ html.is-phone .cp-pxs { grid-template-columns: 1fr 1fr; }
 .cp-mt th { color: var(--muted, #8a8f98); font-weight: 600; }
 .cp-kbdoc { border-top: 1px solid var(--line, #2a2a2a); padding-top: 8px; max-height: 70vh; overflow-y: auto; }
 html.is-phone .cp-md { font-size: 13.5px; }
+.cp-ask { display: flex; gap: 8px; }
+.cp-ask input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, #2a2a2a); background: rgba(255,255,255,.03); color: inherit; font: inherit; font-size: 14px; }
+.cp-qa { border-top: 1px solid var(--line, #2a2a2a); padding: 6px 0; }
+.cp-qa summary { cursor: pointer; font-size: 14px; }
+.cp-qa summary small { color: var(--faint, #6b6f76); margin-left: 6px; }

@@ -1032,6 +1032,30 @@ def _me() -> str | None:
         return None
 
 
+async def _msnr_morning():
+    """David's MSNR mentor: once a day at msnr.HOUR the read by 044 / Billy / general writes itself and rings him."""
+    from . import msnr
+    from .tradingroom import council
+    if not msnr.due():
+        return
+    msnr.keep("_(разбор собирается…)_", 0)   # marks today first: a failure does not retry every 10 s
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    p = await asyncio.create_subprocess_exec(*msnr.morning_cmd(), cwd=str(msnr.ROOT / "tools"), env=env,
+                                             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        await asyncio.wait_for(p.wait(), 600)
+    except asyncio.TimeoutError:
+        p.kill()
+    text, cost = await council.ask_claude(msnr.SYSTEM, msnr.prompt(DESK.price, collected=True), "sonnet", msnr.ROOT,
+                                          timeout=420, tools="")
+    if (text or "").strip():
+        msnr.keep(text, cost)
+        first = next((l.strip("-* ") for l in text.splitlines() if l.strip() and not l.startswith("#")), "")
+        await tell("resumo", "Ментор MSNR: утренний разбор готов", first[:200])
+    else:
+        msnr.keep("_(Claude не ответил — нажми «Новый разбор»)_", 0)
+
+
 async def reader_loop():
     """The Claude reads apart from the watch: one call can take minutes, the prices and the levels cannot wait."""
     await asyncio.sleep(20)
@@ -1046,6 +1070,7 @@ async def reader_loop():
                     log.warning("copytrade brief: %s", e)
                     DESK.st["brief"] = {**(DESK.st.get("brief") or {}), "at": _iso(_now()), "erro": str(e)[:200]}
             DESK.save()
+            await _msnr_morning()
         except asyncio.CancelledError:
             raise
         except Exception:

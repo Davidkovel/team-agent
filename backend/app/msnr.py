@@ -66,20 +66,79 @@ def last() -> dict | None:
         return None
 
 
-def collect(hours: int = 48) -> str:
-    """Runs tools/morning.py (Telegram pages + Discord desktop) and returns brief/latest.md."""
-    tool = ROOT / "tools" / "morning.py"
-    if tool.exists():
-        env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-        subprocess.run([sys.executable, str(tool), str(hours)], cwd=tool.parent, env=env, capture_output=True, timeout=600)
+HOUR = int(os.environ.get("MSNR_HOUR", "7"))   # the morning read by itself, this PC's clock
+
+
+def morning_cmd(hours: int = 48) -> list[str]:
+    return [sys.executable, str(ROOT / "tools" / "morning.py"), str(hours)]
+
+
+def fresh() -> str:
     f = ROOT / "brief" / "latest.md"
     return f.read_text("utf-8") if f.exists() else "(свежих постов нет)"
 
 
-def prompt(price: dict) -> str:
-    base = "\n\n".join(f"--- {k['file']} ---\n{k['md']}" for k in kb() if k["file"] != "README.md")
-    fresh = collect()[-40000:]
-    return ASK.format(today=time.strftime("%A %d.%m.%Y %H:%M"), kb=base, fresh=fresh,
+def collect(hours: int = 48) -> str:
+    """Runs tools/morning.py (Telegram pages + Discord desktop) and returns brief/latest.md."""
+    if (ROOT / "tools" / "morning.py").exists():
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        subprocess.run(morning_cmd(hours), cwd=ROOT / "tools", env=env, capture_output=True, timeout=600)
+    return fresh()
+
+
+def due() -> bool:
+    """Once a day from HOUR on, only on the PC that has the KB."""
+    if not KB.is_dir() or time.localtime().tm_hour < HOUR:
+        return False
+    return not str((last() or {}).get("at", "")).startswith(time.strftime("%Y-%m-%d"))
+
+
+def _base() -> str:
+    return "\n\n".join(f"--- {k['file']} ---\n{k['md']}" for k in kb() if k["file"] != "README.md")
+
+
+ASK_Q = """Вопрос Давида: {q}
+
+Ответь как ментор: коротко, по-русски, с примером на текущих уровнях, если к месту. Если это термин — объясни его и как его
+использует 044 / Billy. Если он описывает график или ситуацию — разложи её по логике 044, Billy и общей. Не говори «входи».
+
+=== БАЗА ЗНАНИЙ ===
+{kb}
+
+=== ПОСЛЕДНИЙ УТРЕННИЙ РАЗБОР ===
+{brief}
+
+=== СВЕЖИЕ ПОСТЫ ===
+{fresh}
+
+=== ЦЕНЫ СЕЙЧАС ===
+{price}"""
+
+
+def ask_prompt(q: str, price: dict) -> str:
+    return ASK_Q.format(q=q.strip()[:2000], kb=_base(), brief=(last() or {}).get("md", "(нет)")[:12000],
+                        fresh=fresh()[-20000:], price=json.dumps(price or {}, ensure_ascii=False))
+
+
+def qa() -> list[dict]:
+    try:
+        return json.loads((ROOT / "brief" / "hub_qa.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def remember_qa(q: str, a: str) -> list[dict]:
+    out = ([{"q": q.strip(), "a": a.strip(), "at": time.strftime("%Y-%m-%dT%H:%M:%S")}] + qa())[:30]
+    f = ROOT / "brief" / "hub_qa.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(out, ensure_ascii=False), "utf-8")
+    return out
+
+
+def prompt(price: dict, collected: bool = False) -> str:
+    base = _base()
+    fresh_txt = (fresh() if collected else collect())[-40000:]
+    return ASK.format(today=time.strftime("%A %d.%m.%Y %H:%M"), kb=base, fresh=fresh_txt,
                       price=json.dumps(price or {}, ensure_ascii=False))
 
 

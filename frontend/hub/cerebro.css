@@ -308,3 +308,18 @@ html.cb-floating-sphere #view, html.cb-floating-sphere .cb-page { background: tr
 html.cb-floating-sphere body::before { content:none !important; display:none !important; }
 .cb-dock .cb-dock-open { opacity:0 !important; }
 .cb-dock .cb-dock-open:focus-visible { opacity:1 !important; }
+
+.cb-star-stream { position:absolute; width:2px; height:2px; border-radius:50%; pointer-events:none; background:#fff; opacity:0;
+  box-shadow:0 0 4px #dce8ff, -5px 2px 0 -0.5px #f1f5ff; will-change:auto; }
+.cb-star-left { left:20%; top:53%; --dx:26px; --dy:-4px; --time:3.4s; --delay:-.7s; }
+.cb-star-top { left:50%; top:24%; --dx:1px; --dy:14px; --time:2.9s; --delay:-1.6s; }
+.cb-star-right { left:79%; top:53%; --dx:-26px; --dy:1px; --time:3.6s; --delay:-2.3s; }
+.cb-star-kid { left:65%; top:34%; --dx:-14px; --dy:12px; --time:3.1s; --delay:-.5s; }
+.cb-star-from-david .cb-star-left, .cb-star-from-mark .cb-star-top, .cb-star-from-owner .cb-star-right,
+.cb-star-from-kid .cb-star-kid { animation: cb-light-travel var(--time) var(--delay) linear infinite; }
+@keyframes cb-light-travel {
+  0%, 96%, 100% { opacity:0; transform:translate(0,0) scale(.5); }
+  25% { opacity:.9; }
+  78% { opacity:.78; transform:translate(var(--dx),var(--dy)) scale(1.05); }
+}
+@media (prefers-reduced-motion: reduce) { .cb-star-stream { animation:none !important; } }

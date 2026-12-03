@@ -82,7 +82,7 @@
   }
   function shell() {
     if (DOCK) return `<div id="cb" class="cb mini cb-dock">
-      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub325-float" alt=""></div>
+      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub326-star" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
       <a class="cb-dock-open" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}">↗</a>
       <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
       <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
@@ -720,7 +720,7 @@
   function dockPeople(rows) {
     return DOCK_ROSTER.map(user => rows.find(m => m?.user === user))
       .filter(m => typeof m?.display_name === "string")
-      .map(m => ({name:m.display_name, status:DOCK_STATUS[m.status] || ["unknown","Estado desconhecido"]}));
+      .map(m => ({user:m.user, name:m.display_name, status:DOCK_STATUS[m.status] || ["unknown","Estado desconhecido"]}));
   }
   function dockKidLabel(k) {
     if (!k || k.v !== 1 || !Number.isInteger(k.now) || !Number.isInteger(k.issued_at) ||
@@ -757,8 +757,17 @@
       const label = dockKidLabel(k);
       clearTimeout(expiryTimer);
       const remain = label ? (k.expires_at-k.now)*1000-(performance.now()-started) : 0;
+      const signal = () => {
+        for (const who of DOCK_ROSTER)
+          root.classList.toggle("cb-star-from-" + who, !stale && last.some(m => m.user === who && m.status[0] === "working"));
+        root.classList.remove("cb-star-from-kid");
+      };
       info.textContent = remain > 0 ? `AMG KID · ${t(label)}` : fallback;
-      if (remain > 0) expiryTimer=setTimeout(() => { info.textContent=fallback; },remain);
+      signal();
+      if (remain > 0) {
+        root.classList.add("cb-star-from-kid");
+        expiryTimer=setTimeout(() => { info.textContent=fallback; signal(); },remain);
+      }
     };
     void update();
     const timer=setInterval(() => { if (!root.isConnected) { cleanup(); return; } void update(); },5000);

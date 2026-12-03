@@ -1,23 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="216" height="174" viewBox="0 0 216 174">
 <defs>
- <radialGradient id="halo"><stop offset=".42" stop-color="#08111c" stop-opacity=".85"/><stop offset=".70" stop-color="#27394f" stop-opacity=".20"/><stop offset="1" stop-color="#7997c4" stop-opacity="0"/></radialGradient>
- <radialGradient id="core" cx=".38" cy=".35"><stop offset=".5" stop-color="#010305"/><stop offset=".86" stop-color="#070b12"/><stop offset="1" stop-color="#162138"/></radialGradient>
- <linearGradient id="rim" x1="0" x2=".82" y1="0" y2="1"><stop stop-color="#f0f7ff"/><stop offset=".32" stop-color="#a7bedf"/><stop offset=".7" stop-color="#6982a9" stop-opacity=".63"/><stop offset="1" stop-color="#364962" stop-opacity=".40"/></linearGradient>
- <linearGradient id="sweep"><stop stop-color="#91bdf0" stop-opacity="0"/><stop offset=".22" stop-color="#96b9e8" stop-opacity=".43"/><stop offset=".62" stop-color="#e7f2ff" stop-opacity=".93"/><stop offset="1" stop-color="#91bdf0" stop-opacity="0"/></linearGradient>
- <linearGradient id="thread"><stop stop-color="#8c9bbb" stop-opacity=".30"/><stop offset="1" stop-color="#c1d9ff" stop-opacity=".66"/></linearGradient>
+ <radialGradient id="depth"><stop offset=".37" stop-color="#0d131e" stop-opacity=".66"/><stop offset=".67" stop-color="#142034" stop-opacity=".25"/><stop offset="1" stop-color="#142034" stop-opacity="0"/></radialGradient>
+ <radialGradient id="event" cx=".49" cy=".40"><stop offset=".52" stop-color="#020305"/><stop offset=".9" stop-color="#05080e"/><stop offset="1" stop-color="#111a2b"/></radialGradient>
+ <linearGradient id="rim" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f6f9ff" stop-opacity=".92"/><stop offset=".39" stop-color="#afc7eb" stop-opacity=".6"/><stop offset="1" stop-color="#778cae" stop-opacity=".08"/></linearGradient>
+ <linearGradient id="trace"><stop stop-color="#bfd4ef" stop-opacity=".08"/><stop offset=".70" stop-color="#a5bbd9" stop-opacity=".32"/><stop offset="1" stop-color="#c1d9ff" stop-opacity=".06"/></linearGradient>
 </defs>
-<path d="M108 19Q112 43 108 69 M22 93Q62 106 86 90 M193 93Q153 106 131 90" fill="none" stroke="url(#thread)" stroke-width=".75"/>
-<circle cx="108" cy="85" r="61" fill="url(#halo)"/>
-<g fill="none" transform="rotate(-13 108 86)">
- <ellipse cx="108" cy="86" rx="76" ry="15" stroke="#7186a8" stroke-opacity=".33" stroke-width=".75"/>
- <ellipse cx="108" cy="86" rx="66" ry="12" stroke="url(#sweep)" stroke-width="1.25"/>
+<ellipse cx="108" cy="85" rx="66" ry="62" fill="url(#depth)"/>
+<g fill="none" stroke="url(#trace)" stroke-width=".58">
+ <path d="M108 19Q112 39 108 49 M23 93Q58 105 74 94 M193 93Q156 80 142 89"/>
+ <path d="M83 47q17-13 39-9m-72 70q12-7 25-8m67-43q16 4 27 1m-21 56q-12 17-28 18"/>
 </g>
-<circle cx="108" cy="85" r="35.5" fill="url(#core)" stroke="url(#rim)" stroke-width="1.25"/>
-<path d="M85 58a35.6 35.6 0 0 1 43-2" fill="none" stroke="#e4edfc" stroke-opacity=".81" stroke-width="1.35" stroke-linecap="round"/>
-<g fill="none" transform="rotate(-13 108 86)" stroke-linecap="round">
- <path d="M34 84c15 19 131 21 148 0" stroke="url(#sweep)" stroke-width="2.4" opacity=".23"/>
- <path d="M34 84c15 19 131 21 148 0" stroke="url(#sweep)" stroke-width="1.2"/>
- <path d="M59 96q49 17 102-1" stroke="#9ab4dc" stroke-opacity=".27" stroke-width=".65"/>
+<circle cx="108" cy="85" r="34" fill="url(#event)" stroke="url(#rim)" stroke-width=".8"/>
+<path d="M76 78a34 34 0 0 1 43-25" stroke="#f2f7ff" stroke-opacity=".9" stroke-width="1.25" fill="none" stroke-linecap="round"/>
+<path d="M76 80q-6-4-7-11 0-5 5-12m56 55q12-5 13-16" stroke="#a9c2e8" stroke-opacity=".39" stroke-width=".75" fill="none" stroke-linecap="round"/>
+<g fill="#f3f6ff">
+ <circle cx="54" cy="49" r=".65" opacity=".8"/><circle cx="76" cy="34" r=".5" opacity=".66"/><circle cx="138" cy="34" r=".66" opacity=".76"/>
+ <circle cx="158" cy="50" r=".55" opacity=".84"/><circle cx="181" cy="65" r=".50" opacity=".64"/><circle cx="165" cy="115" r=".62" opacity=".80"/>
+ <circle cx="145" cy="128" r=".64" opacity=".74"/><circle cx="126" cy="141" r=".59" opacity=".65"/><circle cx="70" cy="130" r=".53" opacity=".69"/>
+ <circle cx="56" cy="113" r=".60" opacity=".76"/><circle cx="38" cy="71" r=".52" opacity=".76"/><circle cx="64" cy="67" r=".40" opacity=".56"/>
+ <circle cx="148" cy="70" r=".57" opacity=".74"/><circle cx="60" cy="99" r=".43" opacity=".63"/><circle cx="156" cy="89" r=".54" opacity=".94"/>
+ <circle cx="89" cy="120" r=".63" opacity=".78"/><circle cx="94" cy="43" r=".49" opacity=".76"/><circle cx="104" cy="128" r=".45" opacity=".72"/>
 </g>
-<g fill="#ccdcf5" opacity=".72"><circle cx="77" cy="48" r=".75"/><circle cx="68" cy="113" r=".66"/><circle cx="151" cy="59" r=".8"/><circle cx="128" cy="128" r=".65"/><circle cx="159" cy="113" r=".75"/><circle cx="57" cy="75" r=".65"/></g>
 </svg>

@@ -21,7 +21,7 @@ SIZE = (560, 400)   # the first time: the size of a small terminal, in the botto
 class MiniWindow(QWidget):
     """`key` keeps each small window's own place and size: «mini» is the cave, «mensagens» the Messages app (3 Nov)."""
 
-    def __init__(self, key="mini", title="Empresa AMG · ao vivo", size=SIZE, minimum=(320, 220)):
+    def __init__(self, key="mini", title="Empresa AMG · ao vivo", size=SIZE, minimum=(320, 220), *, top_right=False):
         super().__init__(None, Qt.Window | Qt.WindowStaysOnTopHint)
         self._key = key
         self.setWindowTitle(title)
@@ -38,7 +38,8 @@ class MiniWindow(QWidget):
         saved = self._settings.value(f"{key}/geometry")
         if saved is None or not self.restoreGeometry(saved):
             screen = QGuiApplication.primaryScreen().availableGeometry()
-            self.setGeometry(screen.right() - size[0] - 24, screen.bottom() - size[1] - 24, *size)
+            y = screen.top() + 16 if top_right else screen.bottom() - size[1] - 24
+            self.setGeometry(screen.right() - size[0] - 24, y, *size)
 
     def open(self, url: str):
         self.view.load(QUrl(url))

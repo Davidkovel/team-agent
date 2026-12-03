@@ -277,3 +277,16 @@ html.is-phone .cb-quotas { grid-template-columns: 1fr; }
 .cb-kid-history summary { cursor: pointer; min-height: 34px; display: list-item; align-content: center; }
 .cb-kid-history ul { margin: 0; padding: 0 0 0 17px; }
 .cb-kid-history li { padding-block: 4px; }
+
+.cb.mini.cb-dock { height: 100vh; display: grid; grid-template-rows: minmax(0,1fr) 56px 16px; padding: 0 10px 6px; box-sizing: border-box; }
+.cb.mini.cb-dock .cb-stage { display: block; height: auto; min-height: 0; border: 0; }
+.cb-dock-people { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.cb-dock-person { min-width: 0; position: relative; display: grid; grid-template-rows: 29px min-content; place-items: center; gap: 4px; padding: 4px; color: var(--cb-t2); }
+.cb-dock-person b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.cb-dock-person i { position: absolute; width: 7px; height: 7px; top: 24px; left: calc(50% + 8px); border: 2px solid #000; border-radius: 50%; background: #5b606a; }
+.cb-dock-person.working i { background: var(--cb-ice); }
+.cb-dock-person.online i { background: var(--cb-ok); }
+.cb-dock-person.wait i { background: var(--cb-warn); }
+.cb-dock-person.error i { background: var(--cb-bad); }
+.cb-dock-person.offline .cb-face, .cb-dock-person.unknown .cb-face { opacity: .48; }
+#cb-dock-info { min-width: 0; text-align: center; color: var(--cb-t2); font-size: 10px; }

@@ -15,6 +15,7 @@
 // ?mini=1&cb=1 is the small window that stays over everything (the widget's shortcut, Chrome's picture-in-picture).
 (function () {
   const MINI = /[?&]cb=1(&|$)/.test(location.search);
+  const DOCK = MINI && new URLSearchParams(location.search).get("cbdock") === "1";
   if (MINI) document.documentElement.classList.add("cb-solo");
 
   /* ---------- the AIs, as app icons ---------- */
@@ -79,6 +80,10 @@
     </div>`;
   }
   function shell() {
+    if (DOCK) return `<div id="cb" class="cb mini cb-dock">
+      <a class="cb-stage" id="cb-stage" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}"><canvas id="cb-cv" aria-hidden="true"></canvas></a>
+      <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
+      <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
     if (MINI) return `<div id="cb" class="cb mini">
       <div class="cb-stage" id="cb-stage"><canvas id="cb-cv"></canvas><div class="cb-layer" id="cb-layer"></div><div class="cb-core" id="cb-core"></div></div>
       <div class="cb-now" id="cb-list"></div>${chatBlock()}</div>`;
@@ -705,9 +710,74 @@
     st.redraw = true; layout(); paintCore(); paintRight(); paintPulse(); paintTelemetry();
   }
 
+  const DOCK_STATUS = {
+    ONLINE:["online","Online"], IDLE:["online","Livre"], WORKING:["working","A trabalhar"],
+    WAITING:["wait","À espera"], PAUSED:["wait","Em pausa"], ERROR:["error","Erro"], OFFLINE:["offline","Offline"],
+  };
+  const DOCK_ROSTER = ["mark","david","owner"];
+  function dockPeople(rows) {
+    return DOCK_ROSTER.map(user => rows.find(m => m?.user === user))
+      .filter(m => typeof m?.display_name === "string")
+      .map(m => ({name:m.display_name, status:DOCK_STATUS[m.status] || ["unknown","Estado desconhecido"]}));
+  }
+  function dockKidLabel(k) {
+    if (!k || k.v !== 1 || !Number.isInteger(k.now) || !Number.isInteger(k.issued_at) ||
+        !Number.isInteger(k.expires_at) || k.issued_at > k.now || k.expires_at <= k.now ||
+        k.expires_at - k.issued_at > 45 || !Object.hasOwn(KID_LABELS, k.state)) return "";
+    return KID_LABELS[k.state];
+  }
+  function dockView() {
+    st.dockCleanup?.();
+    const root = $("cb"), stage = $("cb-stage"), people = $("cb-dock-people"), info = $("cb-dock-info");
+    let last = [], pending = false, ctl = null, expiryTimer;
+    const draw = () => {
+      if (!root.isConnected || document.hidden || !stage.clientWidth || !stage.clientHeight) return;
+      const w = stage.clientWidth, h = stage.clientHeight;
+      st.L = {w,h,cx:w/2,cy:h/2,people:[],engines:[],pills:[]};
+      frame(st.t0);
+    };
+    const update = async () => {
+      if (!root.isConnected || document.hidden || pending || !token) return;
+      pending = true;
+      const auth = token, started = performance.now(), ctrl = new AbortController();
+      ctl = ctrl;
+      const stopper = setTimeout(() => ctrl.abort(), 2800);
+      const get = async (path) => {
+        const res = await fetch(path,{headers:{Authorization:`Bearer ${auth}`},cache:"no-store",signal:ctrl.signal});
+        if (!res.ok || res.headers.has("X-AMG-Offline")) throw new Error("unavailable");
+        return res.json();
+      };
+      const [team,kid] = await Promise.allSettled([get("/api/team"),get("/api/cerebro/stream/assistant-status")]);
+      clearTimeout(stopper); pending=false;
+      if (!root.isConnected || token !== auth || document.hidden) return;
+      const stale = team.status !== "fulfilled" || !Array.isArray(team.value);
+      if (!stale) last = dockPeople(team.value);
+      paint(people,last.map(({name,status}) => {
+        const [tone,label] = stale ? ["unknown","Estado desconhecido"] : status;
+        return `<span class="cb-dock-person ${tone}" aria-label="${esc(name + ": " + t(label))}" title="${esc(t(label))}">${face(name,"sm")}<b>${esc(name)}</b><i aria-hidden="true"></i></span>`;
+      }).join(""));
+      const fallback = stale ? t("Sem ligação ao Hub") : last.length < 3 ? t("Presença incompleta") : "";
+      const k = kid.status === "fulfilled" ? kid.value : null;
+      const label = dockKidLabel(k);
+      clearTimeout(expiryTimer);
+      const remain = label ? (k.expires_at-k.now)*1000-(performance.now()-started) : 0;
+      info.textContent = remain > 0 ? `AMG KID · ${t(label)}` : fallback;
+      if (remain > 0) expiryTimer=setTimeout(() => { info.textContent=fallback; },remain);
+    };
+    const observe = new ResizeObserver(draw); observe.observe(stage); draw(); void update();
+    const timer=setInterval(() => { if (!root.isConnected) { cleanup(); return; } void update(); },5000);
+    const visibility=() => { if (!document.hidden) { draw(); void update(); } };
+    document.addEventListener("visibilitychange",visibility);
+    function cleanup() {
+      clearInterval(timer); clearTimeout(expiryTimer); observe.disconnect(); ctl?.abort();
+      document.removeEventListener("visibilitychange",visibility);
+    }
+    st.dockCleanup=cleanup;
+  }
   HUB_VIEWS.cerebro = async function () {
     $("view").innerHTML = `<div class="page cb-page">${shell()}</div>`;
     st.sig = ""; st.chatSig = ""; st.ready = false; st.spoken = new Set(); bg = null;
+    if (DOCK) return dockView();
     paintToggles();
     const root = $("cb");
     root.addEventListener("click", (e) => {
@@ -762,6 +832,8 @@
     st.chatTimer = setInterval(() => { if (!$("cb")) { clearInterval(st.chatTimer); return; } if (!document.hidden) loadChat(); }, 1500);
     if (!MINI) setTimeout(() => $("cb-q")?.focus({ preventScroll: true }), 60);
   };
-  onLive(["office"], async () => { if ($("cb")) await load(); });
-  onLive(["cerebro"], async () => { if ($("cb")) await loadChat(); });
+  if (!DOCK) {
+    onLive(["office"], async () => { if ($("cb")) await load(); });
+    onLive(["cerebro"], async () => { if ($("cb")) await loadChat(); });
+  }
 })();

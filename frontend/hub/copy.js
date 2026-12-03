@@ -28,6 +28,7 @@
         `<span class="cp-live" id="cp-live"></span><button type="button" class="btn quiet" data-cp="fontes">${icon("gear")}${esc(t("Fontes e regras"))}</button>`)}
       <div id="cp-kpis"></div>
       <section class="panel pad cp-brief" id="cp-brief"></section>
+      <section class="panel pad cp-msnr" id="cp-msnr"></section>
       <div class="pn-split cp-heart">
         <section class="panel pad cp-now" id="cp-now"></section>
         <section class="panel pad cp-lad" id="cp-lad"></section>
@@ -40,6 +41,7 @@
       <div class="cp-zoom" id="cp-zoom" hidden><img alt=""><button type="button" class="btn" data-cp="zoomx">${esc(t("Fechar"))}</button></div>
     </div>`);
     bind();
+    loadMsnr();
     await load().catch((e) => paint($("cp-now"), ui.error(e.message)));
   };
 
@@ -53,6 +55,53 @@
     }
   }
   onLive(["copytrade"], () => ($("cp") ? load() : Promise.resolve()));
+
+  // MSNR mentor (David): the knowledge base on 044 / Billy / options and the morning read the Claude writes from it
+  let M = { kb: [], brief: null, here: false, open: "" };
+  async function loadMsnr() {
+    try { M = { ...M, ...(await request("/api/copy/msnr")) }; } catch (e) { M.err = e.message; }
+    paintMsnr();
+  }
+  function mdInline(s) {
+    return esc(s).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/(https?:\/\/[^\s<)]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+  }
+  function md(text) {
+    const out = []; let list = false, table = [];
+    const flushT = () => {
+      if (!table.length) return;
+      const rows = table.filter((r) => !/^\s*\|?\s*:?-{2,}/.test(r)).map((r) => r.replace(/^\s*\||\|\s*$/g, "").split("|"));
+      out.push(`<div class="cp-mtw"><table class="cp-mt">${rows.map((c, i) => `<tr>${c.map((x) => (i ? `<td>${mdInline(x.trim())}</td>` : `<th>${mdInline(x.trim())}</th>`)).join("")}</tr>`).join("")}</table></div>`);
+      table = [];
+    };
+    for (const raw of String(text || "").split(/\r?\n/)) {
+      const l = raw.trimEnd();
+      if (/^\s*\|/.test(l)) { if (list) { out.push("</ul>"); list = false; } table.push(l); continue; }
+      flushT();
+      const h = l.match(/^(#{1,4})\s+(.*)/);
+      const li = l.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
+      if (li) { if (!list) { out.push("<ul>"); list = true; } out.push(`<li>${mdInline(li[1])}</li>`); continue; }
+      if (list) { out.push("</ul>"); list = false; }
+      if (h) out.push(`<h${Math.min(h[1].length + 2, 6)}>${mdInline(h[2])}</h${Math.min(h[1].length + 2, 6)}>`);
+      else if (/^>\s?/.test(l)) out.push(`<blockquote>${mdInline(l.replace(/^>\s?/, ""))}</blockquote>`);
+      else if (l.trim()) out.push(`<p>${mdInline(l)}</p>`);
+    }
+    flushT(); if (list) out.push("</ul>");
+    return out.join("");
+  }
+  function paintMsnr() {
+    const el = $("cp-msnr"); if (!el) return;
+    if (!M.here && !M.kb.length) { el.hidden = true; return; }
+    el.hidden = false;
+    const B = M.brief;
+    const kb = M.kb.filter((k) => k.file !== "README.md");
+    el.innerHTML = `<div class="cp-bh"><b>Ментор MSNR · 044 + Billy</b><small>${B ? "разбор " + esc(ago(B.at)) : "разбора ещё не было"}</small>
+        <button type="button" class="btn quiet" data-cp="msnr">${B ? "Новый разбор" : "Сделать разбор"}</button></div>
+      <p class="cp-note">Уровни и ожидание по логике 044, по логике Billy и общей. Решение о позиции — твоё.</p>
+      ${B ? `<div class="cp-md">${md(B.md)}</div>` : ""}
+      <div class="cp-kb">${kb.map((k) => `<button type="button" class="chip${M.open === k.file ? " on" : ""}" data-cp="msnrkb" data-f="${esc(k.file)}">${esc(k.title.replace(/\s+—.*$/, ""))}</button>`).join("")}</div>
+      ${M.open ? `<div class="cp-md cp-kbdoc">${md((M.kb.find((k) => k.file === M.open) || {}).md)}</div>` : ""}`;
+  }
 
   function paintAll() {
     paintLive(); paintKpis(); paintBrief(); if (!$("cp-prev") || $("cp-prev").hidden) paintNow(); paintLadder(); paintFeed(); paintBook(); paintSrc();
@@ -254,6 +303,13 @@
       const a = e.target.closest("[data-cp]");
       if (!a) return;
       if (a.dataset.cp === "zoomx") $("cp-zoom").hidden = true;
+      if (a.dataset.cp === "msnr") {
+        a.disabled = true; a.textContent = "Готовлю… (~2 мин)";
+        try { M.brief = await request("/api/copy/msnr/brief", { method: "POST" }); paintMsnr(); }
+        catch (err) { a.disabled = false; a.textContent = err.message.slice(0, 60); }
+        return;
+      }
+      if (a.dataset.cp === "msnrkb") { M.open = M.open === a.dataset.f ? "" : a.dataset.f; paintMsnr(); return; }
       if (a.dataset.cp === "brief") {
         a.disabled = true; a.textContent = t("A preparar…");
         try { S.brief = await request("/api/copy/brief", { method: "POST" }); paintBrief(); }

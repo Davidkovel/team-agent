@@ -129,3 +129,22 @@ html.is-phone .cp-pxs { grid-template-columns: 1fr 1fr; }
 .cp-bm { margin: 0; font-size: 13px; }
 .cp-heard summary { cursor: pointer; font-size: 12px; color: var(--muted, #8a8f98); }
 .cp-heard p { margin: 6px 0 0; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+
+/* MSNR mentor */
+.cp-msnr { margin: 0 0 14px; display: grid; gap: 10px; }
+.cp-kb { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-kb .chip { cursor: pointer; }
+.cp-kb .chip.on { border-color: var(--text, #fff); color: var(--text, #fff); }
+.cp-md { font-size: 14px; line-height: 1.55; color: var(--text, #e8e8e8); max-width: 980px; }
+.cp-md h3 { font-size: 17px; margin: 16px 0 6px; }
+.cp-md h4, .cp-md h5 { font-size: 15px; margin: 12px 0 4px; }
+.cp-md p { margin: 4px 0; }
+.cp-md ul { margin: 4px 0 8px; padding-left: 20px; }
+.cp-md code { font-size: 12.5px; padding: 1px 4px; border-radius: 4px; background: rgba(255,255,255,.07); }
+.cp-md blockquote { margin: 6px 0; padding-left: 10px; border-left: 2px solid var(--line, #333); color: var(--muted, #8a8f98); }
+.cp-mtw { overflow-x: auto; margin: 6px 0 10px; }
+.cp-mt { border-collapse: collapse; font-size: 13px; }
+.cp-mt th, .cp-mt td { border-bottom: 1px solid var(--line, #2a2a2a); padding: 5px 10px 5px 0; text-align: left; vertical-align: top; }
+.cp-mt th { color: var(--muted, #8a8f98); font-weight: 600; }
+.cp-kbdoc { border-top: 1px solid var(--line, #2a2a2a); padding-top: 8px; max-height: 70vh; overflow-y: auto; }
+html.is-phone .cp-md { font-size: 13.5px; }

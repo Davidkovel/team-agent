@@ -119,6 +119,36 @@ async def brief(user: User = Depends(viewer)):
     return b
 
 
+@router.get("/msnr")
+def msnr_view(user: User = Depends(viewer)):
+    """MSNR mentor: the knowledge base (044, Billy, options) and the last morning read."""
+    from .. import msnr
+    return {"kb": msnr.kb(), "brief": msnr.last(), "here": msnr.KB.is_dir()}
+
+
+_MSNR_BUSY = {"on": False}
+
+
+@router.post("/msnr/brief")
+def msnr_brief(user: User = Depends(viewer)):
+    """Fresh posts of 044 and Billy + the KB → the Claude of this PC writes the read by 044 / Billy / general (~2 min)."""
+    from .. import msnr
+    from ..tradingroom import council
+    if not msnr.KB.is_dir():
+        raise HTTPException(404, "a base MSNR só existe no PC do David")
+    if _MSNR_BUSY["on"]:
+        raise HTTPException(409, "o разбор já está a ser feito")
+    _MSNR_BUSY["on"] = True
+    try:
+        prompt = msnr.prompt(DESK.price)
+        text, cost = asyncio.run(council.ask_claude(msnr.SYSTEM, prompt, "sonnet", msnr.ROOT, timeout=420, tools=""))
+        if not (text or "").strip():
+            raise HTTPException(503, "sem resposta do Claude neste PC")
+        return msnr.keep(text, cost)
+    finally:
+        _MSNR_BUSY["on"] = False
+
+
 @router.post("/rebuild")
 def rebuild(body: dict = Body(default={}), user: User = Depends(viewer)):
     """Reads these posts again (keys) and makes the trades and levels again from what was read."""

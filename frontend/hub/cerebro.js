@@ -81,7 +81,8 @@
   }
   function shell() {
     if (DOCK) return `<div id="cb" class="cb mini cb-dock">
-      <a class="cb-stage" id="cb-stage" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}"><canvas id="cb-cv" aria-hidden="true"></canvas></a>
+      <header class="cb-dock-heading"><b>AMG<span> / </span>${esc(t("Cérebro"))}</b><span>${esc(t("Equipa"))}</span></header>
+      <a class="cb-stage" id="cb-stage" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}"><img class="cb-dock-orbit" src="/assets/amg-orbit.svg?v=hub324-orbit" alt=""><span class="cb-dock-open" aria-hidden="true">↗</span></a>
       <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
       <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
     if (MINI) return `<div id="cb" class="cb mini">
@@ -728,14 +729,8 @@
   }
   function dockView() {
     st.dockCleanup?.();
-    const root = $("cb"), stage = $("cb-stage"), people = $("cb-dock-people"), info = $("cb-dock-info");
+    const root = $("cb"), people = $("cb-dock-people"), info = $("cb-dock-info");
     let last = [], pending = false, ctl = null, expiryTimer;
-    const draw = () => {
-      if (!root.isConnected || document.hidden || !stage.clientWidth || !stage.clientHeight) return;
-      const w = stage.clientWidth, h = stage.clientHeight;
-      st.L = {w,h,cx:w/2,cy:h/2,people:[],engines:[],pills:[]};
-      frame(st.t0);
-    };
     const update = async () => {
       if (!root.isConnected || document.hidden || pending || !token) return;
       pending = true;
@@ -764,12 +759,12 @@
       info.textContent = remain > 0 ? `AMG KID · ${t(label)}` : fallback;
       if (remain > 0) expiryTimer=setTimeout(() => { info.textContent=fallback; },remain);
     };
-    const observe = new ResizeObserver(draw); observe.observe(stage); draw(); void update();
+    void update();
     const timer=setInterval(() => { if (!root.isConnected) { cleanup(); return; } void update(); },5000);
-    const visibility=() => { if (!document.hidden) { draw(); void update(); } };
+    const visibility=() => { if (!document.hidden) void update(); };
     document.addEventListener("visibilitychange",visibility);
     function cleanup() {
-      clearInterval(timer); clearTimeout(expiryTimer); observe.disconnect(); ctl?.abort();
+      clearInterval(timer); clearTimeout(expiryTimer); ctl?.abort();
       document.removeEventListener("visibilitychange",visibility);
     }
     st.dockCleanup=cleanup;

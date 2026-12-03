@@ -115,8 +115,31 @@ ASK_Q = """Вопрос Давида: {q}
 {price}"""
 
 
-def ask_prompt(q: str, price: dict) -> str:
-    return ASK_Q.format(q=q.strip()[:2000], kb=_base(), brief=(last() or {}).get("md", "(нет)")[:12000],
+MODE = {"short": "Режим КРАТКО: до 6–8 строк, только суть и уровни, без воды.",
+        "full": "Режим ПОЛНОСТЬЮ: разбери подробно — по логике 044, Billy и общей, с таблицей уровней, условиями и инвалидацией."}
+IMG_Q = """Давид прислал скриншот графика/разбора: {path}
+Открой его инструментом Read. Сначала опиши, что на нём (инструмент, ТФ, цены, отмеченные зоны), потом разбери по логике 044, Billy и
+общей и подкрепи данными: что говорят база, свежие посты и текущие цены за и против этой идеи. Ничего не выдумывай по картинке —
+если чего-то не видно, скажи."""
+
+
+def save_img(data_url: str) -> Path:
+    """A pasted/uploaded picture (data URL) -> brief/ask_img/<time>.<ext>; the Claude reads it with Read."""
+    import base64
+    head, _, b64 = data_url.partition(",")
+    ext = "jpg" if "jpeg" in head or "jpg" in head else "webp" if "webp" in head else "png"
+    d = ROOT / "brief" / "ask_img"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"{time.strftime('%Y%m%d_%H%M%S')}.{ext}"
+    f.write_bytes(base64.b64decode(b64))
+    return f
+
+
+def ask_prompt(q: str, price: dict, mode: str = "short", img: Path | None = None) -> str:
+    q = (q.strip() or "Что на этом графике и что ждать?") + "\n\n" + MODE.get(mode, MODE["short"])
+    if img:
+        q += "\n\n" + IMG_Q.format(path=img)
+    return ASK_Q.format(q=q[:2500], kb=_base(), brief=(last() or {}).get("md", "(нет)")[:12000],
                         fresh=fresh()[-20000:], price=json.dumps(price or {}, ensure_ascii=False))
 
 

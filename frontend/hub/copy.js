@@ -62,12 +62,16 @@
     $("cp-msnr")?.addEventListener("submit", async (e) => {
       if (e.target.id !== "cp-ask") return;
       e.preventDefault();
-      const q = e.target.q.value.trim(); if (!q || M.asking) return;
-      M.asking = true; paintMsnr();
-      try { M.qa = (await request("/api/copy/msnr/ask", { method: "POST", body: { q } })).qa; }
+      const q = e.target.q.value.trim(); if ((!q && !M.img) || M.asking) return;
+      M.asking = true; M.q = q; paintMsnr();
+      try { M.qa = (await request("/api/copy/msnr/ask", { method: "POST", body: { q, img: M.img || "", mode: M.mode || "short" } })).qa; M.img = ""; M.q = ""; }
       catch (err) { M.qa = [{ q, a: "Ошибка: " + err.message, at: new Date().toISOString() }, ...(M.qa || [])]; }
       M.asking = false; paintMsnr();
     });
+    const pick = (file) => { if (!file || !/^image\//.test(file.type)) return; const r = new FileReader(); r.onload = () => { M.img = r.result; M.q = $("cp-ask")?.q.value || ""; paintMsnr(); }; r.readAsDataURL(file); };
+    $("cp-msnr")?.addEventListener("change", (e) => { if (e.target.id === "cp-img") pick(e.target.files[0]); if (e.target.name === "mode") M.mode = e.target.value; });
+    $("cp-msnr")?.addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files || [])].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); pick(f); } });
+    $("cp-msnr")?.addEventListener("click", (e) => { if (e.target.id === "cp-img-x") { M.img = ""; paintMsnr(); } });
     try { M = { ...M, ...(await request("/api/copy/msnr")) }; } catch (e) { M.err = e.message; }
     paintMsnr();
   }
@@ -108,8 +112,11 @@
         <button type="button" class="btn quiet" data-cp="msnr">${B ? "Новый разбор" : "Сделать разбор"}</button></div>
       <p class="cp-note">Разбор пишется сам каждый день в ${esc(String(M.hour ?? 7))}:00 (и звонит в виджет). Уровни и ожидание по логике 044, Billy и общей. Решение о позиции — твоё.</p>
       ${B ? `<div class="cp-md">${md(B.md)}</div>` : ""}
-      <form class="cp-ask" id="cp-ask"><input name="q" autocomplete="off" placeholder="Спроси ментора: что такое HVL? / цена у 3,650 в 4H FVG — что ждать по 044?" ${M.asking ? "disabled" : ""}>
+      <form class="cp-ask" id="cp-ask"><input name="q" autocomplete="off" value="${esc(M.q || "")}" placeholder="Спроси ментора или вставь скрин графика (Ctrl+V): что такое HVL? / мой разбор — что скажешь?" ${M.asking ? "disabled" : ""}>
+        <label class="btn quiet" title="Скрин графика или разбора">📷<input type="file" id="cp-img" accept="image/*" hidden></label>
+        <span class="cp-mode"><label><input type="radio" name="mode" value="short"${M.mode !== "full" ? " checked" : ""}> кратко</label> <label><input type="radio" name="mode" value="full"${M.mode === "full" ? " checked" : ""}> полностью</label></span>
         <button type="submit" class="btn quiet"${M.asking ? " disabled" : ""}>${M.asking ? "Думаю…" : "Спросить"}</button></form>
+      ${M.img ? `<div class="cp-imgprev"><img src="${M.img}" alt="" style="max-height:120px;border-radius:8px"> <button type="button" class="btn quiet" id="cp-img-x">убрать</button></div>` : ""}
       ${(M.qa || []).slice(0, 6).map((x, i) => `<details class="cp-qa"${i === 0 ? " open" : ""}><summary><b>${esc(x.q)}</b> <small>${esc(ago(x.at))}</small></summary><div class="cp-md">${md(x.a)}</div></details>`).join("")}
       <div class="cp-kb">${kb.map((k) => `<button type="button" class="chip${M.open === k.file ? " on" : ""}" data-cp="msnrkb" data-f="${esc(k.file)}">${esc(k.title.replace(/\s+—.*$/, ""))}</button>`).join("")}</div>
       ${M.open ? `<div class="cp-md cp-kbdoc">${md((M.kb.find((k) => k.file === M.open) || {}).md)}</div>` : ""}`;

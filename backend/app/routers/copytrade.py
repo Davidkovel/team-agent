@@ -155,15 +155,19 @@ def msnr_ask(body: dict = Body(...), user: User = Depends(viewer)):
     from .. import msnr
     from ..tradingroom import council
     q = str(body.get("q") or "").strip()
-    if not q:
+    img_url = str(body.get("img") or "")
+    mode = "full" if body.get("mode") == "full" else "short"
+    if not q and not img_url:
         raise HTTPException(400, "пустой вопрос")
     if not msnr.KB.is_dir():
         raise HTTPException(404, "a base MSNR só existe no PC do David")
-    text, _cost = asyncio.run(council.ask_claude(msnr.SYSTEM, msnr.ask_prompt(q, DESK.price), "sonnet", msnr.ROOT,
-                                                 timeout=300, tools=""))
+    img = msnr.save_img(img_url) if img_url.startswith("data:image") else None
+    text, _cost = asyncio.run(council.ask_claude(msnr.SYSTEM, msnr.ask_prompt(q, DESK.price, mode, img), "sonnet", msnr.ROOT,
+                                                 timeout=420, tools="Read" if img else ""))
     if not (text or "").strip():
         raise HTTPException(503, "sem resposta do Claude neste PC")
-    return {"qa": msnr.remember_qa(q, text)}
+    label = (q or "📷 график") + (" · 📷" if img and q else "") + (" · полностью" if mode == "full" else "")
+    return {"qa": msnr.remember_qa(label, text)}
 
 
 @router.post("/rebuild")

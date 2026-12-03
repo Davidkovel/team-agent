@@ -81,8 +81,14 @@
     if (r.tab === "claude" && r.company) return ["#/claude", "Claude"];
     if (r.tab === "avisos") return ["#/home", "Início"];
     if (r.tab === "mensagens" && r.company) return ["#/mensagens", "Chat"];   // a conversation goes back to the list
-    if (inSalas(r.tab)) return ["#more", "Salas"]; // "Salas" opens the sheet again, where the page came from
-    return null;
+    if (r.tab === "home") return null;
+    const parent = NAV.find(([, , pages]) => pages.some(([id]) => id === r.tab));
+    const page = parent?.[2].find(([id]) => id === r.tab);
+    if (r.company && page) return [`#/${r.tab}`, page[1]];
+    const root = parent?.[2][0]?.[0];
+    if (root && root !== r.tab) return [`#/${root}`, SHORT[parent[0]] || parent[0]];
+    if (inSalas(r.tab)) return ["#more", "Salas"];
+    return ["#/home", "Início"];
   };
   const titleOf = (r, fallback) => {
     if (r.tab === "crm") return "CRM"; // sub-página do Radar, não está no menu com nome próprio
@@ -108,7 +114,12 @@
     const back = backOf(r);
     $("m-back").hidden = !back;
     document.documentElement.classList.toggle("m-deep", !!back);
-    if (back) { $("m-back").href = back[0]; $("m-back-t").textContent = t(back[1]); }
+    if (back) {
+      const label = t(back[1]);
+      $("m-back").href = back[0];
+      $("m-back-t").textContent = label;
+      $("m-back").setAttribute("aria-label", `${t("Voltar")}: ${label}`);
+    }
     tabs.querySelectorAll("[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === (tab ? tab[0] : "more")));
     document.documentElement.dataset.page = r.tab;
     remember(r.tab);

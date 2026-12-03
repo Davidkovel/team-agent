@@ -270,3 +270,10 @@ a.cb-act { display: inline-flex; align-items: center; text-decoration: none; }
 .cb-meter i { display: block; height: 100%; background: #e6e8ed; border-radius: inherit; }
 .cb-quota footer { border-top: 1px solid var(--cb-line); margin-top: 12px; padding-top: 9px; }
 html.is-phone .cb-quotas { grid-template-columns: 1fr; }
+
+/* Only shown on the owner's existing Agora panel. */
+#cb-kid .cb-st { grid-column: 5; }
+.cb-kid-history { margin: 0 2px 8px; padding: 6px 0 8px; color: var(--cb-t2); border-bottom: 1px solid rgba(255,255,255,.07); font: 12px var(--ui); }
+.cb-kid-history summary { cursor: pointer; min-height: 34px; display: list-item; align-content: center; }
+.cb-kid-history ul { margin: 0; padding: 0 0 0 17px; }
+.cb-kid-history li { padding-block: 4px; }

@@ -140,9 +140,101 @@
         ${!ask && (g.steps || []).length ? `<h5>${esc(t("Passos"))}</h5>${trail(g.steps.map((x) => ({ at: isoS(x.at), text: x.text, engine: "" })))}` : ""}</div>` : ""}
     </article>`;
   }
+  const KID_LABELS = Object.freeze({working: "A trabalhar", researching: "A pesquisar"});
+  const KID_AREAS = Object.freeze({widget:"Widget", mobile:"iPhone", trading:"Trading", github:"GitHub"});
+  let kidRecent = [];
+  let kidLease = null, kidWatermark = -Infinity, kidTimer = 0, kidRoot = null;
+  let kidAllowed = false, kidDisabled = false, kidRequest = null, kidAuth = null;
+  function resetKid(root, auth) {
+    clearTimeout(kidTimer);
+    kidRoot = root; kidAuth = auth;
+    kidLease = null; kidRecent = []; kidAllowed = false; kidDisabled = false; kidWatermark = -Infinity;
+    if (kidRequest) kidRequest.abort();
+    kidRequest = null;
+  }
+  function kidUpdate(d, reliable, started) {
+    const now = d?.now;
+    if (!reliable) { kidLease = null; kidRecent = []; return; }
+    if (!Number.isInteger(now) || now < kidWatermark) { kidLease = null; kidRecent = []; return; }
+    kidRecent = Array.isArray(d.recent) ? d.recent.slice(-8).filter(e =>
+      Number.isInteger(e?.at) && e.at <= now && now - e.at <= 1209600 &&
+      Object.hasOwn(KID_AREAS, e.area) && ["started", "finished"].includes(e.phase)) : [];
+    const same = now === kidWatermark;
+    kidWatermark = now;
+    if (d.v !== 1 || !Object.hasOwn(KID_LABELS, d.state)
+        || !Number.isInteger(d.issued_at) || !Number.isInteger(d.expires_at)
+        || d.issued_at > now || d.expires_at <= now || d.expires_at - d.issued_at > 45) {
+      kidLease = null; return;
+    }
+    if (same) return;
+    const deadline = started + (d.expires_at - now) * 1000;
+    const key = `${d.state}:${d.issued_at}:${d.expires_at}`;
+    kidLease = {state: d.state, key, deadline: kidLease?.key === key ? Math.min(kidLease.deadline, deadline) : deadline};
+  }
+  function kidActive() {
+    return !!(kidAllowed && kidAuth === token && kidRoot === $("cb") && kidLease && performance.now() < kidLease.deadline);
+  }
+  function kidHistory() {
+    if (!kidAllowed || kidAuth !== token || kidRoot !== $("cb") || !kidRecent.length) return "";
+    const rows = [...kidRecent].reverse().map(e => {
+      const dt = new Date(e.at * 1000);
+      const when = dt.toLocaleString(undefined, {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+      return `<li><time datetime="${dt.toISOString()}">${esc(when)}</time> · ${esc(t(KID_AREAS[e.area]))} · ${esc(t(e.phase === "started" ? "Iniciado" : "Concluído"))}</li>`;
+    }).join("");
+    return `<details class="cb-kid-history"><summary>${esc(t("Histórico AMG KID"))}</summary><ul>${rows}</ul></details>`;
+  }
+  function kidRow() {
+    if (!kidAllowed || kidAuth !== token || kidRoot !== $("cb")) return "";
+    const active = kidActive();
+    return `<div class="cb-nowrow" id="cb-kid">${face("AMG KID", "xs")}<b>AMG KID</b>
+      <span>${esc(t(active ? KID_LABELS[kidLease.state] : "Sem estado recente"))}</span>
+      <i class="cb-st ${active ? "ok" : "idle"}"></i></div>`;
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!$("cb")) return;
+    if (document.hidden) {
+      kidLease = null;
+      if (kidRequest) kidRequest.abort();
+      kidRecent = []; paintRight(); paintCore();
+    } else void loadKid();
+  });
+  async function loadKid() {
+    const root = $("cb");
+    if (!root || document.hidden) return;
+    if (root !== kidRoot || token !== kidAuth) resetKid(root, token);
+    if (!token || kidDisabled || kidRequest) return;
+    const auth = token, started = performance.now(), ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 2500);
+    kidRequest = ctrl;
+    try {
+      const res = await fetch("/api/cerebro/stream/assistant-status", {
+        cache: "no-store", headers: {Authorization: `Bearer ${auth}`}, signal: ctrl.signal,
+      });
+      if (kidRequest !== ctrl || root !== $("cb") || auth !== token) return;
+      if (res.status === 404) { kidDisabled = true; kidAllowed = false; kidUpdate(null, false, started); }
+      else if (res.ok && !res.headers.get("X-AMG-Offline")) {
+        const d = await res.json();
+        if (kidRequest !== ctrl || root !== $("cb") || auth !== token) return;
+        kidAllowed = true; kidUpdate(d, true, started);
+      } else kidUpdate(null, false, started);
+    } catch { if (kidRequest === ctrl) kidUpdate(null, false, started); }
+    finally {
+      clearTimeout(timeout);
+      if (kidRequest === ctrl) {
+        kidRequest = null;
+        if (root === $("cb") && token === auth) {
+          clearTimeout(kidTimer);
+          if (kidLease) kidTimer = setTimeout(() => { if (root === $("cb")) { paintRight(); paintCore(); } },
+            Math.max(0, kidLease.deadline - performance.now()));
+          paintRight(); paintCore();
+        }
+      }
+    }
+  }
+
   function busyCount() {
     const d = st.data;
-    return live().filter(working).length + d.chatgpt.filter((g) => g.state === "working").length + (d.asks || []).filter((a) => a.state === "working").length;
+    return Number(kidActive()) + live().filter(working).length + d.chatgpt.filter((g) => g.state === "working").length + (d.asks || []).filter((a) => a.state === "working").length;
   }
   function paintRight() {
     const d = st.data;
@@ -155,9 +247,9 @@
     if (MINI) {   // the small window: only who works now, one line each
       const now = [...wins.filter((s) => s.state === "working" || s.state === "waiting"),
         ...d.chatgpt.filter((g) => g.state === "working").map((g) => ({...g, name: "ChatGPT", topic: g.name, links: [], codex: true}))].slice(0, 6);
-      paint($("cb-list"), now.length ? now.map((s) => `<div class="cb-nowrow">${face(s.name, "xs")}<b>${esc(s.name)}</b><span>${esc(s.topic || s.project || "")}</span>
+      paint($("cb-list"), (kidRow() || "") + (now.length ? now.map((s) => `<div class="cb-nowrow">${face(s.name, "xs")}<b>${esc(s.name)}</b><span>${esc(s.topic || s.project || "")}</span>
         <span class="cb-nowais">${[s.codex ? "ChatGPT" : "Claude Code", ...(s.links || [])].slice(0, 4).map((n) => appIcon(n, "xxs")).join("")}</span><i class="cb-st ${(STATE[s.state] || ["", "idle"])[1]}"></i></div>`).join("")
-        : `<p class="cb-quiet">${esc(t("Nenhuma IA a trabalhar agora."))}</p>`);
+        : kidRow() ? "" : `<p class="cb-quiet">${esc(t("Nenhuma IA a trabalhar agora."))}</p>`));
       return;
     }
     document.querySelectorAll("#cb-seg button").forEach((b) => b.classList.toggle("on", b.dataset.tab === st.tab));
@@ -166,7 +258,8 @@
       const rows = [...wins.map((s) => ({state: s.state, at: isoS(s.updated_at), html: winRow(s)})),
         ...d.chatgpt.map((g) => ({state: g.state, at: g.updated_at, html: gptRow(g, false)}))];
       rows.sort((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4) || b.at - a.at);
-      html = rows.length ? `<div class="cb-group">${rows.map((r) => r.html).join("")}</div>` : ui.empty("bot", "Nenhuma conversa detetada", "As conversas locais aparecem aqui quando trabalhas no Claude ou no Codex.");
+      const kid = kidRow();
+      html = rows.length || kid ? `<div class="cb-group">${kid}${kidHistory()}${rows.map((r) => r.html).join("")}</div>` : ui.empty("bot", "Nenhuma conversa detetada", "As conversas locais aparecem aqui quando trabalhas no Claude ou no Codex.");
     }
     else if (st.tab === "gpt") {
       const rows = [...(d.asks || []).map((a) => gptRow(a, true)), ...d.chatgpt.map((g) => gptRow(g, false))];
@@ -606,6 +699,7 @@
   }
   async function load() {
     if (!$("cb")) return;
+    void loadKid();
     try { st.data = await api("/api/cerebro"); }
     catch (e) { paintTelemetry(e.message); if (!st.data && !MINI) paint($("cb-list"), ui.error(e.message)); return; }
     st.redraw = true; layout(); paintCore(); paintRight(); paintPulse(); paintTelemetry();

@@ -82,7 +82,7 @@
   }
   function shell() {
     if (DOCK) return `<div id="cb" class="cb mini cb-dock">
-      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub327-corner" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
+      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub328-controls" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
       <a class="cb-dock-open" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}">↗</a>
       <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
       <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
@@ -148,7 +148,14 @@
     </article>`;
   }
   const KID_LABELS = Object.freeze({working: "A trabalhar", researching: "A pesquisar"});
-  const KID_AREAS = Object.freeze({widget:"Widget", mobile:"iPhone", trading:"Trading", github:"GitHub"});
+  const KID_AREAS = Object.freeze({
+    widget:["Widget", "A trabalhar no widget"], mobile:["iPhone", "A verificar a versão móvel"],
+    trading:["Trading", "A rever informação de trading"], github:["GitHub", "A verificar a versão"],
+    widget_controls:["Cérebro", "A testar os controlos da esfera"], widget_appearance:["Cérebro", "A ajustar o visual da esfera"],
+    widget_presence:["Cérebro", "A verificar a presença"], widget_deploy:["Hub do Mac", "A instalar uma atualização"],
+    mobile_connection:["iPhone", "A testar a ligação ao Hub"], github_publish:["GitHub", "A publicar uma versão em teste"],
+  });
+  const kidDetail = (e) => e && Object.hasOwn(KID_AREAS, e.area) ? KID_AREAS[e.area].map(t).join(" · ") : "";
   let kidRecent = [];
   let kidLease = null, kidWatermark = -Infinity, kidTimer = 0, kidRoot = null;
   let kidAllowed = false, kidDisabled = false, kidRequest = null, kidAuth = null;
@@ -186,15 +193,18 @@
     const rows = [...kidRecent].reverse().map(e => {
       const dt = new Date(e.at * 1000);
       const when = dt.toLocaleString(undefined, {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-      return `<li><time datetime="${dt.toISOString()}">${esc(when)}</time> · ${esc(t(KID_AREAS[e.area]))} · ${esc(t(e.phase === "started" ? "Iniciado" : "Concluído"))}</li>`;
+      return `<li><time datetime="${dt.toISOString()}">${esc(when)}</time> · ${esc(kidDetail(e))} · ${esc(t(e.phase === "started" ? "Iniciado" : "Concluído"))}</li>`;
     }).join("");
     return `<details class="cb-kid-history"><summary>${esc(t("Histórico AMG KID"))}</summary><ul>${rows}</ul></details>`;
   }
   function kidRow() {
     if (!kidAllowed || kidAuth !== token || kidRoot !== $("cb")) return "";
     const active = kidActive();
+    const recent = kidRecent.at(-1);
+    const detail = active && recent?.phase === "started" ? kidDetail(recent) : "";
+    const status = detail || t(active ? KID_LABELS[kidLease.state] : "Sem estado recente");
     return `<div class="cb-nowrow" id="cb-kid">${face("AMG KID", "xs")}<b>AMG KID</b>
-      <span>${esc(t(active ? KID_LABELS[kidLease.state] : "Sem estado recente"))}</span>
+      <span title="${esc(status)}">${esc(status)}</span>
       <i class="cb-st ${active ? "ok" : "idle"}"></i></div>`;
   }
   document.addEventListener("visibilitychange", () => {
@@ -762,11 +772,15 @@
           root.classList.toggle("cb-star-from-" + who, !stale && last.some(m => m.user === who && m.status[0] === "working"));
         root.classList.remove("cb-star-from-kid");
       };
-      info.textContent = remain > 0 ? `AMG KID · ${t(label)}` : fallback;
+      const current = Array.isArray(k?.recent) ? k.recent.at(-1) : null;
+      const detail = current?.phase === "started" && Number.isInteger(current.at)
+        && current.at <= k.now && k.now - current.at <= 1209600 ? kidDetail(current) : "";
+      info.textContent = remain > 0 ? detail || `AMG KID · ${t(label)}` : fallback;
+      info.title = remain > 0 && detail ? `AMG KID · ${detail}` : "";
       signal();
       if (remain > 0) {
         root.classList.add("cb-star-from-kid");
-        expiryTimer=setTimeout(() => { info.textContent=fallback; signal(); },remain);
+        expiryTimer=setTimeout(() => { info.textContent=fallback; info.title=""; signal(); },remain);
       }
     };
     void update();

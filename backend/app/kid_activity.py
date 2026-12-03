@@ -8,7 +8,8 @@ import time
 from pathlib import Path
 
 STATES = ("working", "researching")
-AREAS = ("widget", "mobile", "trading", "github")
+AREAS = ("widget", "mobile", "trading", "github", "widget_controls", "widget_appearance",
+         "widget_presence", "widget_deploy", "mobile_connection", "github_publish")
 DAY = 86400
 MAX_AGE = 14 * DAY
 MAX_HISTORY = 40

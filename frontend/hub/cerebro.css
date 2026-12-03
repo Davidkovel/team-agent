@@ -323,3 +323,9 @@ html.cb-floating-sphere body::before { content:none !important; display:none !im
   78% { opacity:.78; transform:translate(var(--dx),var(--dy)) scale(1.05); }
 }
 @media (prefers-reduced-motion: reduce) { .cb-star-stream { animation:none !important; } }
+
+#cb-dock-info { display:block; text-overflow:ellipsis; overflow:hidden; }
+#cb-dock-info:empty { display:none; }
+@media (max-width: 120px) {
+  .cb-dock .cb-dock-people, .cb-dock #cb-dock-info, .cb-dock .cb-dock-open { display:none !important; }
+}

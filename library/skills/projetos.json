@@ -16,6 +16,14 @@
   "skills": ["premium-site-rebuild", "realtor-landing", "site-scroll-infinito"]
  },
  {
+  "name": "Site TOBRIX (UA + EU)",
+  "cliente": "TOBRIX — máquinas de encher tubos de cigarro (Ucrânia)",
+  "quando": "nov–dez 2026",
+  "tipo": "Site",
+  "exemplo": "https://tobrix.com.ua (UA) e tobrix.eu (EN, euros, WhatsApp; enquanto o domínio não sobe: https://davidkovel.github.io/tobrix-eu/) — repos Davidkovel/tobrix-site e tobrix-eu",
+  "skills": ["premium-site-rebuild", "site-imersivo-3d", "frontend-design"]
+ },
+ {
   "name": "Fábrica Etsy",
   "cliente": "Empresa AMG (loja própria)",
   "quando": "out 2026",

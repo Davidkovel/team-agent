@@ -1565,6 +1565,11 @@ async function start() {
   $("app").hidden = false;
   $("whoami").textContent = me.team_mode ? me.display_name : `${me.display_name} · ${me.role}`;
   $("maximize").innerHTML = icon("expand");
+  const query = new URLSearchParams(location.search);
+  if (query.get("mini") === "1" && query.get("cb") === "1" && query.get("cbdock") === "1" && route().tab === "cerebro") {
+    render(); // compact native overlay: no whole-workspace polling or socket
+    return;
+  }
   companies = await api("/api/hub/companies").catch(() => []);
   $("bell").onclick = openInbox;
   hubStart(); // sidebar tools, notifications, the command palette and the Team AI

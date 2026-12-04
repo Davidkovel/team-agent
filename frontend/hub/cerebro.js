@@ -15,7 +15,9 @@
 // ?mini=1&cb=1 is the small window that stays over everything (the widget's shortcut, Chrome's picture-in-picture).
 (function () {
   const MINI = /[?&]cb=1(&|$)/.test(location.search);
+  const DOCK = MINI && new URLSearchParams(location.search).get("cbdock") === "1";
   if (MINI) document.documentElement.classList.add("cb-solo");
+  if (DOCK) document.documentElement.classList.add("cb-floating-sphere");
 
   /* ---------- the AIs, as app icons ---------- */
   const rays = (n, r1, r2) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return `M${(12 + Math.cos(a) * r1).toFixed(2)} ${(12 + Math.sin(a) * r1).toFixed(2)}L${(12 + Math.cos(a) * r2).toFixed(2)} ${(12 + Math.sin(a) * r2).toFixed(2)}`; }).join("");
@@ -79,6 +81,11 @@
     </div>`;
   }
   function shell() {
+    if (DOCK) return `<div id="cb" class="cb mini cb-dock">
+      <div class="cb-stage" id="cb-stage" aria-hidden="true"><img class="cb-dock-orbit" src="/assets/amg-sphere.svg?v=hub329-steady" alt=""><span class="cb-star-stream cb-star-left"></span><span class="cb-star-stream cb-star-top"></span><span class="cb-star-stream cb-star-right"></span><span class="cb-star-stream cb-star-kid"></span></div>
+      <a class="cb-dock-open" href="/#/cerebro" target="_blank" rel="noopener" aria-label="${esc(t("Abrir Cérebro"))}">↗</a>
+      <div class="cb-dock-people" id="cb-dock-people" aria-label="${esc(t("Equipa"))}"></div>
+      <small id="cb-dock-info" role="status">${esc(t("A ligar ao Hub…"))}</small></div>`;
     if (MINI) return `<div id="cb" class="cb mini">
       <div class="cb-stage" id="cb-stage"><canvas id="cb-cv"></canvas><div class="cb-layer" id="cb-layer"></div><div class="cb-core" id="cb-core"></div></div>
       <div class="cb-now" id="cb-list"></div>${chatBlock()}</div>`;
@@ -140,9 +147,111 @@
         ${!ask && (g.steps || []).length ? `<h5>${esc(t("Passos"))}</h5>${trail(g.steps.map((x) => ({ at: isoS(x.at), text: x.text, engine: "" })))}` : ""}</div>` : ""}
     </article>`;
   }
+  const KID_LABELS = Object.freeze({working: "A trabalhar", researching: "A pesquisar"});
+  const KID_AREAS = Object.freeze({
+    widget:["Widget", "A trabalhar no widget"], mobile:["iPhone", "A verificar a versão móvel"],
+    trading:["Trading", "A rever informação de trading"], github:["GitHub", "A verificar a versão"],
+    widget_controls:["Cérebro", "A testar os controlos da esfera"], widget_appearance:["Cérebro", "A ajustar o visual da esfera"],
+    widget_presence:["Cérebro", "A verificar a presença"], widget_deploy:["Hub do Mac", "A instalar uma atualização"],
+    mobile_connection:["iPhone", "A testar a ligação ao Hub"], github_publish:["GitHub", "A publicar uma versão em teste"],
+  });
+  const kidDetail = (e) => e && Object.hasOwn(KID_AREAS, e.area) ? KID_AREAS[e.area].map(t).join(" · ") : "";
+  let kidRecent = [];
+  let kidLease = null, kidWatermark = -Infinity, kidTimer = 0, kidRoot = null;
+  let kidAllowed = false, kidDisabled = false, kidRequest = null, kidAuth = null;
+  function resetKid(root, auth) {
+    clearTimeout(kidTimer);
+    kidRoot = root; kidAuth = auth;
+    kidLease = null; kidRecent = []; kidAllowed = false; kidDisabled = false; kidWatermark = -Infinity;
+    if (kidRequest) kidRequest.abort();
+    kidRequest = null;
+  }
+  function kidUpdate(d, reliable, started) {
+    const now = d?.now;
+    if (!reliable) { kidLease = null; kidRecent = []; return; }
+    if (!Number.isInteger(now) || now < kidWatermark) { kidLease = null; kidRecent = []; return; }
+    kidRecent = Array.isArray(d.recent) ? d.recent.slice(-8).filter(e =>
+      Number.isInteger(e?.at) && e.at <= now && now - e.at <= 1209600 &&
+      Object.hasOwn(KID_AREAS, e.area) && ["started", "finished"].includes(e.phase)) : [];
+    const same = now === kidWatermark;
+    kidWatermark = now;
+    if (d.v !== 1 || !Object.hasOwn(KID_LABELS, d.state)
+        || !Number.isInteger(d.issued_at) || !Number.isInteger(d.expires_at)
+        || d.issued_at > now || d.expires_at <= now || d.expires_at - d.issued_at > 45) {
+      kidLease = null; return;
+    }
+    if (same) return;
+    const deadline = started + (d.expires_at - now) * 1000;
+    const key = `${d.state}:${d.issued_at}:${d.expires_at}`;
+    kidLease = {state: d.state, key, deadline: kidLease?.key === key ? Math.min(kidLease.deadline, deadline) : deadline};
+  }
+  function kidActive() {
+    return !!(kidAllowed && kidAuth === token && kidRoot === $("cb") && kidLease && performance.now() < kidLease.deadline);
+  }
+  function kidHistory() {
+    if (!kidAllowed || kidAuth !== token || kidRoot !== $("cb") || !kidRecent.length) return "";
+    const rows = [...kidRecent].reverse().map(e => {
+      const dt = new Date(e.at * 1000);
+      const when = dt.toLocaleString(undefined, {day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+      return `<li><time datetime="${dt.toISOString()}">${esc(when)}</time> · ${esc(kidDetail(e))} · ${esc(t(e.phase === "started" ? "Iniciado" : "Concluído"))}</li>`;
+    }).join("");
+    return `<details class="cb-kid-history"><summary>${esc(t("Histórico AMG KID"))}</summary><ul>${rows}</ul></details>`;
+  }
+  function kidRow() {
+    if (!kidAllowed || kidAuth !== token || kidRoot !== $("cb")) return "";
+    const active = kidActive();
+    const recent = kidRecent.at(-1);
+    const detail = active && recent?.phase === "started" ? kidDetail(recent) : "";
+    const status = detail || t(active ? KID_LABELS[kidLease.state] : "Sem estado recente");
+    return `<div class="cb-nowrow" id="cb-kid">${face("AMG KID", "xs")}<b>AMG KID</b>
+      <span title="${esc(status)}">${esc(status)}</span>
+      <i class="cb-st ${active ? "ok" : "idle"}"></i></div>`;
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!$("cb")) return;
+    if (document.hidden) {
+      kidLease = null;
+      if (kidRequest) kidRequest.abort();
+      kidRecent = []; paintRight(); paintCore();
+    } else void loadKid();
+  });
+  async function loadKid() {
+    const root = $("cb");
+    if (!root || document.hidden) return;
+    if (root !== kidRoot || token !== kidAuth) resetKid(root, token);
+    if (!token || kidDisabled || kidRequest) return;
+    const auth = token, started = performance.now(), ctrl = new AbortController();
+    const timeout = setTimeout(() => ctrl.abort(), 2500);
+    kidRequest = ctrl;
+    try {
+      const res = await fetch("/api/cerebro/stream/assistant-status", {
+        cache: "no-store", headers: {Authorization: `Bearer ${auth}`}, signal: ctrl.signal,
+      });
+      if (kidRequest !== ctrl || root !== $("cb") || auth !== token) return;
+      if (res.status === 404) { kidDisabled = true; kidAllowed = false; kidUpdate(null, false, started); }
+      else if (res.ok && !res.headers.get("X-AMG-Offline")) {
+        const d = await res.json();
+        if (kidRequest !== ctrl || root !== $("cb") || auth !== token) return;
+        kidAllowed = true; kidUpdate(d, true, started);
+      } else kidUpdate(null, false, started);
+    } catch { if (kidRequest === ctrl) kidUpdate(null, false, started); }
+    finally {
+      clearTimeout(timeout);
+      if (kidRequest === ctrl) {
+        kidRequest = null;
+        if (root === $("cb") && token === auth) {
+          clearTimeout(kidTimer);
+          if (kidLease) kidTimer = setTimeout(() => { if (root === $("cb")) { paintRight(); paintCore(); } },
+            Math.max(0, kidLease.deadline - performance.now()));
+          paintRight(); paintCore();
+        }
+      }
+    }
+  }
+
   function busyCount() {
     const d = st.data;
-    return live().filter(working).length + d.chatgpt.filter((g) => g.state === "working").length + (d.asks || []).filter((a) => a.state === "working").length;
+    return Number(kidActive()) + live().filter(working).length + d.chatgpt.filter((g) => g.state === "working").length + (d.asks || []).filter((a) => a.state === "working").length;
   }
   function paintRight() {
     const d = st.data;
@@ -155,9 +264,9 @@
     if (MINI) {   // the small window: only who works now, one line each
       const now = [...wins.filter((s) => s.state === "working" || s.state === "waiting"),
         ...d.chatgpt.filter((g) => g.state === "working").map((g) => ({...g, name: "ChatGPT", topic: g.name, links: [], codex: true}))].slice(0, 6);
-      paint($("cb-list"), now.length ? now.map((s) => `<div class="cb-nowrow">${face(s.name, "xs")}<b>${esc(s.name)}</b><span>${esc(s.topic || s.project || "")}</span>
+      paint($("cb-list"), (kidRow() || "") + (now.length ? now.map((s) => `<div class="cb-nowrow">${face(s.name, "xs")}<b>${esc(s.name)}</b><span>${esc(s.topic || s.project || "")}</span>
         <span class="cb-nowais">${[s.codex ? "ChatGPT" : "Claude Code", ...(s.links || [])].slice(0, 4).map((n) => appIcon(n, "xxs")).join("")}</span><i class="cb-st ${(STATE[s.state] || ["", "idle"])[1]}"></i></div>`).join("")
-        : `<p class="cb-quiet">${esc(t("Nenhuma IA a trabalhar agora."))}</p>`);
+        : kidRow() ? "" : `<p class="cb-quiet">${esc(t("Nenhuma IA a trabalhar agora."))}</p>`));
       return;
     }
     document.querySelectorAll("#cb-seg button").forEach((b) => b.classList.toggle("on", b.dataset.tab === st.tab));
@@ -166,7 +275,8 @@
       const rows = [...wins.map((s) => ({state: s.state, at: isoS(s.updated_at), html: winRow(s)})),
         ...d.chatgpt.map((g) => ({state: g.state, at: g.updated_at, html: gptRow(g, false)}))];
       rows.sort((a, b) => (order[a.state] ?? 4) - (order[b.state] ?? 4) || b.at - a.at);
-      html = rows.length ? `<div class="cb-group">${rows.map((r) => r.html).join("")}</div>` : ui.empty("bot", "Nenhuma conversa detetada", "As conversas locais aparecem aqui quando trabalhas no Claude ou no Codex.");
+      const kid = kidRow();
+      html = rows.length || kid ? `<div class="cb-group">${kid}${kidHistory()}${rows.map((r) => r.html).join("")}</div>` : ui.empty("bot", "Nenhuma conversa detetada", "As conversas locais aparecem aqui quando trabalhas no Claude ou no Codex.");
     }
     else if (st.tab === "gpt") {
       const rows = [...(d.asks || []).map((a) => gptRow(a, true)), ...d.chatgpt.map((g) => gptRow(g, false))];
@@ -606,14 +716,104 @@
   }
   async function load() {
     if (!$("cb")) return;
+    void loadKid();
     try { st.data = await api("/api/cerebro"); }
     catch (e) { paintTelemetry(e.message); if (!st.data && !MINI) paint($("cb-list"), ui.error(e.message)); return; }
     st.redraw = true; layout(); paintCore(); paintRight(); paintPulse(); paintTelemetry();
   }
 
+  const DOCK_STATUS = {
+    ONLINE:["online","Online"], IDLE:["online","Livre"], WORKING:["working","A trabalhar"],
+    WAITING:["wait","À espera"], PAUSED:["wait","Em pausa"], ERROR:["error","Erro"], OFFLINE:["offline","Offline"],
+  };
+  const DOCK_ROSTER = ["mark","david","owner"];
+  function dockPeople(rows) {
+    return DOCK_ROSTER.map(user => rows.find(m => m?.user === user))
+      .filter(m => typeof m?.display_name === "string")
+      .map(m => ({user:m.user, name:m.display_name, status:DOCK_STATUS[m.status] || ["unknown","Estado desconhecido"],
+        task:typeof m.doing?.title === "string" ? m.doing.title.slice(0,120).trim() : "",
+        device:Array.isArray(m.where) ? ["pc","phone","mobile","cloud"].filter(x => m.where.includes(x)) : []}));
+  }
+  function dockKidLabel(k) {
+    if (!k || k.v !== 1 || !Number.isInteger(k.now) || !Number.isInteger(k.issued_at) ||
+        !Number.isInteger(k.expires_at) || k.issued_at > k.now || k.expires_at <= k.now ||
+        k.expires_at - k.issued_at > 45 || !Object.hasOwn(KID_LABELS, k.state)) return "";
+    return KID_LABELS[k.state];
+  }
+  function dockView() {
+    st.dockCleanup?.();
+    const root = $("cb"), people = $("cb-dock-people"), info = $("cb-dock-info");
+    let last = [], pending = false, ctl = null, expiryTimer, selected = null, showPerson;
+    const show = (value) => { if (info.textContent !== value) info.textContent = value; };
+    people.addEventListener("click", e => {
+      const row = e.target.closest("[data-member]");
+      if (!row) return;
+      selected = selected === row.dataset.member ? null : row.dataset.member;
+      showPerson?.();
+    });
+    const update = async () => {
+      if (!root.isConnected || document.hidden || pending || !token) return;
+      pending = true;
+      const auth = token, started = performance.now(), ctrl = new AbortController();
+      ctl = ctrl;
+      const stopper = setTimeout(() => ctrl.abort(), 2800);
+      const get = async (path) => {
+        const res = await fetch(path,{headers:{Authorization:`Bearer ${auth}`},cache:"no-store",signal:ctrl.signal});
+        if (!res.ok || res.headers.has("X-AMG-Offline")) throw new Error("unavailable");
+        return res.json();
+      };
+      const [team,kid] = await Promise.allSettled([get("/api/team"),get("/api/cerebro/stream/assistant-status")]);
+      clearTimeout(stopper); pending=false;
+      if (!root.isConnected || token !== auth || document.hidden) return;
+      const stale = team.status !== "fulfilled" || !Array.isArray(team.value);
+      if (!stale) last = dockPeople(team.value);
+      paint(people,last.map(({user,name,status}) => {
+        const [tone,label] = stale ? ["unknown","Estado desconhecido"] : status;
+        return `<button type="button" class="cb-dock-person ${tone}" data-member="${esc(user)}" aria-label="${esc(name + ": " + t(label))}">${face(name,"sm")}<b>${esc(name)}</b><i aria-hidden="true"></i></button>`;
+      }).join(""));
+      const personLine = () => {
+        if (stale) return t("Sem ligação ao Hub");
+        const m = last.find(x => x.user === (selected || me?.username));
+        if (!m) return t("Sem tarefa assinalada");
+        const devices = {pc:"Computador",phone:"Telemóvel",mobile:"Telemóvel",cloud:"Cloud"};
+        const device = [...new Set(m.device.map(x => t(devices[x])))].join(" / ");
+        return [m.name, device, m.task || t("Sem tarefa assinalada")].filter(Boolean).join(" · ");
+      };
+      const k = kid.status === "fulfilled" ? kid.value : null;
+      const label = dockKidLabel(k);
+      clearTimeout(expiryTimer);
+      const remain = label ? (k.expires_at-k.now)*1000-(performance.now()-started) : 0;
+      const signal = () => {
+        for (const who of DOCK_ROSTER)
+          root.classList.toggle("cb-star-from-" + who, !stale && last.some(m => m.user === who && m.status[0] === "working"));
+        root.classList.remove("cb-star-from-kid");
+      };
+      const current = Array.isArray(k?.recent) ? k.recent.at(-1) : null;
+      const detail = current?.phase === "started" && Number.isInteger(current.at)
+        && current.at <= k.now && k.now - current.at <= 1209600 ? kidDetail(current) : "";
+      let kidLine = remain > 0 ? detail || `AMG KID · ${t(label)}` : "";
+      showPerson = () => show(!selected && kidLine ? kidLine : personLine());
+      showPerson();
+      signal();
+      if (remain > 0) {
+        root.classList.add("cb-star-from-kid");
+        expiryTimer=setTimeout(() => { kidLine=""; showPerson(); signal(); },remain);
+      }
+    };
+    void update();
+    const timer=setInterval(() => { if (!root.isConnected) { cleanup(); return; } void update(); },5000);
+    const visibility=() => { if (!document.hidden) void update(); };
+    document.addEventListener("visibilitychange",visibility);
+    function cleanup() {
+      clearInterval(timer); clearTimeout(expiryTimer); ctl?.abort();
+      document.removeEventListener("visibilitychange",visibility);
+    }
+    st.dockCleanup=cleanup;
+  }
   HUB_VIEWS.cerebro = async function () {
     $("view").innerHTML = `<div class="page cb-page">${shell()}</div>`;
     st.sig = ""; st.chatSig = ""; st.ready = false; st.spoken = new Set(); bg = null;
+    if (DOCK) return dockView();
     paintToggles();
     const root = $("cb");
     root.addEventListener("click", (e) => {
@@ -668,6 +868,8 @@
     st.chatTimer = setInterval(() => { if (!$("cb")) { clearInterval(st.chatTimer); return; } if (!document.hidden) loadChat(); }, 1500);
     if (!MINI) setTimeout(() => $("cb-q")?.focus({ preventScroll: true }), 60);
   };
-  onLive(["office"], async () => { if ($("cb")) await load(); });
-  onLive(["cerebro"], async () => { if ($("cb")) await loadChat(); });
+  if (!DOCK) {
+    onLive(["office"], async () => { if ($("cb")) await load(); });
+    onLive(["cerebro"], async () => { if ($("cb")) await loadChat(); });
+  }
 })();

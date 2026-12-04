@@ -15,6 +15,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import time
 import uuid
@@ -28,7 +29,7 @@ import tempfile
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -170,6 +171,60 @@ async def cerebro(user: User = Depends(current_user), db: AsyncSession = Depends
             "pulse": {**{k: len(state[k]) for k in ("tasks", "mine", "blocked", "late", "approvals", "plans")}, "unread": state["unread"]},
             "chatgpt": gpt, "asks": codex_watch.jobs() if here else [],
             "chatgpt_ready": bool(codex_watch.cli()) if here else False, "here": here}
+
+
+# The owner-only adapter never receives chat text or writes through HTTP.
+_KID_STATE = Path.home() / ".team-agent" / "mac" / "amg-kid-status.json"
+_KID_TTL = 45
+_KID_MAX_BYTES = 512
+
+
+def _kid_pairs(pairs):
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise ValueError("duplicate key")
+    return out
+
+
+def _kid_read(path: Path, now: int) -> dict:
+    unknown = {"v": 1, "state": "unknown", "issued_at": None, "expires_at": None}
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "geteuid"):
+        return unknown
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as file:
+            st = os.fstat(file.fileno())
+            if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid()
+                    or stat.S_IMODE(st.st_mode) != 0o600 or st.st_nlink != 1
+                    or not 0 < st.st_size <= _KID_MAX_BYTES):
+                return unknown
+            raw = file.read(_KID_MAX_BYTES + 1)
+            if len(raw) != st.st_size or len(raw) > _KID_MAX_BYTES:
+                return unknown
+            row = json.loads(raw.decode("utf-8"), object_pairs_hook=_kid_pairs)
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return unknown
+    if not isinstance(row, dict) or set(row) != {"v", "state", "issued_at", "expires_at"}:
+        return unknown
+    version, state, issued, expiry = (row[k] for k in ("v", "state", "issued_at", "expires_at"))
+    if (type(version) is not int or version != 1 or state not in ("working", "researching")
+            or type(issued) is not int or type(expiry) is not int
+            or not issued <= now < expiry or not 0 < expiry - issued <= _KID_TTL):
+        return unknown
+    return {"v": 1, "state": state, "issued_at": issued, "expires_at": expiry}
+
+
+@router.get("/cerebro/stream/assistant-status")
+async def assistant_status(response: Response, user: User = Depends(current_user)):
+    # The service worker skips stream routes. Never add private status to /api/cerebro.
+    viewer = os.environ.get("AMG_KID_PRESENCE_USER", "").strip().casefold()
+    if not viewer or user.username.casefold() != viewer or os.environ.get("AMG_KID_LOCAL_PRESENCE") != "1":
+        raise HTTPException(404)
+    response.headers["Cache-Control"] = "private, no-store"
+    now = int(time.time())
+    from ..kid_activity import history
+    events = history(_KID_STATE.with_name("amg-kid-history.json"), now)[-8:]
+    return {"now": now, **_kid_read(_KID_STATE, now), "recent": events}
 
 
 @router.post("/cerebro/refresh")

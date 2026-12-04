@@ -48,6 +48,10 @@ def own_hub():
     # não o 127.0.0.1: sem estar aqui, dava a página da palavra-passe. Vêm do «phone_ips» do widget.json.
     phones = "".join(f",{ip}={login}" for ip in config.get("phone_ips", []))
     os.environ.setdefault("IP_USERS", f"127.0.0.1={login},::1={login}{phones}")
+    # Optional, local to this Mac and its authenticated Hub account.
+    if config.get("amg_kid_presence") is True:
+        os.environ.setdefault("AMG_KID_LOCAL_PRESENCE", "1")
+        os.environ.setdefault("AMG_KID_PRESENCE_USER", login)
     os.environ.setdefault("SYNC_NODE", "3")  # o número de um computador que não está no Radmin
     if config.get("sync_peers"):
         os.environ.setdefault("SYNC_PEERS", config["sync_peers"])

@@ -1,0 +1,54 @@
+/* Read-only study: native palette, type and spacing. No account actions. */
+.s44-desk-safety { display:flex; align-items:center; gap:9px; color:var(--muted); }
+.s44-desk-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
+  max-width:32rem; padding:4px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-lg); }
+.s44-desk-tabs .btn { height:auto; min-width:0; min-height:44px; padding:5px 3px; border-color:transparent;
+  background:transparent; color:var(--muted); }
+.s44-desk-tabs .btn[aria-pressed="true"] { color:var(--text); background:var(--surface-3); border-color:var(--line-2); }
+.s44-desk-tabs .btn:focus-visible { outline:2px solid currentColor; outline-offset:1px; }
+.s44-desk-panel:not([hidden]) { display:grid; gap:16px; }
+.s44-desk-panel h2 { margin:0; font:600 19px/1.2 var(--display); }
+.s44-desk-panel h2 + p { margin:6px 0 0; color:var(--muted); font-size:13px; }
+.s44-desk-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:0; }
+.s44-desk-metrics div { min-width:0; padding:10px; background:var(--surface-2); border:1px solid var(--line); border-radius:var(--r-md); }
+.s44-desk-metrics dt { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.s44-desk-metrics dd { margin:5px 0 0; }
+.s44-desk-panel .s44-orig summary { min-height:44px; padding-block:14px; }
+#s44-study { display:grid; gap:10px; min-width:0; }
+#s44-study summary { min-height:44px; padding-block:14px; }
+@media(max-width:385px) {
+  .s44-desk-metrics { grid-template-columns:1fr; }
+  .s44-desk-metrics div { display:flex; align-items:center; justify-content:space-between; }
+  .s44-desk-metrics dd { margin:0; }
+}
+
+/* The native glass remains in the outer shell. Trading data needs contrast. */
+#s44 .s44-desk-tabs { background:#15191f; border-color:#303742; }
+#s44 .s44-desk-tabs .btn { border-radius:var(--r-md)!important; color:#bfc7d2!important; background:transparent!important; box-shadow:none!important; }
+#s44 .s44-desk-tabs .btn[aria-pressed="true"] { color:#101318!important; background:#e9edf4!important; }
+#s44 .panel.s44-desk-panel, #s44 #s44-study .panel { color:#eff2f7; background:#15191f!important; border:1px solid #303742!important; box-shadow:none!important; }
+#s44 .s44-desk-panel h2 { color:#f0f3f8; }
+#s44 .s44-desk-panel h2 + p, #s44 .s44-desk-metrics dt, #s44 .s44-desk-panel .s44-orig summary,
+#s44 #s44-study .s44-orig summary { color:#b9c3cf; }
+#s44 .s44-desk-metrics div { background:#1b222a; border-color:#333d49; }
+#s44 .s44-desk-metrics dd { color:#e7edf5; }
+#s44 .s44-desk-tabs .btn:active { transform:none!important; }
+#s44 .s44-desk-tabs .btn { min-height:44px!important; }
+
+.s44 { display:grid; gap:14px; min-width:0; }
+.s44-c { display:inline-flex; align-items:center; padding:4px 9px; border-radius:999px; font-size:11.5px;
+  font-weight:600; border:1px solid #303742; color:#d5dde7; background:#1b222a; max-width:100%; }
+.s44-feed { display:grid; gap:10px; min-width:0; margin-top:10px; }
+.s44-post { padding:14px 16px; display:grid; gap:8px; min-width:0; }
+.s44-post header { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.s44-post header small { color:#b9c3cf; flex:1 1 7rem; }
+.s44-post header a { color:#d5dde7; display:inline-grid; place-items:center; min-width:44px; min-height:44px; }
+.s44-post header a svg { width:16px; height:16px; }
+.s44-sum { margin:0; font-size:14px; line-height:1.55; }
+.s44-orig p { white-space:pre-wrap; overflow-wrap:anywhere; color:#d3dbe5; font-size:13px; margin:4px 0 0; line-height:1.5; }
+.s44-nums { display:flex; flex-wrap:wrap; gap:6px; }
+.s44-nums span { font-variant-numeric:tabular-nums; font-size:12.5px; padding:4px 8px; border-radius:7px; background:#1b222a; border:1px solid #303742; }
+#s44 .s44-desk-empty .empty-state, #s44 .s44-desk-empty .empty-state p { color:#c1cad6; }
+#s44 .s44-desk-empty .empty-state strong, #s44 .s44-desk-empty .empty-state b { color:#eff2f7; }
+#s44-status:not([hidden]) { margin-bottom:10px; }
+#s44 .s44-orig summary, #s44-study > details > summary { cursor:pointer; }

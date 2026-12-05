@@ -28,3 +28,18 @@ Recusas testadas: sem identidade, identidade desconhecida, outro projeto, auto-a
 Não há loop: nenhum lado chama o outro. Ninguém faz polling; consulta-se quando a pessoa pede. O ChatGPT na web/telemóvel não
 está ligado (só o Codex deste Mac). Outros fornecedores: um adaptador de cada vez, com identidade própria em `AGENTS`.
 O Cérebro «Agora» mostra as 3 tarefas mais recentes ao dono do Mac (`/api/cerebro/stream/assistant-status`, `no-store`).
+
+## Conversas do KID para o Claude (5 dez 2026)
+O Marco pediu que o Claude saiba tudo o que é dito e feito com o KID sem ter de o lembrar.
+- `backend/app/kid_conversas.py` lê, só para leitura, as conversas do Codex guardadas neste Mac (`~/.codex/state_5.sqlite` e
+  `sessions/…/rollout-*.jsonl`). Guarda o que o Marco disse (texto e voz), o que o KID respondeu e as ações (comandos).
+  Deixa de fora as instruções de sistema, o raciocínio cifrado, as revisões «guardian» e as saídas longas das ferramentas.
+  Os segredos são apagados.
+- Ferramentas MCP novas no `amg-handoff`: `kid_conversas(query, limit)` e `kid_conversa(id, max_chars)`.
+- Arranque: o gancho SessionStart `scripts/claude_kid_contexto.py` (em `~/.claude/settings.json`, cópia
+  `settings.json.bak-kid-20261205`) põe no início de cada sessão as 6 conversas mais recentes e as tarefas abertas.
+  São cerca de 400 tokens, sem rede e sem modelo.
+- Não chega aqui: as conversas normais do ChatGPT (web ou telemóvel), que ficam na nuvem da OpenAI. Só o Codex deste Mac.
+- O conteúdo nunca vai para o Git, o Hub nem o sync. O projeto de carros do Ferreira aparece na lista porque é uma conversa
+  do Marco, mas não se mistura no team-agent.
+- Desligar: apagar a entrada `claude_kid_contexto` do SessionStart. As ferramentas saem com `claude mcp remove amg-handoff -s user`.

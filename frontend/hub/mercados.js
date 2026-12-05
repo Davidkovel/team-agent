@@ -158,15 +158,16 @@ function mkLive(at) {
 async function mkClick(e) {
   const more = $("mk-more-m");
   if (more && !more.hidden && !e.target.closest(".mk-more")) more.hidden = true;
-  const el = e.target.closest("[data-more],[data-ask],[data-alert],[data-alert-del],[data-trade],[data-topic],[data-news],[data-ins-view],[data-follow],[data-map],[data-tk-pick],[data-tk-side],[data-tk-mode],[data-tk-pct],[data-tk-focus],[data-paper-reset],[data-bt-pick],[data-bt-range],[data-bt-all],[data-bt-strat],[data-ask-q],[data-sym-pick],[data-inv],[data-sym]");
+  const el = e.target.closest("[data-more],[data-ask],[data-move-create],[data-alert],[data-alert-del],[data-trade],[data-topic],[data-news],[data-ins-view],[data-follow],[data-map],[data-tk-pick],[data-tk-side],[data-tk-mode],[data-tk-pct],[data-tk-focus],[data-paper-reset],[data-bt-pick],[data-bt-range],[data-bt-all],[data-bt-strat],[data-ask-q],[data-sym-pick],[data-inv],[data-sym]");
   if (!el || el.closest("a[href^='http']")) return;
   const d = el.dataset;
   if (d.more !== undefined) { more.hidden = !more.hidden; return; }
   if (d.symPick !== undefined) return mkPick("Abrir um símbolo", (x) => { mkSetSymbol(x.symbol, x.name); location.hash = mkGo(x.symbol); });
   if (d.ask !== undefined) return mkAskModal(d.ask || "");
   if (d.askQ) { const form = el.closest("form"); form.querySelector("textarea").value = d.askQ; return form.requestSubmit(); }
+  if (d.moveCreate !== undefined) return mkMoveModal();
   if (d.alert) { e.preventDefault(); e.stopPropagation(); return mkAlertModal(d.alert, d.name || "", Number(d.price) || null); }
-  if (d.alertDel) { e.stopPropagation(); await api(`/api/trading/items/${d.alertDel}`, { method: "DELETE" }); return mkLoadBoard(); }
+  if (d.alertDel) { e.stopPropagation(); try { await api(`/api/trading/items/${d.alertDel}`, { method: "DELETE" }); } catch { flash(t("Não foi possível remover o alerta")); } return mkLoadBoard(); }
   if (d.trade) {
     e.preventDefault(); e.stopPropagation();
     Object.assign(MK.tk, { symbol: d.trade, name: d.name || "", side: d.side || "buy", quote: null });
@@ -277,11 +278,69 @@ function mkAlertModal(symbol, name, price) {
   }, { submit: "Criar alerta" });
 }
 
+const MK_MOVE_ASSETS = [["BINANCE:BTCUSDT", "BTC/USDT"], ["BINANCE:ETHUSDT", "ETH/USDT"]];
+const mkMoveWindow = (op) => op === "move15" ? 15 : 5;
+const mkIsMove = (a) => a.op === "move5" || a.op === "move15";
+
+function mkMoveModal() {
+  formModal(t("Alerta de movimento"), `
+    <label class="field"><span>${t("Ativo")}</span><select name="symbol">${MK_MOVE_ASSETS.map(([s, label]) => `<option value="${s}">${label}</option>`).join("")}</select></label>
+    <label class="field"><span>${t("Janela")}</span><select name="op"><option value="move5">5 min</option><option value="move15">15 min</option></select></label>
+    <label class="field"><span>${t("Variação mínima (%)")}</span><input name="value" type="number" inputmode="decimal" min="0.1" max="25" step="0.1" required value="2"></label>
+    <label class="field"><span>${t("Nota (opcional)")}</span><input name="note" maxlength="160" placeholder="${esc(t("Ex.: rever o gráfico"))}"></label>
+    <p class="faint" style="grid-column:1/-1;margin:0">${t("Alerta em subidas e descidas. O Hub compara fechos de 1 minuto da Binance Spot. Voltar a guardar o mesmo ativo e janela atualiza o limite.")}</p>`,
+    async (v) => {
+      const pair = MK_MOVE_ASSETS.find(([s]) => s === v.symbol);
+      if (!pair) return;
+      const r = await api("/api/trading/items", { method: "POST",
+        body: { kind: "alert", symbol: pair[0], name: pair[1], op: v.op, value: Number(v.value), note: v.note || "" } });
+      flash(t(r?.queued ? "Guardado para sincronizar. Ainda não está ativo no Hub." : "Regra guardada"));
+      mkLoadBoard();
+    }, { submit: "Guardar alerta" });
+}
+
+function mkPaintMoves() {
+  const el = $("mk-moves");
+  if (!el || !MK.board) return;
+  const rules = MK.board.alerts.filter(mkIsMove);
+  const recent = MK.board.recent_moves || [];
+  const offline = typeof offlineSince !== "undefined" && offlineSince !== null;
+  const waiting = rules.filter((r) => !MK.board.move_feed?.[r.symbol]).map((r) => r.name || r.symbol);
+  const key = JSON.stringify([rules, recent, MK.board.move_watcher, waiting, offline]);
+  if (el.dataset.render === key) return;
+  el.dataset.render = key;
+  const open = new Set([...el.querySelectorAll("details[open]")].map((d) => d.dataset.moveId));
+  const focusKey = el.contains(document.activeElement) ? document.activeElement.dataset.alertDel : null;
+  const status = offline ? "Sem ligação a este Hub. A mostrar o último histórico guardado."
+    : MK.board.move_watcher === undefined ? "Este Hub ainda não tem alertas de movimento."
+    : !MK.board.move_watcher ? "A deteção não está a correr neste Hub para esta conta."
+    : !rules.length ? "Cria uma regra para receber alertas de BTC ou ETH."
+    : waiting.length ? "À espera de dados recentes da Binance Spot."
+    : "A vigiar · Binance Spot";
+  el.innerHTML = mkHead("Alertas de movimento", MK.board.move_watcher !== false && MK.board.move_watcher !== undefined ?
+      `<button type="button" class="btn mk-move-add" data-move-create>${icon("bell")}${t("Criar alerta")}</button>` : "")
+    + `<p class="faint mk-move-state">${t(status)}</p>`
+    + (recent.length ? `<div class="mk-move-history">${recent.map((n) => {
+      const w = /^#\/mercados\/grafico\/BINANCE:(BTC|ETH)USDT$/.test(n.href) ? n.href : "#/mercados/grafico";
+      const down = / -\d/.test(n.title);
+      return `<details data-move-id="${esc(n.id)}"${open.has(String(n.id)) ? " open" : ""}>
+        <summary><span class="mk-move-direction ${down ? "down" : "up"}" aria-hidden="true">${icon("trend")}</span><b>${esc(n.title)}</b>
+          <span class="mk-move-tail"><time datetime="${esc(n.at)}">${esc(fmt.hhmm(n.at))}</time>${icon("chevron")}</span></summary>
+        <div class="mk-move-detail"><p>${esc(n.body)}</p><a class="btn" href="${esc(w)}">${t("Abrir gráfico")}</a></div>
+        </details>`;
+    }).join("")}</div>` : "")
+    + (rules.length ? `<div class="mk-move-rules">${rules.map((r) =>
+      `<div class="mk-move-rule"><span><b>${esc(r.name || r.symbol)}</b> · ±${mkFx(r.value, 1)}% / ${mkMoveWindow(r.op)} min</span>
+        <button type="button" class="tool" data-alert-del="${esc(r.id)}" aria-label="${esc(t("Remover alerta"))} ${esc(r.name || r.symbol)}">${icon("x")}</button></div>`).join("")}</div>` : "");
+  if (focusKey) [...el.querySelectorAll("[data-alert-del]")].find((b) => b.dataset.alertDel === focusKey)?.focus();
+}
+
 /* ================================================================ Painel */
 const MK_VIEWS = {};
 
 MK_VIEWS.painel = async (body) => {
   body.innerHTML = `<div class="mk-four" id="mk-four">${MK_FOCUS.map(() => `<div class="panel mk-fc">${ui.skeleton(3)}</div>`).join("")}</div>
+    <section class="panel mk-card mk-move-panel" id="mk-moves" aria-label="${esc(t("Alertas de movimento"))}">${ui.skeleton(2)}</section>
     <div class="mk-cols">
       <section class="panel mk-card" id="mk-today">${mkHead("Notícias de hoje", `<a href="#/mercados/noticias">${t("Ver todas")} →</a>`)}<div class="mk-grid">${ui.skeleton(6)}</div></section>
       <aside class="mk-side">
@@ -297,11 +356,20 @@ MK_VIEWS.painel = async (body) => {
 
 async function mkLoadBoard() {
   let b;
-  try { b = await api("/api/trading/board"); } catch (e) { const w = $("mk-four"); if (w) w.innerHTML = ui.error(e.message); return; }
+  try { b = await api("/api/trading/board"); } catch (e) {
+    const w = $("mk-four"), panel = $("mk-moves");
+    if (w) w.innerHTML = ui.error(e.message);
+    if (panel) {
+      panel.innerHTML = mkHead("Alertas de movimento") + `<p class="faint mk-move-state">${t("Sem ligação ao Hub. Não foi possível atualizar os alertas.")}</p>`;
+      delete panel.dataset.render;
+    }
+    return;
+  }
   MK.board = b;
   mkLive(b.fetched_at);
   const four = $("mk-four");
   if (four) four.innerHTML = b.focus.map(mkFourCard).join("");
+  mkPaintMoves();
   mkPaintAlerts();
   mkSparks(b.focus);
   b.focus.forEach((q) => { if (q.price != null) MK.last[q.symbol] = q.price; });
@@ -341,7 +409,7 @@ function mkFourCard(q) {
 function mkPaintAlerts() {
   const el = $("mk-alerts");
   if (!el || !MK.board) return;
-  const alerts = MK.board.alerts;
+  const alerts = MK.board.alerts.filter((a) => !mkIsMove(a));
   el.innerHTML = mkHead("Alertas", alerts.length ? t("{n} ativos", { n: alerts.filter((a) => !a.fired_at).length }) : "")
     + (alerts.length ? `<div class="mk-al">${alerts.map((a) => {
       const q = MK.board.alert_quotes?.[a.symbol];

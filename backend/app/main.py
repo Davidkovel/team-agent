@@ -125,6 +125,7 @@ async def lifespan(app: FastAPI):
     limiting = asyncio.create_task(limits.loop())
     measuring = asyncio.create_task(health.loop()) if settings.sync else None  # the real Hub of a PC: Saúde
     watching = asyncio.create_task(trading.loop()) if settings.sync else None  # Mercados: alerts and SEC filings
+    market_moves = asyncio.create_task(trading.movement_loop()) if settings.sync else None
     trading_room = asyncio.create_task(tradingroom.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Sala de Trading
     robots_loop = asyncio.create_task(robots.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Escritório de Robôs: the accounts
     signal = asyncio.create_task(sinal.loop()) if trading_room else None  # Sinal na notícia: BUY/SELL the second a US figure is out
@@ -176,6 +177,8 @@ async def lifespan(app: FastAPI):
         trading_room.cancel()
     if watching:
         watching.cancel()
+    if market_moves:
+        market_moves.cancel()
     if measuring:
         measuring.cancel()
     limiting.cancel()

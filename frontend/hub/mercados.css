@@ -497,3 +497,31 @@ html.is-phone .mk > .ph .mk-live { flex-basis: 100%; }
 .hub .mk-four > .mk-fc:first-child .mk-range::before { background: rgba(255, 255, 255, .14); }
 .hub .mk-four > .mk-fc:first-child .mk-range i { background: var(--pn-ink); box-shadow: 0 0 0 2px #22262d; }
 .hub .mk-four > .mk-fc:first-child .tool { color: var(--pn-ink); }
+
+/* Price moves are the first reading after quotes, not another navigation tab. */
+.mk-move-panel { min-width: 0; margin-bottom: 14px; }
+.mk-move-add, .mk-move-detail .btn, .mk-move-rule .tool { min-height: 44px; }
+.mk-move-state { margin: 0; font-size: 13px; }
+.mk-move-history, .mk-move-rules { margin-top: 9px; }
+.mk-move-history details, .mk-move-rule { border-top: 1px solid var(--line); }
+.mk-move-history summary { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 44px; list-style: none; cursor: pointer; }
+.mk-move-history summary::-webkit-details-marker { display: none; }
+.mk-move-history summary:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+.mk-move-history summary time { color: var(--faint); font-size: 12px; }
+.mk-move-history summary b { font-size: 14px; overflow-wrap: anywhere; }
+.mk-move-direction { display: grid; place-items: center; font-size: 17px; }
+.mk-move-direction.up { color: var(--ok); }
+.mk-move-direction.down { color: var(--bad); }
+.mk-move-direction.down .i { transform: scaleY(-1); }
+.mk-move-tail { display: flex; align-items: center; gap: 5px; }
+.mk-move-tail .i { width: 12px; height: 12px; color: var(--faint); }
+.mk-move-history details[open] .mk-move-tail .i { transform: rotate(180deg); }
+.mk-move-detail { padding: 0 0 10px 32px; font-size: 13px; overflow-wrap: anywhere; }
+.mk-move-detail p { margin: 0 0 8px; color: var(--muted, var(--faint)); }
+.mk-move-detail .btn { display: inline-flex; align-items: center; }
+.mk-move-rule { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+.mk-move-rule .tool { min-width: 44px; flex: none; }
+@media (max-width: 430px) {
+  .mk-move-panel .bd-ph { flex-wrap: wrap; }
+  .mk-move-detail { padding-left: 0; }
+}

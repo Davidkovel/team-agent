@@ -24,18 +24,19 @@ import re
 import time
 import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import sync
+from .. import market_moves as moves, sync
+from ..config import settings
 from ..db import SessionLocal, get_db
-from ..models import AIRequest, MarketItem, PaperTrade, User
+from ..models import AIRequest, MarketItem, Notification, PaperTrade, User
 from ..realtime import rt
 from ..security import current_user
 from ..services import iso, notify
@@ -43,6 +44,7 @@ from .ai import agent_connected, request_out
 from .markets import UA, cached
 
 log = logging.getLogger(__name__)
+_move_last_sample: dict[str, datetime] = {}
 router = APIRouter(prefix="/api/trading")
 
 TV_HEAD = {**UA, "Origin": "https://www.tradingview.com", "Referer": "https://www.tradingview.com/"}
@@ -933,7 +935,7 @@ class ItemIn(BaseModel):
     kind: Literal["watch", "alert", "investor"]
     symbol: str = Field(..., max_length=60)
     name: str = Field("", max_length=120)
-    op: Literal["", "above", "below"] = ""
+    op: Literal["", "above", "below", "move5", "move15"] = ""
     value: float | None = None
     note: str = Field("", max_length=200)
 
@@ -957,10 +959,18 @@ async def my_items(db: AsyncSession, user: User, seed: bool = False) -> list[Mar
 async def board(user: User = Depends(viewer), db: AsyncSession = Depends(get_db)):
     """The first paint of the page: the team's four markets, the alerts, the investors followed."""
     items = await my_items(db, user, seed=True)
+    recent = (await db.execute(select(Notification).where(Notification.user_id == user.id,
+        Notification.kind == "market_move").order_by(Notification.created_at.desc(), Notification.id.desc()).limit(6))).scalars().all()
     await db.commit()
     alerts = [i for i in items if i.kind == "alert"]
-    focus_q, alert_q = await asyncio.gather(focus_quotes(), quotes(list(dict.fromkeys((i.symbol, i.name) for i in alerts))))
+    levels = [i for i in alerts if i.op not in moves.WINDOWS]
+    focus_q, alert_q = await asyncio.gather(focus_quotes(), quotes(list(dict.fromkeys((i.symbol, i.name) for i in levels))))
     return {"focus": focus_q, "alerts": [item_out(i) for i in alerts], "alert_quotes": {q["symbol"]: q for q in alert_q if not q.get("missing")},
+            "recent_moves": [{"id": n.id, "title": n.title, "body": n.body, "href": n.href,
+                               "at": iso(n.created_at)} for n in recent],
+            "move_watcher": bool(settings.sync and (me := sync.whoami()) and me[1] == user.username),
+            "move_feed": {symbol: iso(at) for symbol, at in _move_last_sample.items()
+                          if datetime.now(timezone.utc) - at < timedelta(minutes=2)},
             "investors": [item_out(i) for i in items if i.kind == "investor"],
             "agent": await agent_connected(user.id), "fetched_at": iso(datetime.now(timezone.utc))}
 
@@ -970,8 +980,18 @@ async def add_item(body: ItemIn, user: User = Depends(viewer), db: AsyncSession 
     symbol = body.symbol.strip() if body.kind == "investor" else clean(body.symbol)
     if body.kind == "investor" and not symbol.isdigit():
         raise HTTPException(422, "Um investidor é o número CIK da SEC")
-    if body.kind == "alert" and (not body.op or body.value is None):
-        raise HTTPException(422, "Um alerta precisa de «acima de» ou «abaixo de» e de um preço")
+    if body.op in moves.WINDOWS:
+        if (body.kind != "alert" or symbol not in moves.ASSETS
+                or body.value is None or not 0.1 <= body.value <= 25):
+            raise HTTPException(422, "Escolhe BTC ou ETH e uma variação de 0,1% a 25%.")
+        existing = (await db.execute(select(MarketItem).where(MarketItem.user_id == user.id,
+            MarketItem.kind == "alert", MarketItem.symbol == symbol, MarketItem.op == body.op))).scalars().first()
+        if existing:
+            existing.value, existing.note = body.value, body.note.strip()
+            await db.commit()
+            return item_out(existing)
+    elif body.kind == "alert" and (not body.op or body.value is None or not 0 < body.value < float("inf")):
+        raise HTTPException(422, "Um alerta precisa de «acima de» ou «abaixo de» e de um preço positivo")
     seen = ""
     if body.kind == "investor":  # what is on file today is not news: only filings after this one ring
         try:
@@ -1320,7 +1340,7 @@ async def ask(body: MarketAsk, user: User = Depends(viewer), db: AsyncSession = 
 # ---------------------------------------------------------------- the watcher (the real Hub of each PC, for its own person)
 
 async def _alerts(db: AsyncSession, user: User, items: list[MarketItem]):
-    live = [i for i in items if i.kind == "alert" and i.fired_at is None and i.value is not None]
+    live = [i for i in items if i.kind == "alert" and i.op in {"above", "below"} and i.fired_at is None and i.value is not None]
     if not live:
         return
     found = await tv_scan([i.symbol for i in live])
@@ -1333,6 +1353,62 @@ async def _alerts(db: AsyncSession, user: User, items: list[MarketItem]):
         word = "subiu acima de" if i.op == "above" else "desceu abaixo de"
         await notify(db, [user.id], "market_alert", "high", f"{i.name or i.symbol} {word} {i.value:g}",
                      f"Agora a {price:,.4g}. {i.note}".strip(), f"#/mercados/grafico/{i.symbol}")
+
+
+async def _movement_alerts(db: AsyncSession, user: User, items: list[MarketItem]):
+    rules = [i for i in items if i.kind == "alert" and i.op in moves.WINDOWS and i.symbol in moves.ASSETS
+             and i.value is not None and 0.1 <= i.value <= 25]
+    if not rules:
+        return
+    requested_at_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    end_ms = requested_at_ms // moves.MINUTE_MS * moves.MINUTE_MS - 1
+    async with httpx.AsyncClient() as client:
+        async def sample(symbol):
+            try:
+                response = await client.get(moves.KLINES_URL, params={"symbol": symbol.split(":")[1],
+                    "interval": "1m", "limit": 17, "endTime": end_ms}, timeout=8)
+                response.raise_for_status()
+                return symbol, response.json()
+            except (httpx.HTTPError, ValueError):
+                return symbol, None
+
+        samples = dict(await asyncio.gather(*(sample(s) for s in moves.ASSETS if any(i.symbol == s for i in rules))))
+    now = datetime.now(timezone.utc)
+    for symbol in samples:
+        # Prefer the shorter window if both rules detect the same move on this minute.
+        for rule in sorted((i for i in rules if i.symbol == symbol), key=lambda x: moves.WINDOWS[x.op]):
+            minutes = moves.WINDOWS[rule.op]
+            obs = moves.movement(samples[symbol], minutes, requested_at_ms)
+            if not obs:
+                continue
+            at_ms, before, price, pct, previous = obs
+            at = datetime.fromtimestamp(at_ms / 1000, timezone.utc)
+            _move_last_sample[symbol] = at
+            created = rule.created_at
+            if (created and at <= created.replace(tzinfo=created.tzinfo or timezone.utc)) or not moves.crossed(pct, previous, rule.value):
+                continue
+            cutoff = now - timedelta(minutes=moves.COOLDOWN_MINUTES)
+            sibling = MarketItem.__table__.alias("move_sibling")
+            recently_sent = select(sibling.c.id).where(sibling.c.user_id == user.id,
+                sibling.c.symbol == symbol, sibling.c.kind == "alert", sibling.c.op.in_(tuple(moves.WINDOWS)),
+                sibling.c.fired_at > cutoff).exists()
+            # Claim and persist the notification in the same transaction. The other rules and users keep their own state.
+            result = await db.execute(update(MarketItem).where(MarketItem.id == rule.id,
+                MarketItem.user_id == user.id, MarketItem.value == rule.value, ~recently_sent).values(fired_at=now)
+                .execution_options(synchronize_session=False))
+            if not result.rowcount:
+                await db.commit()  # release the SQLite lock even if no row changed
+                break
+            pair = moves.ASSETS[symbol]
+            change = f"{pct:+.2f}".replace(".", ",")
+            old = f"{before:.2f}".replace(".", ",")
+            new = f"{price:.2f}".replace(".", ",")
+            threshold = f"{rule.value:g}".replace(".", ",")
+            await notify(db, [user.id], "market_move", "medium", f"{pair} {change}% em {minutes} min",
+                         f"{old} → {new} USDT · Binance Spot · {at:%H:%M} UTC. "
+                         f"Limite: {threshold}% em qualquer direção. Movimento de preço, não é uma entrada.",
+                         f"#/mercados/grafico/{symbol}")
+            break
 
 
 async def _filings(db: AsyncSession, user: User, items: list[MarketItem]):
@@ -1405,3 +1481,22 @@ async def loop():
             log.exception("Mercados: the watcher failed this turn")
         turn += 1
         await asyncio.sleep(60)
+
+
+async def movement_loop():
+    """Check a few seconds after each minute closes, independent of the news/SEC refresh."""
+    while True:
+        seconds = datetime.now(timezone.utc).timestamp()
+        await asyncio.sleep((7 - seconds) % 60)
+        try:
+            me = sync.whoami()
+            if me:
+                async with SessionLocal() as db:
+                    user = (await db.execute(select(User).where(User.username == me[1]))).scalars().first()
+                    if user:
+                        items = await my_items(db, user)
+                        await db.commit()
+                        await _movement_alerts(db, user, items)
+        except Exception:
+            log.exception("Mercados: falhou a verificação de movimentos")
+        await asyncio.sleep(1)

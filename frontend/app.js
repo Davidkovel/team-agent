@@ -222,6 +222,7 @@ const NAV = [
   ["Afiliados", "link", [["afiliados", "Afiliados"]], "negocios"],   // 3 nov, Marco: affiliate marketing, aprender e registar
   ["Vinted", "bag", [["vinted", "Vinted Radar"]], "negocios"],   // 11 nov, David: artigos do Vinted abaixo do preço de mercado
   ["Anúncios", "target", [["anuncios", "Anúncios em alta"]], "negocios"],   // 25 nov, David: anúncios da Meta que começaram há pouco e aguentam 2+ dias (UZ, PT, UA)
+  ["Estudo 044", "target", [["estudo044", "Estudo 044"]], "trading"],
   ["Copy Trading", "target", [["copy", "Copy Trading"]], "trading"],   // 2 dez, Marco: as trades do 044 (Telegram) no momento em que saem, com os níveis dele e o livro em papel
   ["Sala de Trading", "trend", [["trading", "Sala de Trading"], ["fundednext", "FundedNext"], ["robos", "Robôs"], ["sinal", "Sinal na notícia"], ["reforco", "Reforço na notícia", true], ["gap", "Gap da manhã", true], ["mprofile", "Market Profile", true]], "trading"],   // 2 dez: menos separadores; os três últimos abrem pela «Mais ferramentas» da sala
   ["Memecoins", "bolt", [["meme-cerebro", "Cérebro"], ["memes", "Quem acerta"], ["meme-calls", "Calls"], ["meme-moedas", "Moedas"], ["meme-agentes", "Agentes"], ["aovivo", "Ao vivo", true]], "trading"],   // 16 nov, Marco: «o maior cérebro de memecoins», os agentes que vigiam DEX e redes (+ gmgn-tracker)

@@ -223,8 +223,31 @@ async def assistant_status(response: Response, user: User = Depends(current_user
     response.headers["Cache-Control"] = "private, no-store"
     now = int(time.time())
     from ..kid_activity import history
+    from .. import handoff
     events = history(_KID_STATE.with_name("amg-kid-history.json"), now)[-8:]
-    return {"now": now, **_kid_read(_KID_STATE, now), "recent": events}
+    tasks, git = await asyncio.gather(asyncio.to_thread(handoff.summary_for_hub), asyncio.to_thread(_git_state))
+    return {"now": now, **_kid_read(_KID_STATE, now), "recent": events, "handoff": tasks, "git": git}
+
+
+_GIT_CACHE: dict = {}
+
+
+def _git_state() -> dict:
+    """Published (origin/main at the last fetch) vs installed (what this Hub serves). Local only: no network here."""
+    if _GIT_CACHE.get("at", -60) > time.monotonic() - 30:
+        return _GIT_CACHE["v"]
+    from ..selfupdate import ROOT, git
+    head, published = git("rev-parse", "--short=7", "HEAD"), git("rev-parse", "--short=7", "origin/main")
+    behind = git("rev-list", "--count", "HEAD..origin/main") if head and published else ""
+    try:
+        common = Path(git("rev-parse", "--git-common-dir") or ".git")
+        fetched = int(((common if common.is_absolute() else ROOT / common) / "FETCH_HEAD").stat().st_mtime)
+    except OSError:
+        fetched = None
+    v = {"installed": head, "published": published, "behind": int(behind) if behind.isdigit() else None,
+         "dirty": bool(git("status", "--porcelain", "--untracked-files=no")), "fetched_at": fetched}
+    _GIT_CACHE.update(at=time.monotonic(), v=v)
+    return v
 
 
 @router.post("/cerebro/refresh")

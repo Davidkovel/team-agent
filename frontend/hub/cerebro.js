@@ -156,15 +156,17 @@
     widget_presence:["Cérebro", "A verificar a presença"], widget_deploy:["Hub do Mac", "A instalar uma atualização"],
     mobile_connection:["iPhone", "A testar a ligação ao Hub"], github_publish:["GitHub", "A publicar uma versão em teste"],
   });
+  const HANDOFF_STATES = Object.freeze({pedido:"Pedido", a_trabalhar:"A trabalhar", bloqueado:"Bloqueado", concluido:"Concluído", revisto:"Revisto"});
+  const HANDOFF_WHO = Object.freeze({kid:"AMG KID", claude:"Claude", marco:"Marco"});
   const kidDetail = (e) => e && Object.hasOwn(KID_AREAS, e.area) ? KID_AREAS[e.area].map(t).join(" · ") : "";
-  let kidRecent = [], kidFresh = false;
+  let kidRecent = [], kidFresh = false, kidTasks = [], kidGit = null;
   let kidHubHead = "", kidVersionAt = -Infinity, kidVersionRequest = null;
   let kidLease = null, kidWatermark = -Infinity, kidTimer = 0, kidRoot = null;
   let kidAllowed = false, kidDisabled = false, kidRequest = null, kidAuth = null;
   function resetKid(root, auth) {
     clearTimeout(kidTimer);
     kidRoot = root; kidAuth = auth;
-    kidLease = null; kidRecent = []; kidFresh = false; kidAllowed = false; kidDisabled = false; kidWatermark = -Infinity;
+    kidLease = null; kidRecent = []; kidTasks = []; kidGit = null; kidFresh = false; kidAllowed = false; kidDisabled = false; kidWatermark = -Infinity;
     kidHubHead = ""; kidVersionAt = -Infinity;
     if (kidVersionRequest) kidVersionRequest.abort();
     kidVersionRequest = null;
@@ -175,7 +177,14 @@
   function kidUpdate(d, reliable, started) {
     const now = d?.now;
     kidFresh = !!(reliable && d?.v === 1 && Number.isInteger(now) && now >= kidWatermark);
-    if (!kidFresh) { kidLease = null; kidRecent = []; kidHubHead = ""; return; }
+    if (!kidFresh) { kidLease = null; kidRecent = []; kidTasks = []; kidGit = null; kidHubHead = ""; return; }
+    // Handoff tasks (app/handoff.py): shown as data, never run. Unknown states are dropped.
+    kidTasks = Array.isArray(d.handoff) ? d.handoff.slice(0, 3).filter(x => Object.hasOwn(HANDOFF_STATES, x?.state)
+      && typeof x.summary === "string" && Number.isFinite(Date.parse(x.at))) : [];
+    const g = d.git, sha = (v) => typeof v === "string" && /^[0-9a-f]{7}$/i.test(v);
+    kidGit = g && sha(g.installed) ? {installed: g.installed, published: sha(g.published) ? g.published : "",
+      behind: Number.isInteger(g.behind) ? g.behind : null, dirty: g.dirty === true,
+      fetched: Number.isInteger(g.fetched_at) ? g.fetched_at : null} : null;
     kidRecent = Array.isArray(d.recent) ? d.recent.slice(-8).filter(e =>
       Number.isInteger(e?.at) && e.at <= now && now - e.at <= 1209600 &&
       Object.hasOwn(KID_AREAS, e.area) && ["started", "finished"].includes(e.phase)) : [];
@@ -216,6 +225,23 @@
       <span class="cb-kid-state">${esc(status)}${detail ? `<small>${esc(detail)}</small>` : ""}</span>
       <i class="cb-st ${active ? "ok" : "idle"}"></i></div>`;
   }
+  const hhmm = (ms) => new Date(ms).toLocaleString(undefined, {day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"});
+  function workRow() {
+    if (!kidFresh) return "";
+    const x = kidTasks[0];
+    const body = x ? `${esc(x.summary)}<small>${esc(t(HANDOFF_STATES[x.state]))} · ${esc(HANDOFF_WHO[x.author] || x.author)} · ${esc(hhmm(Date.parse(x.at)))}${x.where ? ` · ${esc(x.where)}` : ""}</small>`
+      : esc(t("Sem tarefas de handoff"));
+    const tone = !x ? "idle" : x.state === "bloqueado" ? "warn" : ["pedido", "a_trabalhar"].includes(x.state) ? "ok" : "idle";
+    return `<div class="cb-nowrow cb-handoff"><b>${esc(t("Trabalho"))}</b><span class="cb-kid-state">${body}</span><i class="cb-st ${tone}"></i></div>`;
+  }
+  function gitRow() {
+    if (!kidFresh || !kidGit) return "";
+    const g = kidGit, late = g.behind > 0 || g.dirty;
+    const note = [g.behind > 0 ? `${g.behind} ${t(g.behind === 1 ? "commit atrás" : "commits atrás")}` : g.behind === 0 ? t("Em dia") : "",
+      g.dirty ? t("alterações por guardar: não se atualiza sozinho") : "",
+      g.fetched ? `${t("verificado")} ${hhmm(g.fetched * 1000)}` : ""].filter(Boolean).join(" · ");
+    return `<div class="cb-nowrow cb-git"><b>Git</b><span class="cb-kid-state">${esc(t("Publicado"))} <code>${esc(g.published || "?")}</code> · ${esc(t("Neste Hub"))} <code>${esc(g.installed)}</code><small>${esc(note)}</small></span><i class="cb-st ${late ? "warn" : "ok"}"></i></div>`;
+  }
   function paintPrivateStatus() {
     const box = $("cb-private-now");
     if (!box) return;
@@ -223,10 +249,10 @@
     box.hidden = false;
     const previouslyOpen = !!box.querySelector(".cb-kid-details[open]"), historyOpen = !!box.querySelector(".cb-kid-history:not(.cb-kid-details)[open]");
     const head = kidFresh && kidHubHead ? kidHubHead : t("Sem dados");
-    paint(box, `${kidRow()}
+    paint(box, `${kidRow()}${workRow()}${gitRow()}
       <details class="cb-kid-history cb-kid-details"${previouslyOpen ? " open" : ""}><summary>${esc(t("Detalhes"))}</summary>
         <dl><div><dt>${esc(t("Código neste Hub"))}</dt><dd>${esc(head)}</dd></div>
-        <div><dt>${esc(t("Publicação no GitHub"))}</dt><dd>${esc(t("Não verificada aqui"))}</dd></div>
+        <div><dt>${esc(t("Publicação no GitHub"))}</dt><dd>${esc(kidGit?.published ? `origin/main ${kidGit.published} (${t("último fetch")})` : t("Sem dados"))}</dd></div>
         <div><dt>${esc(t("Chamada"))}</dt><dd>${esc(t("Sem sinal confirmado"))}</dd></div></dl></details>${kidHistory()}`);
     if (historyOpen) box.querySelector(".cb-kid-history:not(.cb-kid-details)")?.setAttribute("open", "");
   }
@@ -240,7 +266,7 @@
       const r = await fetch("/api/version", {cache:"no-store", signal:ctrl.signal});
       const d = r.ok && !r.headers.get("X-AMG-Offline") ? await r.json() : null;
       if (kidVersionRequest !== ctrl || root !== kidRoot || auth !== token || !kidAuthorized() || !kidFresh) return;
-      kidHubHead = typeof d?.head === "string" && /^[0-9a-f]{7,64}$/i.test(d.head) ? d.head.slice(0, 7) : "";
+      kidHubHead = typeof d?.head === "string" && /^[0-9a-f]{7,64}(-\d+)?$/i.test(d.head) ? d.head.slice(0, 7) : "";   // «c87823d-1796326197»: commit-stamp
     } catch { if (kidVersionRequest === ctrl) kidHubHead = ""; }
     finally {
       clearTimeout(timeout);
@@ -252,7 +278,7 @@
     if (document.hidden) {
       kidLease = null;
       if (kidRequest) kidRequest.abort();
-      kidRecent = []; kidFresh = false; kidHubHead = ""; kidVersionAt = -Infinity;
+      kidRecent = []; kidTasks = []; kidGit = null; kidFresh = false; kidHubHead = ""; kidVersionAt = -Infinity;
       if (kidVersionRequest) kidVersionRequest.abort();
       kidVersionRequest = null;
       paintPrivateStatus(); paintRight(); paintCore();

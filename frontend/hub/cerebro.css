@@ -346,3 +346,8 @@ html.cb-floating-sphere #view .page { animation:none!important; }
 #cb-private-now dl { margin: 0; }
 #cb-private-now dl div { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
 #cb-private-now dd { margin: 0; text-align: right; color: var(--cb-t1); }
+/* Trabalho (handoff KID <-> Claude) e Git publicado vs. Hub instalado: uma linha cada, o pormenor por baixo */
+#cb-private-now .cb-nowrow.cb-handoff, #cb-private-now .cb-nowrow.cb-git { grid-template-columns: 64px minmax(0, 1fr) 8px; }
+#cb-private-now .cb-handoff b, #cb-private-now .cb-git b { color: var(--cb-t2); font-weight: 500; }
+#cb-private-now .cb-handoff .cb-st, #cb-private-now .cb-git .cb-st { grid-column: 3; align-self: center; }
+#cb-private-now .cb-git code { font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--cb-t1, inherit); white-space: nowrap; }

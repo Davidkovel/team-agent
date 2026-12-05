@@ -73,10 +73,39 @@
       <section id="s44-status" role="status" hidden></section>
       <div id="s44-study">${ui.skeleton(2)}</div>
     </section>
-    ${panel("backtest", "Backtest", "Ainda sem resultado validado.", deskMetrics(["Setups testados","Resultado líquido","Queda máxima"])
-      + `<details class="s44-orig"><summary>${esc(t("Como vamos medir"))}</summary><p>${esc(t("Só após a publicação. Contamos entradas não ativadas, ganhos, perdas e custos. Mapa de níveis não é um trade."))}</p></details>`)}
+    ${panel("backtest", "Backtest", "Auditoria da janela fixada antes dos resultados.", `<div id="s44-audit">${deskMetrics(["Publicações lidas","Setups testáveis","Resultado líquido"])}</div>`)}
     ${panel("accounts", "Contas", "Não há conta ligada neste painel.", deskMetrics(["Saldo confirmado","Resultado líquido","Última atualização"])
       + `<details class="s44-orig"><summary>${esc(t("O que aparece aqui"))}</summary><p>${esc(t("Simulação, avaliação de prop firm e dinheiro real aparecem separados. Resultados de conta exigem extrato ou reconciliação verificada."))}</p></details>`)}`;
+  // Auditoria (research/estudo-044/classificar.py): números e links, nunca o texto do autor.
+  const audit = (a) => {
+    const n = (v) => Number.isInteger(v) ? String(v) : "—";
+    const tl = (v) => { const u = sourceLink(v); return u ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">#${esc(u.split("/").pop())}</a>` : ""; };
+    const z = list(a.zonas_hipotese_claude).filter((x) => Number.isInteger(x?.id));
+    const zState = { alvo_tocado: "alvo tocado", alvo_nao_tocado_72h: "alvo não tocado em 72 h", zona_nao_tocada_24h: "zona não tocada em 24 h", ambiguo: "ambíguo", sem_dados: "sem dados" };
+    return `<dl class="s44-desk-metrics">
+        <div><dt>${esc(t("Publicações lidas"))}</dt><dd class="num">${n(a.publicacoes)}</dd></div>
+        <div><dt>${esc(t("Setups testáveis"))}</dt><dd class="num">${n(a.setup_testavel)}</dd></div>
+        <div><dt>${esc(t("Resultado líquido"))}</dt><dd class="num" aria-label="${esc(t("Sem resultado"))}">—</dd></div></dl>
+      <p class="s44-sum">${esc(t("Sem resultado: nenhuma publicação trouxe entrada, stop e alvo antes do movimento."))}</p>
+      <p><small>${esc(t("{a} leituras · {b} setups incompletos · {c} relatos depois do fecho", { a: n(a.leitura), b: n(a.setup_incompleto), c: n(a.relato_posterior) }))}
+        · ${esc(Array.isArray(a.janela_utc) ? a.janela_utc.join(" → ") : "")}</small></p>
+      ${typeof a.copy_trading_aviso === "string" ? `<p class="s44-warn"><small>${esc(t(a.copy_trading_aviso))}</small></p>` : ""}
+      <details class="s44-orig"><summary>${esc(t("Fontes"))}</summary><ul>${list(a.fontes).map((f) => `<li>${esc(f?.nome || "")} · ${esc(t(f?.estado || ""))}</li>`).join("")}
+        <li>${esc(t("IDs em falta na janela"))}: ${esc(list(a.ids_em_falta_no_canal).join(", ") || "—")}</li></ul></details>
+      <details class="s44-orig"><summary>${esc(t("Setups incompletos ({n})", { n: list(a.incompletos).length }))}</summary><ul class="s44-list">
+        ${list(a.incompletos).map((x) => `<li>${tl(x?.link)} · ${esc(date(x?.hora_utc))} · ${esc(x?.lado === "?" ? "—" : x?.lado || "")} · ${esc(x?.motivo || "")}</li>`).join("")}</ul></details>
+      ${z.length ? `<details class="s44-orig"><summary>${esc(t("Hipótese do Claude, não do 044"))}</summary>
+        <p><small>${esc(t("Planos com zona e alvo escritos, preço GC 5 min depois da publicação. Sem stop publicado não há R."))}</small></p><ul class="s44-list">
+        ${z.map((x) => `<li>#${esc(String(x.id))} · ${esc(x.lado || "")} · ${esc(t(zState[x.estado] || x.estado || ""))}${Number.isFinite(x.contra_max_alem_da_zona_usd) ? ` · ${esc(t("contra máx."))} ${esc(num(x.contra_max_alem_da_zona_usd))} $` : ""}</li>`).join("")}</ul></details>` : ""}`;
+  };
+  async function loadAudit() {
+    const box = $("s44-audit");
+    if (!box) return;
+    try {
+      const r = await fetch(`hub/estudo044-auditoria.json?v=${HUB_VERSION}`, { cache: "no-cache" });
+      if (r.ok && $("s44-audit") === box) paint(box, audit(await r.json()));
+    } catch { /* fica o «—» */ }
+  }
   HUB_VIEWS.estudo044 = async function () {
     page(`<div class="s44" id="s44">
       ${ui.head("Trading", t("Estudo 044"), t("Publicações, resultados do teste e contas em separado."),
@@ -96,6 +125,7 @@
         section.hidden = !active;
       }
     });
+    void loadAudit();
     await load();
   };
 

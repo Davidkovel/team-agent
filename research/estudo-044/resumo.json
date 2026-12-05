@@ -1,0 +1,23 @@
+{
+ "janela_utc": [
+  "2026-10-01",
+  "2026-12-04"
+ ],
+ "canal": "livetrading044",
+ "publicacoes": 146,
+ "ids_em_falta_no_canal": [
+  170,
+  171,
+  174,
+  175,
+  178,
+  182
+ ],
+ "leitura": 66,
+ "setup_incompleto": 32,
+ "relato_posterior": 48,
+ "setup_testavel": 0,
+ "editadas": 12,
+ "resultado": "sem resultado: zero setups testáveis publicados antes do movimento",
+ "lido_em_utc": "2026-12-05T15:41:13+00:00"
+}

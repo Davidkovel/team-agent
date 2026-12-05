@@ -1,0 +1,75 @@
+[
+ {
+  "id": 184,
+  "lado": "short",
+  "zona": [
+   3745,
+   3750
+  ],
+  "alvo": 3700,
+  "preco_na_publicacao": 3730.3,
+  "primeira_vela_utc": "2026-11-18 23:00",
+  "estado": "alvo_tocado",
+  "zona_tocada_utc": "2026-11-18 23:25",
+  "alvo_tocado_utc": "2026-11-19 03:05",
+  "contra_max_alem_da_zona_usd": 9.5
+ },
+ {
+  "id": 201,
+  "lado": "short",
+  "zona": [
+   3680,
+   3700
+  ],
+  "alvo": 3500,
+  "preco_na_publicacao": 3612.3,
+  "primeira_vela_utc": "2026-11-23 09:10",
+  "estado": "alvo_tocado",
+  "zona_tocada_utc": "2026-11-23 14:20",
+  "alvo_tocado_utc": "2026-11-25 13:40",
+  "contra_max_alem_da_zona_usd": 0.0
+ },
+ {
+  "id": 229,
+  "lado": "long",
+  "zona": [
+   3650,
+   3685
+  ],
+  "alvo": 3725,
+  "preco_na_publicacao": 3664.0,
+  "primeira_vela_utc": "2026-11-27 14:30",
+  "nota": "preço já estava na zona ou além dela na publicação",
+  "estado": "alvo_tocado",
+  "zona_tocada_utc": "2026-11-27 14:30",
+  "alvo_tocado_utc": "2026-11-29 23:25",
+  "contra_max_alem_da_zona_usd": 7.3
+ },
+ {
+  "id": 245,
+  "lado": "short",
+  "zona": [
+   3645,
+   3660
+  ],
+  "alvo": 3610,
+  "preco_na_publicacao": 3633.0,
+  "primeira_vela_utc": "2026-12-01 23:00",
+  "estado": "alvo_nao_tocado_72h",
+  "zona_tocada_utc": "2026-12-02 08:25",
+  "alvo_tocado_utc": null,
+  "contra_max_alem_da_zona_usd": 161.8
+ },
+ {
+  "id": 256,
+  "lado": "long",
+  "zona": [
+   3645,
+   3650
+  ],
+  "alvo": 3710,
+  "preco_na_publicacao": 3672.9,
+  "primeira_vela_utc": "2026-12-03 00:30",
+  "estado": "zona_nao_tocada_24h"
+ }
+]

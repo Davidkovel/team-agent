@@ -1,0 +1,340 @@
+{
+ "janela_utc": [
+  "2026-10-01",
+  "2026-12-04"
+ ],
+ "canal": "livetrading044",
+ "publicacoes": 146,
+ "ids_em_falta_no_canal": [
+  170,
+  171,
+  174,
+  175,
+  178,
+  182
+ ],
+ "leitura": 66,
+ "setup_incompleto": 32,
+ "relato_posterior": 48,
+ "setup_testavel": 0,
+ "editadas": 12,
+ "resultado": "sem resultado: zero setups testáveis publicados antes do movimento",
+ "lido_em_utc": "2026-12-05T15:41:13+00:00",
+ "protocolo_commit": "5597450",
+ "copy_trading_aviso": "Os 9 trades do Copy Trading vêm de relatos depois do fecho (7) ou de níveis lidos em imagens (2): repetem o RR que o autor contou, não medem nada.",
+ "fontes": [
+  {
+   "nome": "t.me/s/livetrading044",
+   "estado": "lido (público)"
+  },
+  {
+   "nome": "t.me/s/traderO44",
+   "estado": "lido (público), referência"
+  },
+  {
+   "nome": "Discord VART Family",
+   "estado": "inacessível: sem sessão autorizada"
+  }
+ ],
+ "incompletos": [
+  {
+   "id": 110,
+   "link": "https://t.me/livetrading044/110",
+   "hora_utc": "2026-10-12T02:43:18+00:00",
+   "lado": "long",
+   "motivo": "alvos 4,250/4,300; falta entrada e stop"
+  },
+  {
+   "id": 113,
+   "link": "https://t.me/livetrading044/113",
+   "hora_utc": "2026-10-13T06:48:44+00:00",
+   "lado": "long",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 121,
+   "link": "https://t.me/livetrading044/121",
+   "hora_utc": "2026-10-20T07:02:53+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 124,
+   "link": "https://t.me/livetrading044/124",
+   "hora_utc": "2026-10-20T12:58:00+00:00",
+   "lado": "short",
+   "motivo": "«nível diário abaixo», sem números"
+  },
+  {
+   "id": 125,
+   "link": "https://t.me/livetrading044/125",
+   "hora_utc": "2026-10-20T14:41:05+00:00",
+   "lado": "?",
+   "motivo": "só imagem (repete #121)"
+  },
+  {
+   "id": 128,
+   "link": "https://t.me/livetrading044/128",
+   "hora_utc": "2026-10-21T13:08:37+00:00",
+   "lado": "?",
+   "motivo": "«Пробую», só imagem"
+  },
+  {
+   "id": 140,
+   "link": "https://t.me/livetrading044/140",
+   "hora_utc": "2026-11-02T05:31:56+00:00",
+   "lado": "long",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 142,
+   "link": "https://t.me/livetrading044/142",
+   "hora_utc": "2026-11-02T17:36:57+00:00",
+   "lado": "long",
+   "motivo": "só imagem (repete #140)"
+  },
+  {
+   "id": 143,
+   "link": "https://t.me/livetrading044/143",
+   "hora_utc": "2026-11-03T00:15:56+00:00",
+   "lado": "?",
+   "motivo": "nível 4,008 a testar; sem direção nem stop"
+  },
+  {
+   "id": 144,
+   "link": "https://t.me/livetrading044/144",
+   "hora_utc": "2026-11-03T06:36:39+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 154,
+   "link": "https://t.me/livetrading044/154",
+   "hora_utc": "2026-11-09T09:31:47+00:00",
+   "lado": "?",
+   "motivo": "teste RBS 1H, só imagem"
+  },
+  {
+   "id": 155,
+   "link": "https://t.me/livetrading044/155",
+   "hora_utc": "2026-11-09T11:49:20+00:00",
+   "lado": "long",
+   "motivo": "zona 4,100; falta stop e alvo"
+  },
+  {
+   "id": 169,
+   "link": "https://t.me/livetrading044/169",
+   "hora_utc": "2026-11-16T23:55:23+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 173,
+   "link": "https://t.me/livetrading044/173",
+   "hora_utc": "2026-11-17T22:50:42+00:00",
+   "lado": "short",
+   "motivo": "alvo 3,800; falta entrada e stop"
+  },
+  {
+   "id": 176,
+   "link": "https://t.me/livetrading044/176",
+   "hora_utc": "2026-11-17T23:00:55+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 179,
+   "link": "https://t.me/livetrading044/179",
+   "hora_utc": "2026-11-18T01:30:29+00:00",
+   "lado": "?",
+   "motivo": "«Пробую 3,7 RR», só imagem"
+  },
+  {
+   "id": 184,
+   "link": "https://t.me/livetrading044/184",
+   "hora_utc": "2026-11-18T22:43:24+00:00",
+   "lado": "short",
+   "motivo": "zona 3,745–3,750, alvo 3,700; falta stop"
+  },
+  {
+   "id": 189,
+   "link": "https://t.me/livetrading044/189",
+   "hora_utc": "2026-11-19T23:28:44+00:00",
+   "lado": "short",
+   "motivo": "alvo 3,600; falta entrada e stop"
+  },
+  {
+   "id": 192,
+   "link": "https://t.me/livetrading044/192",
+   "hora_utc": "2026-11-20T00:45:34+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 201,
+   "link": "https://t.me/livetrading044/201",
+   "hora_utc": "2026-11-23T09:09:29+00:00",
+   "lado": "short",
+   "motivo": "zona 3,680/3,700, alvo 3,500; falta stop; diz que não opera"
+  },
+  {
+   "id": 216,
+   "link": "https://t.me/livetrading044/216",
+   "hora_utc": "2026-11-24T23:16:27+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 217,
+   "link": "https://t.me/livetrading044/217",
+   "hora_utc": "2026-11-24T23:26:00+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 218,
+   "link": "https://t.me/livetrading044/218",
+   "hora_utc": "2026-11-24T23:26:04+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 229,
+   "link": "https://t.me/livetrading044/229",
+   "hora_utc": "2026-11-27T12:17:13+00:00",
+   "lado": "long",
+   "motivo": "zona 3,650–3,685, alvos 3,725/3,750; falta stop"
+  },
+  {
+   "id": 233,
+   "link": "https://t.me/livetrading044/233",
+   "hora_utc": "2026-11-27T14:18:18+00:00",
+   "lado": "?",
+   "motivo": "só imagem"
+  },
+  {
+   "id": 235,
+   "link": "https://t.me/livetrading044/235",
+   "hora_utc": "2026-11-30T00:52:46+00:00",
+   "lado": "long",
+   "motivo": "só imagem; 8–15 RR sem níveis"
+  },
+  {
+   "id": 238,
+   "link": "https://t.me/livetrading044/238",
+   "hora_utc": "2026-12-01T01:21:43+00:00",
+   "lado": "?",
+   "motivo": "«Пробую 5 RR», só imagem"
+  },
+  {
+   "id": 245,
+   "link": "https://t.me/livetrading044/245",
+   "hora_utc": "2026-12-01T22:37:31+00:00",
+   "lado": "short",
+   "motivo": "zona 3,645–3,660, alvo 3,600–3,610; falta stop"
+  },
+  {
+   "id": 248,
+   "link": "https://t.me/livetrading044/248",
+   "hora_utc": "2026-12-02T08:03:36+00:00",
+   "lado": "long",
+   "motivo": "rompimento SBR 4H, alvo 3,700; falta entrada e stop"
+  },
+  {
+   "id": 250,
+   "link": "https://t.me/livetrading044/250",
+   "hora_utc": "2026-12-02T08:11:33+00:00",
+   "lado": "long",
+   "motivo": "3,650 e 3,700 como alvos; falta entrada e stop"
+  },
+  {
+   "id": 251,
+   "link": "https://t.me/livetrading044/251",
+   "hora_utc": "2026-12-02T09:26:09+00:00",
+   "lado": "?",
+   "motivo": "«Пробую», só imagem"
+  },
+  {
+   "id": 256,
+   "link": "https://t.me/livetrading044/256",
+   "hora_utc": "2026-12-03T00:30:33+00:00",
+   "lado": "long",
+   "motivo": "zona 3,645–3,650, alvo 3,710–3,725; falta stop; diz que não opera"
+  }
+ ],
+ "zonas_hipotese_claude": [
+  {
+   "id": 184,
+   "lado": "short",
+   "zona": [
+    3745,
+    3750
+   ],
+   "alvo": 3700,
+   "preco_na_publicacao": 3730.3,
+   "primeira_vela_utc": "2026-11-18 23:00",
+   "estado": "alvo_tocado",
+   "zona_tocada_utc": "2026-11-18 23:25",
+   "alvo_tocado_utc": "2026-11-19 03:05",
+   "contra_max_alem_da_zona_usd": 9.5
+  },
+  {
+   "id": 201,
+   "lado": "short",
+   "zona": [
+    3680,
+    3700
+   ],
+   "alvo": 3500,
+   "preco_na_publicacao": 3612.3,
+   "primeira_vela_utc": "2026-11-23 09:10",
+   "estado": "alvo_tocado",
+   "zona_tocada_utc": "2026-11-23 14:20",
+   "alvo_tocado_utc": "2026-11-25 13:40",
+   "contra_max_alem_da_zona_usd": 0.0
+  },
+  {
+   "id": 229,
+   "lado": "long",
+   "zona": [
+    3650,
+    3685
+   ],
+   "alvo": 3725,
+   "preco_na_publicacao": 3664.0,
+   "primeira_vela_utc": "2026-11-27 14:30",
+   "nota": "preço já estava na zona ou além dela na publicação",
+   "estado": "alvo_tocado",
+   "zona_tocada_utc": "2026-11-27 14:30",
+   "alvo_tocado_utc": "2026-11-29 23:25",
+   "contra_max_alem_da_zona_usd": 7.3
+  },
+  {
+   "id": 245,
+   "lado": "short",
+   "zona": [
+    3645,
+    3660
+   ],
+   "alvo": 3610,
+   "preco_na_publicacao": 3633.0,
+   "primeira_vela_utc": "2026-12-01 23:00",
+   "estado": "alvo_nao_tocado_72h",
+   "zona_tocada_utc": "2026-12-02 08:25",
+   "alvo_tocado_utc": null,
+   "contra_max_alem_da_zona_usd": 161.8
+  },
+  {
+   "id": 256,
+   "lado": "long",
+   "zona": [
+    3645,
+    3650
+   ],
+   "alvo": 3710,
+   "preco_na_publicacao": 3672.9,
+   "primeira_vela_utc": "2026-12-03 00:30",
+   "estado": "zona_nao_tocada_24h"
+  }
+ ]
+}

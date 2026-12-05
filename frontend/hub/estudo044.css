@@ -66,3 +66,27 @@
 .s44-links { display:flex; flex-wrap:wrap; gap:8px 18px; }
 .s44-links a { display:inline-grid; }
 .s44-evidence { border-inline-start:2px solid currentColor; padding-inline-start:12px; }
+
+/* Keep the actual study inside the available Hub pane, even when the sidebar is open. */
+#s44 { --s44-gap:clamp(8px,2vw,14px); gap:var(--s44-gap); container-type:inline-size; }
+#s44, #s44 * { box-sizing:border-box; }
+#s44 :is(.ph,.page-head,.ph-actions,.ph-acts,.panel,.s44-casegrid,.s44-casegrid details,.s44-desk-tabs,.s44-desk-metrics,.s44-evidence) { min-inline-size:0; max-inline-size:100%; }
+#s44 :is(.ph,.page-head,.ph-actions,.ph-acts) { flex-wrap:wrap; gap:8px; }
+#s44 :is(h2,h3,p,summary,li,dt,dd,a,button) { overflow-wrap:anywhere; }
+#s44 .s44-lesson { margin:0; gap:12px; }
+#s44 .s44-lesson > p { max-inline-size:68ch; line-height:1.55; }
+#s44 .s44-sequence { padding:0; list-style:none; counter-reset:s44-step; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+#s44 .s44-sequence li { counter-increment:s44-step; position:relative; padding:10px 10px 10px 36px; border:1px solid var(--line,#303742); border-radius:var(--r-md,10px); }
+#s44 .s44-sequence li::before { content:counter(s44-step,decimal-leading-zero); position:absolute; inset-inline-start:10px; inset-block-start:11px; color:var(--muted,#b9c3cf); font-variant-numeric:tabular-nums; font-size:11px; }
+#s44 .s44-sequence span { margin-top:3px; font-size:13px; line-height:1.45; }
+#s44 .s44-casegrid summary { display:list-item; padding-block:11px; line-height:1.35; }
+#s44 .s44-desk-metrics dd { min-width:0; text-align:end; }
+#s44 .s44-desk-tabs .btn { flex-wrap:wrap; white-space:normal; line-height:1.2; }
+#s44 .s44-links a { min-inline-size:0; }
+@container (max-width:500px) {
+  #s44 .s44-sequence { grid-template-columns:minmax(0,1fr); }
+  #s44 :is(.s44-lesson,.s44-desk-panel,.s44-post) { padding:12px; }
+  #s44 .s44-desk-metrics { grid-template-columns:minmax(0,1fr); gap:4px; }
+  #s44 .s44-desk-metrics div { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,max-content); align-items:center; gap:6px; padding:6px 8px; }
+  #s44 .s44-desk-metrics dd { margin:0; }
+}

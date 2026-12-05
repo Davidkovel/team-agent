@@ -52,3 +52,17 @@
 #s44 .s44-desk-empty .empty-state strong, #s44 .s44-desk-empty .empty-state b { color:#eff2f7; }
 #s44-status:not([hidden]) { margin-bottom:10px; }
 #s44 .s44-orig summary, #s44-study > details > summary { cursor:pointer; }
+
+.s44-lesson { display:grid; gap:14px; min-width:0; margin-block:14px; }
+.s44-lesson h2,.s44-lesson p { margin:0; }
+.s44-sequence { margin:0; padding-inline-start:24px; display:grid; gap:12px; }
+.s44-sequence li { padding-inline-start:6px; }
+.s44-sequence li::marker { color:var(--accent,currentColor); font-weight:700; }
+.s44-sequence b,.s44-sequence span { display:block; }
+.s44-casegrid { display:grid; gap:8px; }
+.s44-casegrid details { margin:0; }
+.s44-casegrid summary,.s44-links a { min-height:44px; align-content:center; }
+.s44-casegrid p { margin-block:8px; }
+.s44-links { display:flex; flex-wrap:wrap; gap:8px 18px; }
+.s44-links a { display:inline-grid; }
+.s44-evidence { border-inline-start:2px solid currentColor; padding-inline-start:12px; }

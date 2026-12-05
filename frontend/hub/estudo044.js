@@ -65,6 +65,35 @@
     `<div><dt>${esc(t(label))}</dt><dd class="num" aria-label="${esc(t("Sem dados"))}">—</dd></div>`).join("")}</dl>`;
   const panel = (id, title, caption, body) => `<section class="panel pad s44-desk-panel" id="s44-desk-${id}" hidden>
     <div><h2>${esc(t(title))}</h2><p>${esc(t(caption))}</p></div>${body}</section>`;
+  const method = () => `<section class="panel pad s44-lesson" aria-labelledby="s44-method">
+    <h2 id="s44-method">Como o 044 monta uma operação</h2>
+    <p>Leitura de três exemplos originais de ouro. São operações explicadas depois da entrada, não sinais ao vivo nem regras completas do indicador.</p>
+    <ol class="s44-sequence">
+      <li><b>Define o contexto</b><span>Começa pelo gráfico maior: procura direção e um alvo que faça sentido. Nos três exemplos abaixo, o contexto era de venda.</span></li>
+      <li><b>Marca o nível e espera</b><span>O preço tem de chegar a uma zona que interessa. Um nível tocado, por si só, não valida uma venda. Repara também na sessão.</span></li>
+      <li><b>Procura reação</b><span>Nos exemplos usa reteste no M15, uma formação QM no M15 ou uma reação num nível ainda não testado no M1. São confirmações diferentes, não uma única regra.</span></li>
+      <li><b>Marca onde a ideia falha</b><span>Compara entrada, stop e alvo. Se a reação não aparece ou o preço já fugiu da zona, a alternativa é esperar, não perseguir o movimento.</span></li>
+    </ol>
+    <div class="s44-casegrid">
+      <details class="s44-orig" open><summary>19 nov · Falso movimento da Ásia → QM</summary>
+        <p>O ouro passou os 3.750 sem continuar a subir. Ele esperou uma formação QM de reversão no M15 e executou no M1, com o stop atrás da formação.</p>
+        <dl class="s44-desk-metrics"><div><dt>Entrada</dt><dd class="num">3.740,1</dd></div><div><dt>Stop</dt><dd class="num">3.744,7</dd></div><div><dt>Alvo</dt><dd class="num">3.700</dd></div></dl>
+        <p><b>No Replay:</b> pausa na passagem dos 3.750. A quebra por si só não é o gatilho. Marca primeiro a reação e a formação no M15, depois inspeciona o M1.</p>
+        <p class="s44-links"><a href="https://t.me/livetrading044/186" target="_blank" rel="noopener noreferrer">Publicação original</a><a href="https://www.tradingview.com/x/dEXz5urx/" target="_blank" rel="noopener noreferrer">Gráfico do autor</a></p>
+      </details>
+      <details class="s44-orig"><summary>16 nov · Reteste de nível no M15</summary>
+        <p>A abertura asiática subiu até perto de 3.900 e reagiu em baixa. Cerca de duas horas depois, o autor descreve um reteste e nova reação no M15. Ele próprio diz que normalmente não negoceia a Ásia à segunda: este caso foi exceção.</p>
+        <dl class="s44-desk-metrics"><div><dt>Entrada</dt><dd class="num">3.890,6</dd></div><div><dt>Stop</dt><dd class="num">3.899,3</dd></div><div><dt>Alvo</dt><dd class="num">3.839,5</dd></div></dl>
+        <p class="s44-links"><a href="https://t.me/livetrading044/167" target="_blank" rel="noopener noreferrer">Publicação original</a></p>
+      </details>
+      <details class="s44-orig"><summary>18 nov · Sem perseguir a queda</summary>
+        <p>A queda começou sem testar os níveis que ele esperava. Em vez de entrar atrás do preço, esperou a correção até um nível ainda não testado no M1 e a reação. Os 3.800 eram o alvo que associava à concentração de opções, não o gatilho de entrada.</p>
+        <dl class="s44-desk-metrics"><div><dt>Entrada</dt><dd class="num">3.825,9</dd></div><div><dt>Stop</dt><dd class="num">3.832,9</dd></div><div><dt>Alvo</dt><dd class="num">3.800</dd></div></dl>
+        <p class="s44-links"><a href="https://t.me/livetrading044/180" target="_blank" rel="noopener noreferrer">Publicação original</a></p>
+      </details>
+    </div>
+    <p class="s44-evidence"><b>O que ainda não sabemos:</b> definição objetiva da vela de reação, janela exata por sessão e regras completas do indicador. Sem isso não dá para automatizar nem deduzir a taxa de acerto. Para testar, fixa uma variante, confirma o ticker e conta também os casos em que não houve entrada.</p>
+  </section>`;
   const workflow = () => `<nav class="s44-desk-tabs" aria-label="${esc(t("Vistas do estudo"))}">
       ${[["calls","Calls 044"],["backtest","Backtest"],["accounts","Contas"]].map(([id,label], i) =>
         `<button class="btn" type="button" aria-pressed="${i===0}" aria-controls="s44-desk-${id}" data-s44-desk="${id}">${esc(t(label))}</button>`).join("")}
@@ -83,6 +112,7 @@
       ${ui.head("Trading", t("Estudo 044"), t("Publicações, resultados do teste e contas em separado."),
         `<a class="btn quiet" href="#/trading">${icon("trend")}${esc(t("Sala de Trading"))}</a>`)}
       <div class="s44-desk-safety"><span class="s44-c">${esc(t("Só estudo"))}</span><small>${esc(t("Sem envio de ordens"))}</small></div>
+      ${method()}
       ${workflow()}
     </div>`);
     const root = $("s44");

@@ -334,3 +334,15 @@ html.cb-floating-sphere body::before { content:none !important; display:none !im
 .cb-dock .cb-dock-person b, .cb-dock .cb-dock-person:hover b { clip-path:inset(50%); opacity:0; pointer-events:none; }
 #cb-dock-info { background:none!important; border:0; box-shadow:none; text-shadow:0 1px 3px #000,0 0 2px #000; }
 html.cb-floating-sphere #view .page { animation:none!important; }
+
+/* Private status uses the existing Cérebro list and disclosure styles. */
+#cb-private-now:not([hidden]) { margin: 0 0 10px; min-width: 0; }
+#cb-private-now .cb-nowrow { grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; }
+#cb-private-now #cb-kid .cb-st { grid-column: 4; align-self: center; }
+#cb-private-now .cb-kid-state { white-space: normal; overflow-wrap: anywhere; }
+#cb-private-now .cb-kid-state small { display: block; color: var(--cb-t2); font: 12px var(--ui); }
+#cb-private-now .cb-kid-history { margin-block: 0; }
+#cb-private-now .cb-kid-history summary { min-height: 44px; }
+#cb-private-now dl { margin: 0; }
+#cb-private-now dl div { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
+#cb-private-now dd { margin: 0; text-align: right; color: var(--cb-t1); }

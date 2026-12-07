@@ -23,6 +23,9 @@ vazio que apanhava o rato) e o módulo «No robô» (antes «Na estrela») só a
   perto). `right`/`left` têm 12 frames de rodas, escolhidos pela posição x. `work` tem 24 frames da chave a 12,5 por
   segundo. `back`/`front` são as 39 faixas do portal, com o robô a afundar pela tabela `SINK`. Fora de casa apanha-se ao
   fim de 0,15 s com o rato em cima. Os olhos e as lagartas desenhados em código saíram. Não voltar às 3 fotos estáticas.
+- 7 dez: enquanto o Claude trabalha, o robô **não sai de casa** (Marco: «não mexas no bot»). A janela que trabalha leva o
+  «farol de borda» (`_Mark` em pet.py): quatro cantos em cromado preto, um feixe azul curto a correr a moldura (4,2 s por
+  volta) e a estrela no canto de cima à direita. Só a borda, nunca o meio da janela; só se repinta o troço do feixe.
 
 - **É o desenho do Marco** (`assets/farol-{idle,think,work}.png`) em **cromado preto AMG**: `farol-*-black.png`, feitas por
   `widget/tools/farol_black.py`. A estrela e a placa AMG ficam em prata. Recusado: pixel art, a versão escura com manchas,

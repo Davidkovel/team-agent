@@ -351,11 +351,10 @@ def _fx(p: QPainter, fx: tuple):
 
 # ---------------------------------------------------------------------------------------------- the window
 class _Mark(QWidget):
-    """A Claude window working: the Farol's beam on its frame, never over its middle (7 Dec, Marco: «quando estás a
-    trabalhar não mexas no bot, cria alguma coisa que fique bonita… na ponta… ocupar as bordas primeiro»). Four corner
-    brackets in black chrome and a short blue light running round the edge, like a lighthouse sweeping; the Mercedes
-    star sits in the top right bracket. Only the frame is repainted; clicks go through it."""
-    PAD, ARM, LEN, LAP = 3, 22, 150.0, 4.2      # px outside the window, bracket arm, beam length, seconds per lap
+    """A Claude window working where the Farol is not: the Mercedes star in its corner, like the widget before the robot
+    (Marco: «um símbolo da Mercedes a destacar onde está a mexer... sempre respeitada a regra do robô principal»: one
+    robot, the others get the star). Painted once; clicks go through it."""
+    S = 34
     _pix = {}
 
     def __init__(self):
@@ -365,119 +364,40 @@ class _Mark(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self._t0 = time.monotonic() - random.uniform(0, self.LAP)
-        self._beam = QRectF()
-        self._tick = QTimer(self)
-        self._tick.timeout.connect(self._step)
+        self.setFixedSize(self.S, self.S)
 
     def place(self, win):
         _, x, y, w, h = win
-        d = self.PAD
-        r = QRect(x - d, y - d, w + 2 * d, h + 2 * d)
-        if self.geometry() != r:
-            self.setGeometry(r)
-            self._beam = QRectF()
-            self.update()
+        self.move(x + w - self.S - 70, y - 4)       # on the title bar, at the right
         if not self.isVisible():
             self.show()
-            self._tick.start(40)
         self.raise_()                               # over the central too, when it is open
 
-    def hideEvent(self, e):
-        self._tick.stop()
-        super().hideEvent(e)
-
-    def _path(self):
-        d = self.PAD + 0.5
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(d, d, self.width() - 2 * d, self.height() - 2 * d), 11, 11)
-        return path
-
-    def _step(self):
-        """Repaint only where the beam was and where it goes: the window may be the size of the screen."""
-        path = self._path()
-        L = path.length()
-        if L < 4 * self.LEN:
-            return
-        u = ((time.monotonic() - self._t0) / self.LAP) % 1.0
-        pts = [path.pointAtPercent(((u * L - k * self.LEN / 6) % L) / L) for k in range(7)]
-        box = QRectF(pts[0], pts[0])
-        for q in pts:
-            box = box.united(QRectF(q, q))
-        box = box.adjusted(-6, -6, 6, 6)
-        self.update(self._beam.united(box).toAlignedRect() if not self._beam.isNull() else box.toAlignedRect())
-        self._beam = box
-
-    def _star(self, dpr: float, n: int):
-        key = (dpr, n)
-        if key not in self._pix:
+    def _star(self, dpr: float):
+        if dpr not in self._pix:
             from PySide6.QtSvg import QSvgRenderer
-            m = round(n * dpr)
-            img = QImage(m, m, QImage.Format_ARGB32_Premultiplied)
+            n = round(self.S * dpr)
+            img = QImage(n, n, QImage.Format_ARGB32_Premultiplied)
             img.fill(0)
             q = QPainter(img)
             q.setRenderHint(QPainter.Antialiasing)
-            QSvgRenderer(str(ASSETS / "mercedes-star.svg")).render(q, QRectF(0, 0, m, m))
+            QSvgRenderer(str(ASSETS / "mercedes-star.svg")).render(q, QRectF(n * 0.12, n * 0.12, n * 0.76, n * 0.76))
             q.end()
             img.setDevicePixelRatio(dpr)
-            self._pix[key] = img
-        return self._pix[key]
+            self._pix[dpr] = img
+        return self._pix[dpr]
 
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        path = self._path()
-        L = path.length()
-        # the beam: a bright head and a tail that fades, running round the frame
-        if L >= 4 * self.LEN:
-            u = ((time.monotonic() - self._t0) / self.LAP) % 1.0
-            n = 36
-            for k in range(n):
-                a0 = (u * L - (k + 1) * self.LEN / n) % L
-                a1 = (u * L - k * self.LEN / n) % L
-                if a1 < a0:
-                    continue
-                seg = QPainterPath(path.pointAtPercent(a0 / L))
-                seg.lineTo(path.pointAtPercent(((a0 + a1) / 2) / L))
-                seg.lineTo(path.pointAtPercent(a1 / L))
-                f = 1 - k / n
-                p.setPen(QPen(QColor(70, 185, 255, round(40 * f)), 6, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin))
-                p.drawPath(seg)
-                p.setPen(QPen(QColor(160, 228, 255, round(255 * f ** 1.6)), 2.2, Qt.SolidLine, Qt.FlatCap, Qt.RoundJoin))
-                p.drawPath(seg)
-            head = path.pointAtPercent(u)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(235, 250, 255, 240))
-            p.drawEllipse(head, 2.0, 2.0)
-        # the four corners in black chrome, with a thin blue line inside
-        w, h, d, a = self.width(), self.height(), self.PAD + 0.5, self.ARM
-        rad = 11
-        for sx, sy in ((0, 0), (1, 0), (0, 1), (1, 1)):
-            x0 = d if not sx else w - d
-            y0 = d if not sy else h - d
-            ix, iy = (1, 1) if (sx, sy) == (0, 0) else (-1, 1) if sy == 0 else (1, -1) if sx == 0 else (-1, -1)
-            c = QPainterPath(QPointF(x0, y0 + iy * a))
-            c.lineTo(x0, y0 + iy * rad)
-            c.quadTo(x0, y0, x0 + ix * rad, y0)
-            c.lineTo(x0 + ix * a, y0)
-            p.setPen(QPen(QColor(0, 0, 0, 150), 5.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.drawPath(c)
-            g = QLinearGradient(QPointF(x0, y0), QPointF(x0 + ix * a, y0 + iy * a))
-            g.setColorAt(0, QColor(196, 202, 210))
-            g.setColorAt(0.45, QColor(70, 74, 82))
-            g.setColorAt(1, QColor(28, 30, 34))
-            p.setPen(QPen(QBrush(g), 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.drawPath(c)
-            p.setPen(QPen(QColor(120, 210, 255, 170), 1.0, Qt.SolidLine, Qt.RoundCap))
-            p.drawPath(c.translated(ix * 2.2, iy * 2.2))
-        s = 14                                          # the star, in the top right corner
-        cx, cy = w - d - a - s - 4, d - s / 2
-        if cy < 0:
-            cy = d + 3
+        s = self.S
+        shade = QRadialGradient(QPointF(s / 2, s / 2 + 1), s / 2)
+        shade.setColorAt(0.5, QColor(0, 0, 0, 120))
+        shade.setColorAt(1, QColor(0, 0, 0, 0))
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(12, 13, 15, 230))
-        p.drawEllipse(QPointF(cx + s / 2, cy + s / 2), s / 2 + 3, s / 2 + 3)
-        p.drawImage(QPointF(cx, cy), self._star(self.devicePixelRatioF(), s))
+        p.setBrush(shade)
+        p.drawEllipse(QPointF(s / 2, s / 2 + 1), s / 2, s / 2)
+        p.drawImage(QPointF(0, 0), self._star(self.devicePixelRatioF()))
         p.end()
 
 

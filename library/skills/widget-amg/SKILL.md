@@ -17,6 +17,8 @@ vazio que apanhava o rato) e o módulo «No robô» (antes «Na estrela») só a
 
 ## O Farol, o pet (`ui/pet.py`, `ui/claude_windows.py`), decidido a 17 nov depois de muitas voltas
 
+- 7 dez (tarde): o robô usa as folhas **originais do KID, prateado e de olhos azuis**, como no ChatGPT. Pintado de preto ficava
+  igual ao antigo (Marco: «parece igual»). Os `*-black.webp` ficam só como alternativa.
 - **7 dez: o robô passou a ser o do AMG KID** (o Farol que o ChatGPT fez em «Experimentar o Farol.html»; Marco: «até
   agarrar nele está tudo bué melhor»). `assets/farol-kid/`: folhas de sprites de 256 px, 8 por fila, em cromado preto
   (`widget/tools/farol_kid_black.py`; o azul fica). `look` tem 9 direções do olhar, que seguem o rato (40 ms com o rato

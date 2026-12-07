@@ -140,7 +140,7 @@ def tile(sheet: str, n: int, w=256, h=256) -> QImage:
     key = (sheet, n)
     if key not in _TILES:
         if sheet not in _SHEETS:
-            name = sheet if sheet in ("back", "front") else f"{sheet}-black"
+            name = sheet                                   # 7 Dec: the KID's own silver, like in ChatGPT (Marco: «parece igual»)
             _SHEETS[sheet] = QImage(str(KID / f"{name}.webp")).convertToFormat(QImage.Format_ARGB32_Premultiplied)
         _TILES[key] = _SHEETS[sheet].copy((n % 8) * w, (n // 8) * h, w, h)
     return _TILES[key]

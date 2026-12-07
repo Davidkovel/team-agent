@@ -12,7 +12,9 @@ um petzinho cérebro super funcional». Drawn over the picture, in code:
 Free, he stays where you left him, calm like the first Farol: he breathes, blinks, follows the mouse and now and then looks
 around (Marco did not like the cloud, the rolling about or the tricks). He comes and goes through the blue portal of
 or hops for joy; asleep after 5 minutes. He comes and goes through the portal; poses cross-fade with a little squash. Each frame is built once and cached; he only
-repaints when the picture changes."""
+repaints when the picture changes.
+7 Dec: the robot itself is now the AMG KID's sprite sheets (assets/farol-kid, in black chrome): real wheels rolling with
+where he is, nine ways to look that follow the mouse, a 24-frame wrench loop and the KID's portal strips."""
 import ctypes
 import math
 import os
@@ -22,7 +24,7 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath,
+from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter,
                            QPen, QRadialGradient)
 from PySide6.QtWidgets import QApplication, QWidget
 
@@ -118,37 +120,55 @@ def kind_of(action: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------- the sprite
-# The canvas, in pixels of the Farol pictures (293 x 320), with room on top for the bubbles. One «unit» is 10 of them.
-CW, CH, TOP, OX = 320, 360, 40, 10         # OX: room on the sides for the hologram and a roll
-_SRC = {}
+# The canvas, in pixels of the old Farol pictures (293 x 320), with room on top for the bubbles. One «unit» is 10 of them.
+CW, CH, TOP, OX = 320, 360, 40, 10         # OX: room on the sides for the hologram
+# 7 Dec, Marco: the Farol the AMG KID made moves far better («até agarrar nele está tudo bué melhor»), so the robot is
+# now his sprite sheets (assets/farol-kid, 256 px tiles, 8 a row), in the black chrome of 17 Nov (tools/farol_kid_black.py):
+#   look  9 tiles, (dy+1)*3 + dx+1: where he looks          right/left 12 tiles: the wheels, by where he is on the screen
+#   work  24 tiles at 12.5 a second: the wrench              back/front 39 strips (244 x 68): the portal, under and over him
+KID = ASSETS / "farol-kid"
+TS = 1.285                                 # a tile pixel on the canvas: the KID's robot as big as the old one
+TX, TY = -16.3, 35.0                       # where a tile goes on the canvas (after OX): feet on the floor, in the middle
+FOOT = (128, 251)                          # the point under his tracks, in tile pixels
+SINK = (268, 268, 268, 268, 268, 268, 268, 266, 262, 254, 243, 230, 216, 199, 182, 163, 144, 125, 106, 87, 70, 53, 38,
+        25, 15, 6, 0, -3, -4, -4, -3, -2, -1, 0, 0, 0, 0, 0, 0)   # how far down he is, frame by frame of the portal
+_SHEETS, _TILES = {}, {}
 
 
-def _src(pose: str) -> QImage:
-    if pose not in _SRC:
-        _SRC[pose] = QImage(str(ASSETS / f"farol-{pose}-black.png")).convertToFormat(QImage.Format_ARGB32_Premultiplied)
-    return _SRC[pose]
+def tile(sheet: str, n: int, w=256, h=256) -> QImage:
+    """Tile n of a sheet of the KID's (8 a row)."""
+    key = (sheet, n)
+    if key not in _TILES:
+        if sheet not in _SHEETS:
+            name = sheet if sheet in ("back", "front") else f"{sheet}-black"
+            _SHEETS[sheet] = QImage(str(KID / f"{name}.webp")).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        _TILES[key] = _SHEETS[sheet].copy((n % 8) * w, (n // 8) * h, w, h)
+    return _TILES[key]
 
 
-# the eyes of the «idle» picture (canvas coordinates): the white, and where the iris sits when he looks at you
-EYE_L, EYE_R = (122.5, 142.5), (180.5, 142.5)
-EYE_RX, EYE_RY = 21.5, 24.5
-IRIS = ((133.0, 142.0), (170.0, 142.0))
-GLASS = QColor("#25272b")                 # the black headlight glass around the eyes
-
-
-def _qc(v: int) -> QColor:
-    return QColor.fromRgba(v)
+def body(pose: str, eyes, frame) -> QImage:
+    """The robot himself: which tile of which sheet."""
+    if pose in ("right", "left"):
+        return tile(pose, frame % 12)
+    if pose == "work":
+        return tile("work", (frame or 0) % 24)
+    if pose == "think":                    # thinking at home: eyes up, to the side
+        return tile("look", 2)
+    dx, dy, _, mood = eyes or (0, 0, 0, "open")
+    if mood == "sleep":
+        return tile("look", 7)
+    return tile("look", (max(-1, min(1, round(dy))) + 1) * 3 + max(-1, min(1, round(dx))) + 1)
 
 
 def build(spec: tuple) -> QImage:
     """One frame of the Farol, from a hashable description (equal frames come from the cache).
-    spec = (pose, eyes, holo, fx, roll)
-      roll = None, or 0..3: the treads running (he rolls across the screen)
-      pose = idle (front) | think (hand on the chin) | work (the wrench, the boss look)
-      eyes = (dx, dy, lid, mood) on the idle picture (dx, dy in -1..1, lid 0 open .. 1 shut, mood open|happy|sleep)
-      holo = None | ("code", n) | ("term", n, cursor, seed) | ("read", k) | ("done",) | ("note", what, n)
-      fx   = None | ("dots", k) | ("glyph", "?"|"!") | ("z", k) | ("sparks", k)"""
-    pose, eyes, holo, fx, roll = spec
+    spec = (pose, eyes, holo, fx, frame)
+      pose  = idle (front) | think (eyes up) | work (the wrench) | right | left (rolling that way)
+      frame = the tile of the work loop (0..23) or of the wheels (0..11)
+      eyes  = (dx, dy, lid, mood) on the idle pose (dx, dy in -1..1, mood open|happy|sleep)
+      holo  = None | ("code", n) | ("term", n, cursor, seed) | ("read", k) | ("done",) | ("note", what, n)
+      fx    = None | ("dots", k) | ("glyph", "?"|"!") | ("z", k) | ("sparks", k)"""
+    pose, eyes, holo, fx, frame = spec
     img = QImage(CW, CH, QImage.Format_ARGB32_Premultiplied)
     img.fill(0)
     p = QPainter(img)
@@ -156,11 +176,7 @@ def build(spec: tuple) -> QImage:
     p.setRenderHint(QPainter.SmoothPixmapTransform)
     p.translate(OX, 0)
     p.save()
-    p.drawImage(QPointF(3, TOP), _src(pose))
-    if roll is not None:
-        _treads(p, roll) if pose == "idle" else _wheels(p, pose, roll)
-    if pose == "idle" and eyes:
-        _eyes(p, *eyes)
+    p.drawImage(QRectF(TX, TY, 256 * TS, 256 * TS), body(pose, eyes, frame))
     if holo:
         _holo(p, holo, WORK_HOLO if pose == "work" else None)
     p.restore()
@@ -168,118 +184,6 @@ def build(spec: tuple) -> QImage:
         _fx(p, fx)
     p.end()
     return img
-
-
-TRACKS = (QRectF(53, 287, 51, 73), QRectF(196, 287, 53, 73))   # the two tracks of the idle picture (canvas, before OX)
-
-
-def _treads(p: QPainter, phase: int):
-    """Rolling: the grooves of the tracks run down, so the tracks turn."""
-    for r in TRACKS:
-        path = QPainterPath()
-        path.addRoundedRect(r, 15, 15)
-        p.save()
-        p.setClipPath(path)
-        p.setPen(Qt.NoPen)
-        y = r.top() - 12 + phase * 3
-        while y < r.bottom() + 12:
-            p.setBrush(QColor(0, 0, 0, 150))
-            p.drawRect(QRectF(r.left(), y, r.width(), 3.2))
-            p.setBrush(QColor(170, 180, 195, 55))
-            p.drawRect(QRectF(r.left(), y - 1.4, r.width(), 1.4))
-            y += 12
-        p.restore()
-
-
-# the three wheels seen on the side of the tracks (canvas, before OX): the think picture faces right, the work one left
-WHEELS = {"think": ((53, 318), (73.7, 322), (94.7, 324)), "work": ((208, 323), (228, 318), (252, 313))}
-
-
-def _wheels(p: QPainter, pose: str, phase: int):
-    """Rolling sideways: the spokes of the wheels turn (the way he goes)."""
-    turn = 1 if pose == "think" else -1
-    for cx, cy in WHEELS[pose]:
-        rx, ry = 10.5, 21.0
-        p.setPen(QPen(QColor(230, 236, 245, 150), 2.2, Qt.SolidLine, Qt.RoundCap))
-        for k in range(3):
-            a = math.radians(turn * phase * 20 + k * 120)
-            p.drawLine(QPointF(cx + 0.25 * rx * math.cos(a), cy + 0.25 * ry * math.sin(a)),
-                       QPointF(cx + 0.85 * rx * math.cos(a), cy + 0.85 * ry * math.sin(a)))
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(10, 11, 13, 220))
-        p.drawEllipse(QPointF(cx, cy), 2.6, 5)
-
-
-def _eyes(p: QPainter, dx: float, dy: float, lid: float, mood: str):
-    """Big glossy eyes drawn over the picture's own, so they can look, blink, smile and sleep."""
-    for (cx, cy), (ix, iy) in zip((EYE_L, EYE_R), IRIS):
-        white = QPainterPath()
-        white.addEllipse(QPointF(cx, cy), EYE_RX, EYE_RY)
-        p.save()
-        p.setClipPath(white)
-        g = QRadialGradient(QPointF(cx - 6, cy - 9), EYE_RY * 1.5)
-        g.setColorAt(0, QColor("#fffdf8"))
-        g.setColorAt(0.6, QColor("#f4ece2"))
-        g.setColorAt(1, QColor("#b9c4cc"))
-        p.setPen(Qt.NoPen)
-        p.setBrush(g)
-        p.drawEllipse(QPointF(cx, cy), EYE_RX, EYE_RY)
-        if mood != "sleep":
-            x, y = ix + dx * 6.5 - (3 if cx < 150 else -3) * abs(dx), iy + dy * 7
-            ig = QRadialGradient(QPointF(x, y + 3), 15)
-            ig.setColorAt(0, QColor("#0d3f5e"))
-            ig.setColorAt(0.45, QColor("#2a8fc4"))
-            ig.setColorAt(0.8, QColor("#63c9ef"))
-            ig.setColorAt(1, QColor("#1b5878"))
-            p.setBrush(ig)
-            p.drawEllipse(QPointF(x, y), 10.5, 15.5)
-            p.setBrush(QColor("#06090c"))
-            p.drawEllipse(QPointF(x, y), 6.6, 10.8)
-            p.setBrush(QColor(255, 255, 255, 235))
-            p.drawEllipse(QPointF(x - 3.2, y - 7.5), 3.4, 3.4)
-            p.setBrush(QColor(255, 255, 255, 150))
-            p.drawEllipse(QPointF(x + 3.5, y + 6.5), 1.6, 1.6)
-        if mood in ("sleep", "happy"):             # shut (a soft curve) or smiling (a glowing «^»)
-            p.setBrush(GLASS)
-            p.drawEllipse(QPointF(cx, cy), EYE_RX + 1, EYE_RY + 1)
-            p.restore()
-            if mood == "sleep":
-                arc = QPainterPath(QPointF(cx - 14, cy + 2))
-                arc.quadTo(QPointF(cx, cy + 14), QPointF(cx + 14, cy + 2))
-                pen = QPen(QColor("#aeb6c2"), 3.2, Qt.SolidLine, Qt.RoundCap)
-            else:
-                arc = QPainterPath(QPointF(cx - 15, cy + 6))
-                arc.quadTo(QPointF(cx, cy - 16), QPointF(cx + 15, cy + 6))
-                p.setPen(QPen(QColor(110, 210, 255, 90), 9, Qt.SolidLine, Qt.RoundCap))
-                p.setBrush(Qt.NoBrush)
-                p.drawPath(arc)
-                pen = QPen(QColor("#bfeaff"), 4.2, Qt.SolidLine, Qt.RoundCap)
-            p.setPen(pen)
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(arc)
-            p.setPen(Qt.NoPen)
-            continue
-        shut = lid
-        if shut > 0.02:                            # a chrome eyelid coming down
-            top = cy - EYE_RY
-            h = 2 * EYE_RY * shut
-            lg = QLinearGradient(0, top, 0, top + h)
-            lg.setColorAt(0, QColor("#6a6e77"))
-            lg.setColorAt(1, QColor("#18191d"))
-            p.setBrush(lg)
-            # the boss look: the lid slants down towards the nose (none when the eye is shut)
-            s = 0.0 if shut > 0.9 else 7.0 * (1 if cx < 150 else -1)
-            inner, outer = (cx + EYE_RX + 1, cx - EYE_RX - 1) if cx < 150 else (cx - EYE_RX - 1, cx + EYE_RX + 1)
-            edge_o, edge_i = QPointF(outer, top + h - abs(s) * 0.6), QPointF(inner, top + h + abs(s))
-            p.drawPolygon([QPointF(outer, top - 1), QPointF(inner, top - 1), edge_i, edge_o])
-            p.setPen(QPen(QColor("#050506"), 2.0))
-            p.drawLine(edge_o, edge_i)
-            p.setPen(Qt.NoPen)
-        p.restore()
-        p.setPen(QPen(QColor(0, 0, 0, 150), 1.4))           # a soft rim so the eye sits in the glass
-        p.setBrush(Qt.NoBrush)
-        p.drawEllipse(QPointF(cx, cy), EYE_RX, EYE_RY)
-        p.setPen(Qt.NoPen)
 
 
 HOLO = QRectF(68, 238, 164, 66)                    # between the claws, in front of the plate
@@ -803,7 +707,7 @@ class Pet(QWidget):
 
     def _watch_mouse(self):
         """Four times a second: is the mouse near? Then the eyes follow it. And the clicks: they go through him, unless
-        the mouse rests on him for half a second; then he can be dragged or clicked, until the mouse leaves."""
+        the mouse rests on him a moment (0.15 s); then he can be dragged or clicked, until the mouse leaves."""
         if not self.isVisible() or self._enter:
             return
         now = time.monotonic()
@@ -816,7 +720,7 @@ class Pet(QWidget):
         over = self.frameGeometry().contains(QCursor.pos())
         if over:
             self._dwell = self._dwell or now
-            if self._through and not self._grab and now - self._dwell >= 0.45:
+            if self._through and not self._grab and now - self._dwell >= 0.15:
                 self._grab = True
                 self._passing = False
                 _click_through(self, False)
@@ -828,11 +732,15 @@ class Pet(QWidget):
                 self._grab = False
                 self.leaveEvent(None)
                 self.update()
-        face = self.mapToGlobal(QPoint(round(self._robot_x + self.AW / 2), round(self._robot_y + self.AH - 21 * self.CELL)))
+        # the eyes follow the mouse like the KID's: 9 ways, measured from his face, at his size
+        k = TS * self.CELL / 10
+        face = self.mapToGlobal(QPoint(round(self._robot_x + self.AW / 2),
+                                       round(self._robot_y + self.AH - 0.25 * self.CELL - 165 * k)))
         d = QCursor.pos() - face
         near = None
-        if math.hypot(d.x(), d.y()) < 360:
-            near = (max(-1, min(1, round(d.x() / 70))), max(-1, min(1, round(d.y() / 70))))
+        if math.hypot(d.x(), d.y()) < 420:
+            near = (max(-1, min(1, round(d.x() / (120 * k)))), max(-1, min(1, round(d.y() / (100 * k)))))
+        self._mouse_t.setInterval(40 if near or over else 120)   # quick while the mouse is near him
         if near != self._mouse:
             self._mouse = near
             self._wake()
@@ -879,12 +787,9 @@ class Pet(QWidget):
         return name, min(1.0, (now - t0) / dur)
 
     def _portal(self, now: float):
-        """The blue ring of the GIF: (ring 0..1, rise 0..1) while he comes up out of it or sinks into it, else None."""
+        """The KID's portal: the frame (0..38) of his strips while the Farol comes up out of it or sinks into it, else None."""
         def up(u):                                  # u: 0..1 of coming up
-            ring = min(1.0, u / 0.25)
-            ring = (1 - (1 - ring) ** 3) * (1 - max(0.0, (u - 0.8) / 0.2))
-            r = max(0.0, min(1.0, (u - 0.15) / 0.6))
-            return ring, 1 - (1 - r) ** 3
+            return max(0, min(38, round(u * 38)))
         if self._enter:
             u = now - self._enter[0]
             return up(min(1.0, u / 1.0)) if self._enter[1] > 0 else up(max(0.0, 1 - u / 0.9))
@@ -893,7 +798,7 @@ class Pet(QWidget):
             if u < 0.9:
                 return up(1 - u / 0.9)
             if u < 1.2:
-                return 0.0, 0.0
+                return 0
             return up(min(1.0, (u - 1.2) / 1.0))
         name, k = self._play(now)
         if name == "portal":
@@ -901,7 +806,7 @@ class Pet(QWidget):
             if u < 0.9:
                 return up(1 - u / 0.9)
             if u < 1.3:
-                return 0.0, 0.0
+                return 0
             return up(min(1.0, (u - 1.3) / 1.0))
         return None
 
@@ -1105,8 +1010,8 @@ class Pet(QWidget):
         if moving or fading or hop < 0.7 or calling or now - self._card_at < 0.3 or self._press_down \
                 or now - self._badge_at < 0.5:
             ms = 33
-        elif look in ("edit", "run") or name == "tune":
-            ms = 250 if self._busy < 0.85 else 500  # the wrench and the sparks, 4 a second
+        elif spec[0] == "work":
+            ms = 80 if self._busy < 0.85 else 400   # the KID's wrench loop, 12.5 a second (slow when the Mac is busy)
         elif look in ("think", "read", "alert", "wait", "done", "play"):
             ms = 280 if self._busy < 0.85 else 600
         elif look == "sleep":
@@ -1131,9 +1036,10 @@ class Pet(QWidget):
             gx, gy = self._mouse
         lid = 1.0 if blink else 0.3              # a patrão: eyes a little lowered, sure of himself
         pose, eyes, holo, fx, roll = "idle", (gx, gy, lid, "open"), None, None, None
-        if look == "roll":                       # on his way, seen from the side so the wheels turn
-            pose, eyes = ("think" if self._face > 0 else "work"), None
-            roll = int(t * 14) % 6
+        work = int(t * 12.5) % 24                # the KID's wrench loop
+        if look == "roll":                       # on his way, from the side: the wheels turn with where he is (KID)
+            pose, eyes = ("right" if self._face > 0 else "left"), None
+            roll = int(self._rx / (2.05 * TS * self.CELL / 10)) % 12
         elif look == "tp":                       # going through the portal: plain, eyes on you
             pass
         elif look == "idle":
@@ -1148,7 +1054,7 @@ class Pet(QWidget):
             elif name == "ponder":
                 pose, eyes, fx = "think", None, ("dots", int(t * 3.5) % 3)
             elif name == "tune":
-                pose, eyes, fx = "work", None, ("sparks", int(t * 4) % 6)
+                pose, eyes, fx, roll = "work", None, ("sparks", int(t * 4) % 6), work
             elif name == "happy":
                 eyes = (0, 0, 0.0, "happy")
         elif look == "sleep":
@@ -1170,7 +1076,7 @@ class Pet(QWidget):
             if wx is not None and wx > 0:        # the work is on his right: facing it, the code on his chest
                 eyes, holo = (wx, wy, max(lid, 0.4), "open"), h
             else:                                # the wrench picture looks left and down: at the work
-                pose, eyes, holo, fx = "work", None, h, ("sparks", f % 6)
+                pose, eyes, holo, fx, roll = "work", None, h, ("sparks", f % 6), work
         elif look == "read":
             k = int(t * 2.5) % 10
             wx, wy = self._toward_work()
@@ -1192,7 +1098,7 @@ class Pet(QWidget):
         if look in ("alert", "wait") and 0 <= now - self._call_at < 0.9:
             fx = ("glyph", "!" if look == "alert" else "?")
         if self._press and self._moved:                                       # picked up: eyes wide, looking up
-            pose, eyes, holo, fx = "idle", (0, -1, 0.0, "open"), None, None
+            pose, eyes, holo, fx, roll = "idle", (0, -1, 0.0, "open"), None, None, None
         return (pose, eyes, holo, fx, roll)
 
     def _image(self, spec) -> QImage:
@@ -1236,7 +1142,7 @@ class Pet(QWidget):
         portal = self._portal(now)
         # the shadow on the floor, smaller in the air (none while he is in the portal)
         p.setPen(Qt.NoPen)
-        if not portal:
+        if portal is None:
             k = max(0.4, 1 - max(0.0, hop) / (5 * c))
             sh = QRadialGradient(QPointF(cx + x0, fy), 11 * c)
             sh.setColorAt(0, QColor(0, 0, 0, round(80 * k)))
@@ -1267,19 +1173,28 @@ class Pet(QWidget):
                 bx = cx + x0 - self._face * (9 + 5 * u) * c
                 p.setBrush(QColor(150, 155, 165, round(90 * (1 - u))))
                 p.drawEllipse(QPointF(bx, fy - (0.6 + 1.6 * u) * c), (0.6 + 1.2 * u) * c, (0.5 + 0.9 * u) * c)
-        if self._grab and not portal:               # ready to be taken: a blue light under him
+        if self._grab and portal is None:               # ready to be taken: a blue light under him
             g = QRadialGradient(QPointF(cx + x0, fy), 12 * c)
             g.setColorAt(0, QColor(80, 200, 255, 110))
             g.setColorAt(1, QColor(80, 200, 255, 0))
             p.setBrush(g)
             p.drawEllipse(QPointF(cx + x0, fy), 12 * c, 2.4 * c)
-        ry = self.AH - 1.4 * c                      # the ring's line on the floor
-        if portal:
-            ring, rise = portal
-            self._paint_ring(p, cx, ry, ring, rise, back=True)
-            y0 += (1 - rise) * 33 * c
+        if portal is not None:                      # the KID's portal: back strip, him sinking (clipped), front strip
+            i = portal
+            k = TS * c / 10                         # a tile pixel, on the screen
+            lift = 2.6 * c * min(1.0, (38 - i) / 8)  # the strips need room under him: he stands on the ring, then lands
+            fx_ = x0 + (OX + TX + FOOT[0] * TS) * c / 10
+            fy_ = y0 + (TY + FOOT[1] * TS) * c / 10 - lift
+            p.drawImage(QRectF(fx_ - 122 * k, fy_ - 33 * k, 244 * k, 68 * k), tile("back", i, 244, 68))
             p.save()
-            p.setClipRect(QRectF(-50, -50, self.AW + 100, ry + 50 + (self.AH - ry) * rise))
+            p.setClipRect(QRectF(fx_ - 140 * k, fy_ - 270 * k, 280 * k, 274 * k))
+            p.drawImage(QPointF(x0, y0 - lift + SINK[i] * k), img)
+            p.restore()
+            p.drawImage(QRectF(fx_ - 122 * k, fy_ - 33 * k, 244 * k, 68 * k), tile("front", i, 244, 68))
+            if self._alerts and not self._enter:
+                self._paint_badge(p, x0 + 26 * c, y0 + 6 * c, now)
+            p.end()
+            return
         p.save()
         if tilt:                                    # leans around the middle of his tracks
             p.translate(cx + x0, self.AH)
@@ -1288,49 +1203,9 @@ class Pet(QWidget):
         p.drawImage(QPointF(x0, y0), img)
         p.restore()
         p.setOpacity(1.0)
-        if portal:
-            p.restore()
-            self._paint_ring(p, cx, ry, ring, rise, back=False)
         if self._alerts and not self._enter:
             self._paint_badge(p, x0 + 26 * c, y0 + 6 * c, now)
         p.end()
-
-    def _paint_ring(self, p: QPainter, cx: float, cy: float, k: float, rise: float, back: bool):
-        """The portal of the GIF: a blue ring of light on the floor, the star in it while he is below."""
-        if k <= 0.01:
-            return
-        c = self.CELL
-        rx, ry = 13 * c * k, 2.7 * c * k
-        p.save()
-        if back:
-            hole = QRadialGradient(QPointF(cx, cy), rx)
-            hole.setColorAt(0, QColor(6, 30, 52, round(230 * k)))
-            hole.setColorAt(0.8, QColor(10, 60, 100, round(170 * k)))
-            hole.setColorAt(1, QColor(40, 170, 255, 0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(hole)
-            p.drawEllipse(QPointF(cx, cy), rx, ry)
-            beam = QLinearGradient(0, cy - 14 * c, 0, cy)   # a soft light rising out of it
-            beam.setColorAt(0, QColor(80, 200, 255, 0))
-            beam.setColorAt(1, QColor(80, 200, 255, round(70 * k * (1 - rise * 0.6))))
-            p.setBrush(beam)
-            p.drawRect(QRectF(cx - rx * 0.8, cy - 14 * c, rx * 1.6, 14 * c))
-            if rise < 0.6:                          # the star in the middle while he is under
-                a = round(200 * k * (1 - rise / 0.6))
-                p.setPen(QPen(QColor(220, 240, 255, a), max(1.2, 0.35 * c), Qt.SolidLine, Qt.RoundCap))
-                for ang in (-90, 30, 150):
-                    r = math.radians(ang)
-                    p.drawLine(QPointF(cx, cy), QPointF(cx + 0.9 * ry * 2.2 * math.cos(r), cy + 0.9 * ry * math.sin(r)))
-            p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(80, 210, 255, round(230 * k)), max(1.5, 0.45 * c)))
-            p.drawArc(QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry), 0, 180 * 16)
-        else:
-            p.setBrush(Qt.NoBrush)
-            p.setPen(QPen(QColor(80, 210, 255, round(70 * k)), max(4.0, 1.4 * c)))
-            p.drawArc(QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry), 180 * 16, 180 * 16)
-            p.setPen(QPen(QColor(150, 230, 255, round(250 * k)), max(1.5, 0.5 * c)))
-            p.drawArc(QRectF(cx - rx, cy - ry, 2 * rx, 2 * ry), 180 * 16, 180 * 16)
-        p.restore()
 
     def _paint_badge(self, p: QPainter, x: float, y: float, now: float):
         n = len(self._alerts)

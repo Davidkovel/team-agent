@@ -17,6 +17,13 @@ vazio que apanhava o rato) e o módulo «No robô» (antes «Na estrela») só a
 
 ## O Farol, o pet (`ui/pet.py`, `ui/claude_windows.py`), decidido a 17 nov depois de muitas voltas
 
+- **7 dez: o robô passou a ser o do AMG KID** (o Farol que o ChatGPT fez em «Experimentar o Farol.html»; Marco: «até
+  agarrar nele está tudo bué melhor»). `assets/farol-kid/`: folhas de sprites de 256 px, 8 por fila, em cromado preto
+  (`widget/tools/farol_kid_black.py`; o azul fica). `look` tem 9 direções do olhar, que seguem o rato (40 ms com o rato
+  perto). `right`/`left` têm 12 frames de rodas, escolhidos pela posição x. `work` tem 24 frames da chave a 12,5 por
+  segundo. `back`/`front` são as 39 faixas do portal, com o robô a afundar pela tabela `SINK`. Fora de casa apanha-se ao
+  fim de 0,15 s com o rato em cima. Os olhos e as lagartas desenhados em código saíram. Não voltar às 3 fotos estáticas.
+
 - **É o desenho do Marco** (`assets/farol-{idle,think,work}.png`) em **cromado preto AMG**: `farol-*-black.png`, feitas por
   `widget/tools/farol_black.py`. A estrela e a placa AMG ficam em prata. Recusado: pixel art, a versão escura com manchas,
   e cara de bonequinho. Tem de ser **um patrão**: pálpebra de cromado preto descida e inclinada; só arregala os olhos a chamar.

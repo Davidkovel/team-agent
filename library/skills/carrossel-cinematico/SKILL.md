@@ -31,7 +31,11 @@ References: @autoupscale (car stands), @imogrow (real estate). Their formula: da
 1. Get: brand, niche, logo, 1 accent colour, CTA (DM word / link), real proof number.
 2. Write `carousel.json` (see `example.json`): slides with `type`, `kicker`, `title`,
    `italic`, optional `body`, `number`, `steps`, `image`, `pan` (panorama index).
-3. Images: Higgsfield (MCP if connected; else give the user prompts). Prompt pattern:
+3. Images: Higgsfield MCP (`claude mcp add --transport http --scope user higgsfield
+   https://mcp.higgsfield.ai/mcp`, then `/mcp` → login; tools `mcp__higgsfield__generate_image`,
+   `job_status`; model nano_banana_2 for photos). Not connected → give the user the prompts.
+   Canva route instead of render.py: plugin `carousel-builder@carousel-builder` (`/carousel`,
+   needs a Canva template id). Prompt pattern:
    `cinematic night photo, <subject>, low angle, 35mm anamorphic, wet reflections,
    moody tungsten + teal, deep shadows top third empty for text, 4:5` — panorama:
    same prompt at `<N*4>:5`, e.g. 12:5 for 3 slides. Keep one style anchor for the set.

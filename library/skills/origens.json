@@ -15,6 +15,12 @@
   "de": "As tuas skills",
   "licenca": "não indicada"
  },
+ "carousel-mp4": {
+  "de": "github.com/Yupzao/instagram-carousel-skill/skills/carousel-mp4",
+  "autor": "Yupzao, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (carrosséis estilo autoupscale/imogrow)"
+ },
  "caveman": {
   "de": "github.com/JuliusBrussee/caveman",
   "autor": "Julius Brussee, Apache-2.0",
@@ -99,6 +105,18 @@
   "licenca": "aberta",
   "veio": "escolhida pelo Claude do Marco a 21 out 2026 («as melhores do GitHub, que funcionem a sério»)"
  },
+ "instagram-carousel": {
+  "de": "github.com/Yupzao/instagram-carousel-skill/skills/instagram-carousel",
+  "autor": "Yupzao, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (carrosséis estilo autoupscale/imogrow)"
+ },
+ "instagram-carousel-skill": {
+  "de": "github.com/social-media-skills/instagram-carousel-skill",
+  "autor": "Frank Heijdenrijk, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (carrosséis estilo autoupscale/imogrow)"
+ },
  "launch": {
   "de": "github.com/coreyhaines31/marketingskills/skills/launch",
   "autor": "Corey Haines, MIT",
@@ -175,6 +193,12 @@
   "de": "github.com/tomas476/imogrow-realtor-kit",
   "autor": "Tomás (tomas476)"
  },
+ "reel-stand-auto": {
+  "de": "feita pelo Claude do David a 4 nov 2026 a partir do reel BMW 330e da F. Fernandes Automóveis (C:/Users/David/reel-cortes)",
+  "autor": "Empresa AMG",
+  "licenca": "nossa",
+  "veio": "David: «guarda no Hub como skill, para repetir o vídeo»"
+ },
  "referrals": {
   "de": "github.com/coreyhaines31/marketingskills/skills/referrals",
   "autor": "Corey Haines, MIT",
@@ -234,11 +258,5 @@
  "webapp-testing": {
   "de": "Plugin document-skills",
   "licenca": "aberta"
- },
- "reel-stand-auto": {
-  "de": "feita pelo Claude do David a 4 nov 2026 a partir do reel BMW 330e da F. Fernandes Automóveis (C:/Users/David/reel-cortes)",
-  "autor": "Empresa AMG",
-  "licenca": "nossa",
-  "veio": "David: «guarda no Hub como skill, para repetir o vídeo»"
  }
 }

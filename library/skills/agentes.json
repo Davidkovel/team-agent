@@ -11,6 +11,10 @@
   "catwoman",
   "riddler"
  ],
+ "carousel-mp4": [
+  "catwoman",
+  "joker"
+ ],
  "carrossel-cinematico": [
   "catwoman",
   "joker"
@@ -75,6 +79,14 @@
  ],
  "impeccable": [
   "catwoman"
+ ],
+ "instagram-carousel": [
+  "catwoman",
+  "joker"
+ ],
+ "instagram-carousel-skill": [
+  "catwoman",
+  "joker"
  ],
  "launch": [
   "joker",

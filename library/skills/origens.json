@@ -15,6 +15,12 @@
   "de": "As tuas skills",
   "licenca": "não indicada"
  },
+ "carousel-builder": {
+  "de": "github.com/charlesdove977/carousel-builder",
+  "autor": "charlesdove977, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
  "carousel-mp4": {
   "de": "github.com/Yupzao/instagram-carousel-skill/skills/carousel-mp4",
   "autor": "Yupzao, MIT",
@@ -88,6 +94,60 @@
  "gsap-scrolltrigger": {
   "de": "As tuas skills",
   "licenca": "aberta"
+ },
+ "higgsfield-brandkit": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-brandkit",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-faceless-video": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-faceless-video",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-generate": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-generate",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-marketplace-cards": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-marketplace-cards",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-product-photoshoot": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-product-photoshoot",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-soul-id": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-soul-id",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-video-explainer": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-video-explainer",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-websites": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-websites",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
+ },
+ "higgsfield-youtube-thumbnail": {
+  "de": "github.com/higgsfield-ai/skills/higgsfield-youtube-thumbnail",
+  "autor": "Higgsfield AI, MIT",
+  "licenca": "aberta",
+  "veio": "trazida pelo Claude do David a 11 dez 2026 (Higgsfield: fotos, vídeo, sites)"
  },
  "hub-pagina": {
   "de": "docs/hub-paginas.md do team-agent",

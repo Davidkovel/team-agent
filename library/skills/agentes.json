@@ -11,6 +11,10 @@
   "catwoman",
   "riddler"
  ],
+ "carousel-builder": [
+  "catwoman",
+  "joker"
+ ],
  "carousel-mp4": [
   "catwoman",
   "joker"
@@ -69,6 +73,42 @@
  ],
  "gsap-scrolltrigger": [
   "lucius"
+ ],
+ "higgsfield-brandkit": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-faceless-video": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-generate": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-marketplace-cards": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-product-photoshoot": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-soul-id": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-video-explainer": [
+  "catwoman",
+  "joker"
+ ],
+ "higgsfield-websites": [
+  "batman",
+  "catwoman"
+ ],
+ "higgsfield-youtube-thumbnail": [
+  "catwoman",
+  "joker"
  ],
  "hub-pagina": [
   "lucius",

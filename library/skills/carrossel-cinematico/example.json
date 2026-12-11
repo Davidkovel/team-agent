@@ -1,0 +1,15 @@
+{
+  "brand": "AUTOUPSCALE",
+  "handle": "@autoupscale",
+  "accent": "#d8b27a",
+  "swipe": "Deslize →",
+  "cta": "Escreva STAND por DM",
+  "slides": [
+    {"type": "hook", "kicker": "Stands · Lisboa", "title": "Carros saem.", "italic": "O stand fica.", "image": "img/pano.jpg", "pan": {"index": 0, "count": 3}},
+    {"type": "problem", "kicker": "O problema", "title": "Fotos de telemóvel", "italic": "parecem carros baratos.", "body": "Quem compra um 911 decide pelo ecrã antes de entrar no stand.", "image": "img/pano.jpg", "pan": {"index": 1, "count": 3}},
+    {"type": "turn", "kicker": "A viragem", "title": "Cada anúncio", "italic": "como um filme.", "image": "img/pano.jpg", "pan": {"index": 2, "count": 3}},
+    {"type": "proof", "kicker": "Resultado", "number": "+38%", "title": "contactos em 60 dias", "italic": "no mesmo stock.", "source": "Cliente real · Braga · 2026", "image": "img/proof.jpg"},
+    {"type": "how", "kicker": "Como fazemos", "title": "Três passos,", "italic": "zero trabalho seu.", "steps": ["Sessão no stand, 1 manhã", "Reels + carrosséis semanais", "Anúncios para quem procura"], "image": "img/how.jpg"},
+    {"type": "cta", "kicker": "Próximo passo", "title": "15 minutos.", "italic": "Sem compromisso.", "image": "img/cta.jpg"}
+  ]
+}

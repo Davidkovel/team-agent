@@ -346,6 +346,30 @@ a 1.ª entrada de 01 · Comando e o 1.º atalho da central do widget (no lugar d
   - Por baixo da conversa há perguntas de um clique (`QUICK`): Ponto de situação, O que precisa de mim?, O que faço a
     seguir?, Planos. «Planear…» só escreve o começo da frase.
 
+### O Jarvis (14 dez, pedido do David)
+
+«Um botão que apertamos e falamos com o Jarvis... esperto, que me pergunte quando há dúvidas... tudo interligado, o Mac e o
+telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a mesma conversa.
+- **Mac** (`mac/jarvis.swift`, dentro da app Agente AMG): ⌥J, o botão Jarvis do Controlo do widget (`ctl_jarvis` no
+  `window.py`) ou `agenteamg://jarvis[?q=texto]` abrem uma pílula no topo do ecrã (por baixo do notch), em vidro como o widget.
+  Ouve em pt-PT no próprio Mac (`SFSpeechRecognizer`), pergunta ao Hub, fala e faz o que o Hub devolve (música, volume, links,
+  apps, temporizadores, Lembretes, páginas do Hub, WhatsApp). Os cartões: tempo, escolher um contacto, mensagem, «posso mandar?»
+  (sim/não), feito, a tocar. Registo em `~/.team-agent/jarvis/jarvis.log`. Sem `@State` no Swift: o `swiftc` simples não traz
+  o plugin das macros do SwiftUI.
+- **Hub** (`backend/app/routers/jarvis.py`, `backend/app/jarvis.py`, testes `tests/test_jarvis.py`): `POST /api/jarvis/ask`
+  (comandos rápidos sem IA; o resto vai ao Sonnet com o contexto da empresa; pede sempre um «sim» antes de mandar mensagens
+  ou arrancar uma tarefa numa janela do Claude), `/api/jarvis/voice` (MP3), `/api/jarvis/queue` (o que o telemóvel pede e só
+  o Mac faz), `/api/jarvis/contacts` (contactos do WhatsApp, só deste computador, em `~/.team-agent/jarvis`),
+  `/api/jarvis/history` e `/forget`. O sítio para o tempo vem da ligação à internet, com o nome acentuado pelo Open-Meteo.
+- **A voz**: edge-tts `pt-PT-DuarteNeural` (homem, calmo), a `-6%` e `-3Hz`, guardada em `~/.team-agent/jarvis/voz/`
+  (200 ficheiros). O texto da resposta vai ao serviço do Microsoft Edge. Sem Hub ou sem internet, o Mac fala com a voz dele.
+- **Telemóvel** (`#/jarvis`, 1.ª entrada de 01 · Comando; `frontend/hub/jarvis.js` + `.css`): botão grande para falar
+  (Whisper do Mac via `/api/cerebro/voice`), ou escrever; os mesmos cartões em vidro, a voz do Duarte por Web Audio
+  (o toque desbloqueia o som no iPhone). Links, pesquisas, páginas do Hub e o WhatsApp já escrito ficam como botões.
+- **Divisão do trabalho** (14 dez): a ativação (tecla «§», a palavra «Jarvis») e a luz que segue a voz ficaram com a
+  sessão david-ce, em `mac/`. O cérebro e o telemóvel estão em `backend/` e `frontend/hub/jarvis.*`. As imagens do vídeo
+  de referência estão em `~/.team-agent/jarvis/video-referencia/`.
+
 ### Mensagens (21 out, pedido do Marco)
 
 «Quando quiser passar contas, comandos e tal, o pop-up ali pode abrir; consigo mandar como se fossem mensagens lá no widget.»

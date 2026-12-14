@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.setActivationPolicy(.accessory)
         startWidget()
         registerCodeShortcut()
+        Jarvis.shared.boot()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
             self?.reallyQuit = true
@@ -170,23 +171,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // MARK: atalho ⌥⌘C: conversa nova no separador Code do Claude
 
     var codeHotKey: EventHotKeyRef?
+    var jarvisHotKey: EventHotKeyRef?
 
     /// O Option duas vezes do Claude abre sempre o Chat e não se muda; este atalho abre uma conversa de código.
     /// RegisterEventHotKey não pede permissões de Acessibilidade (ao contrário de vigiar o teclado todo).
     func registerCodeShortcut() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            NSWorkspace.shared.open(URL(string: "claude://code/new")!)
+        // Um tratador para todos os atalhos: 1 = ⌥⌘C (Claude Code), 2 = ⌥J (Jarvis), 3 = Esc (fecha o Jarvis, só com ele aberto).
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            switch hk.id {
+            case 2: Jarvis.shared.toggle()
+            case 3: Jarvis.shared.close()
+            default: NSWorkspace.shared.open(URL(string: "claude://code/new")!)
+            }
             return noErr
         }, 1, &spec, nil, nil)
         let id = EventHotKeyID(signature: OSType(0x414D_4743), id: 1)  // 'AMGC'
         let st = RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &codeHotKey)
-        try? "atalho ⌥⌘C: \(st == noErr ? "ok" : "erro \(st)")\n".write(toFile: NSHomeDirectory() + "/.team-agent/atalho.txt", atomically: true, encoding: .utf8)
+        let jid = EventHotKeyID(signature: OSType(0x414D_4743), id: 2)
+        let js = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(optionKey), jid, GetApplicationEventTarget(), 0, &jarvisHotKey)
+        try? "atalho ⌥⌘C: \(st == noErr ? "ok" : "erro \(st)")\natalho ⌥J (Jarvis): \(js == noErr ? "ok" : "erro \(js)")\n"
+            .write(toFile: NSHomeDirectory() + "/.team-agent/atalho.txt", atomically: true, encoding: .utf8)
     }
 
     /// agenteamg://claude-code?q=… (ou sem q: o texto que está na área de transferência, que é onde o atalho
     /// «Claude» da Siri põe o que ditaste). Abre uma conversa de código no Claude com o pedido já escrito.
     func application(_ application: NSApplication, open urls: [URL]) {
+        // agenteamg://jarvis (o botão do widget): abre o Jarvis a ouvir; agenteamg://jarvis?q=… pergunta-lhe isso logo.
+        for url in urls where url.scheme == "agenteamg" && url.host == "jarvis" {
+            let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
+            if q.trimmingCharacters(in: .whitespaces).isEmpty { Jarvis.shared.listen(fresh: true) } else { Jarvis.shared.ask(q) }
+        }
         for url in urls where url.scheme == "agenteamg" && url.host == "claude-code" {
             var text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "q" })?.value
@@ -196,6 +214,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             if !ask.isEmpty { c.queryItems = [URLQueryItem(name: "q", value: String(ask.prefix(4000)))] }
             if let u = c.url { NSWorkspace.shared.open(u) }
         }
+    }
+
+    @objc func talkToJarvis() { Jarvis.shared.listen(fresh: true) }
+
+    /// Abre uma página do Hub (#/jarvis, #/emails…) na janela grande.
+    func openHub(_ page: String) {
+        var s = hubURL().absoluteString
+        if !s.hasSuffix("/") { s += "/" }
+        if let u = URL(string: s + (page.isEmpty ? "" : "#/" + page)) { web.load(URLRequest(url: u)) }
+        showWindow()
     }
 
     @objc func newCodeChat() {
@@ -290,6 +318,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let ev = NSApp.currentEvent
         if ev?.type == .rightMouseUp || ev?.modifierFlags.contains(.control) == true {
             let m = NSMenu()
+            let j = m.addItem(withTitle: "Falar com o Jarvis", action: #selector(talkToJarvis), keyEquivalent: "j")
+            j.keyEquivalentModifierMask = [.option]
             m.addItem(withTitle: "Mostrar o widget", action: #selector(showWidget), keyEquivalent: "")
             m.addItem(withTitle: "Ao vivo · Memecoins (GTA 6)", action: #selector(showAoVivo), keyEquivalent: "")
             m.addItem(withTitle: "Abrir o Hub numa janela grande", action: #selector(showWindow), keyEquivalent: "")

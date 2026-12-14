@@ -1,0 +1,1405 @@
+// Jarvis: o agente pessoal de um botão (⌥J, o botão do widget, ou agenteamg://jarvis).
+//
+// A pílula preta no topo do ecrã, como no vídeo que o David mandou (Dynamic Island do Mac): ouve em português no próprio
+// Mac (SFSpeechRecognizer, sem enviar a voz a ninguém), manda o texto ao cérebro no Hub (/api/jarvis/ask: Sonnet com o
+// contexto da empresa, que pergunta quando tem dúvidas e pede um «sim» antes de mandar mensagens ou arrancar trabalho),
+// fala a resposta e faz o que lhe pertence aqui no Mac: música, volume, apps, lembretes, temporizadores, WhatsApp.
+// A lógica (o que perguntar, a quem mandar, quando confirmar) está toda no Hub (backend/app/routers/jarvis.py); aqui
+// só há ouvidos, voz, mãos e a pílula.
+
+import Cocoa
+import SwiftUI
+import Speech
+import AVFoundation
+import Carbon.HIToolbox
+import SQLite3
+
+// MARK: - cores e peças da pílula (o desenho do vídeo, no vidro do widget)
+
+enum JC {
+    static let bg = Color(red: 0.035, green: 0.035, blue: 0.045)
+    static let row = Color.white.opacity(0.065)
+    static let green = Color(red: 0.56, green: 0.93, blue: 0.36)
+    static let cyan = Color(red: 0.25, green: 0.80, blue: 0.94)
+    static let red = Color(red: 1.0, green: 0.27, blue: 0.24)
+    static let text = Color.white.opacity(0.94)
+    static let dim = Color.white.opacity(0.5)
+    static let waGreen = Color(red: 0.0, green: 0.36, blue: 0.29)
+    /// O cromado dos ícones do widget (app_icon em window.py): branco em cima, aço em baixo.
+    static let chrome = LinearGradient(stops: [.init(color: .white, location: 0),
+                                               .init(color: Color(red: 0.886, green: 0.898, blue: 0.918), location: 0.5),
+                                               .init(color: Color(red: 0.573, green: 0.6, blue: 0.639), location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+}
+
+/// O ecrã por trás, desfocado e escuro (o vidro do iPhone sobre qualquer fundo: branco, cinzento ou escuro).
+struct JBlur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .hudWindow
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .darkAqua)
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+/// 14 Dez, David: «num design mais bonito, tipo o nosso widget, vidro do iPhone». É o clear_glass do widget
+/// (window.py): um véu escuro para as letras, o reflexo no terço de cima e o fio de luz, mais forte na borda de cima.
+/// Por baixo, o ecrã desfocado (`blur`), que o widget não precisa porque tem o carro escuro por trás.
+struct JGlass: ViewModifier {
+    var radius: CGFloat
+    var blur = true
+    var tint = 0.42
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return content
+            .background(
+                ZStack(alignment: .top) {
+                    if blur { JBlur() }
+                    Color.black.opacity(blur ? tint : 0.13)
+                    LinearGradient(stops: [.init(color: .white.opacity(0.063), location: 0), .init(color: .white.opacity(0.02), location: 0.5),
+                                           .init(color: .white.opacity(0.035), location: 1)], startPoint: .top, endPoint: .bottom)
+                    GeometryReader { g in
+                        LinearGradient(colors: [.white.opacity(blur ? 0.10 : 0.12), .white.opacity(0)], startPoint: .top, endPoint: .bottom)
+                            .frame(height: g.size.height * 0.42)
+                    }
+                }
+                .clipShape(shape)
+            )
+            .overlay(
+                shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.62), location: 0), .init(color: .white.opacity(0.2), location: 0.25),
+                                                          .init(color: .white.opacity(0.07), location: 0.7), .init(color: .white.opacity(0.25), location: 1)],
+                                                  startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func jGlass(_ radius: CGFloat, blur: Bool = true) -> some View { modifier(JGlass(radius: radius, blur: blur)) }
+}
+
+struct JContact {
+    var name = "", sub = ""
+    var photo: NSImage?
+    var initials: String {
+        name.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
+    }
+}
+
+/// O cartão que o Hub manda (kind: choose, compose, confirm, sent, weather) ou que o Mac faz (nowplaying).
+struct JCard {
+    var kind = "", app = "", title = "", sub = "", text = "", yes = "Sim", no = "Não", sky = ""
+    var ok = true
+    var contact: JContact?
+    var options: [JContact] = []
+    var now: Int?, max: Int?, min: Int?, rain: Int?, code = 0
+    var art: NSImage?, position = 0.0, duration = 0.0, since = Date()
+
+    init(kind: String) { self.kind = kind }
+
+    init?(_ d: [String: Any]?) {
+        guard let d, let k = d["kind"] as? String else { return nil }
+        kind = k
+        app = d["app"] as? String ?? ""
+        title = d["title"] as? String ?? ""
+        sub = d["sub"] as? String ?? ""
+        text = d["text"] as? String ?? ""
+        yes = d["yes"] as? String ?? "Sim"
+        no = d["no"] as? String ?? "Não"
+        sky = d["sky"] as? String ?? ""
+        ok = d["ok"] as? Bool ?? true
+        contact = (d["contact"] as? [String: Any]).map(JCard.person)
+        options = (d["options"] as? [[String: Any]] ?? []).map(JCard.person)
+        now = JCard.int(d["now"]); max = JCard.int(d["max"]); min = JCard.int(d["min"]); rain = JCard.int(d["rain"])
+        code = JCard.int(d["code"]) ?? 0
+    }
+
+    static func int(_ v: Any?) -> Int? { (v as? NSNumber).map { Int($0.doubleValue.rounded()) } }
+
+    static func person(_ d: [String: Any]) -> JContact {
+        var img: NSImage?
+        if let uri = d["photo"] as? String, let comma = uri.firstIndex(of: ","),
+           let data = Data(base64Encoded: String(uri[uri.index(after: comma)...])) {
+            img = NSImage(data: data)
+        }
+        return JContact(name: d["name"] as? String ?? "", sub: d["sub"] as? String ?? "", photo: img)
+    }
+}
+
+final class JarvisModel: ObservableObject {
+    enum Phase: String { case listening, thinking, answer }
+    @Published var phase: Phase = .listening
+    @Published var heard = ""
+    @Published var say = ""
+    @Published var card: JCard?
+    @Published var levels: [CGFloat] = Array(repeating: 0.15, count: 6)
+    @Published var draft = ""
+    @Published var sending = false
+    /// Onde está a pílula dentro da janela (para os cliques fora dela passarem para o que está por baixo).
+    var hit = CGRect.zero
+    var shape: String { (card?.kind ?? "pill") + phase.rawValue }
+}
+
+enum JAct { case close, cancel, expand, pick(Int), send(String) }
+
+/// O ícone do vídeo (um ecrã pequeno com dois olhos) feito como as apps do widget: vidro limpo e o desenho em cromado.
+struct JIcon: View {
+    var size: CGFloat = 28
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
+                .strokeBorder(JC.chrome, lineWidth: 1.6)
+                .frame(width: size * 0.62, height: size * 0.47)
+            HStack(spacing: size * 0.15) {
+                Capsule().fill(JC.chrome).frame(width: 2.2, height: size * 0.17)
+                Capsule().fill(JC.chrome).frame(width: 2.2, height: size * 0.17)
+            }
+        }
+        .frame(width: size, height: size)
+        .jGlass(size * 0.27, blur: false)
+    }
+}
+
+/// Um símbolo do Mac num ícone de vidro como os do widget (cabeçalho dos cartões).
+struct JAppIcon: View {
+    var symbol: String
+    var size: CGFloat = 22
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(JC.chrome)
+            .frame(width: size, height: size)
+            .jGlass(size * 0.27, blur: false)
+    }
+}
+
+struct JDot: View {
+    var color: Color
+    var body: some View { Circle().fill(color).frame(width: 8, height: 8).shadow(color: color.opacity(0.9), radius: 3) }
+}
+
+/// As barras do som (brancas a ouvir, verdes na música).
+struct JWave: View {
+    var levels: [CGFloat]
+    var color = Color.white
+    var body: some View {
+        HStack(alignment: .center, spacing: 2.5) {
+            ForEach(levels.indices, id: \.self) { i in
+                Capsule().fill(color).frame(width: 3, height: Swift.max(4, 20 * levels[i]))
+            }
+        }
+        .frame(height: 20)
+        .animation(.easeOut(duration: 0.12), value: levels)
+    }
+}
+
+/// Os pontinhos verdes «•••» de quando pensa ou ouve dentro de um cartão.
+struct JDots: View {
+    var count = 3
+    var color = JC.green
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 24)) { t in
+            let s = t.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 3) {
+                ForEach(0..<count, id: \.self) { i in
+                    Circle().fill(color).frame(width: 4, height: 4)
+                        .opacity(0.3 + 0.7 * Swift.max(0, sin((s * 5) - Double(i) * 0.7)))
+                }
+            }
+        }
+    }
+}
+
+/// Os botões de cima, como as teclas do Controlo do widget: um disco de vidro limpo e o desenho em cromado; afunda ao clicar.
+struct JTopButton: View {
+    var symbol: String
+    var circle = false
+    var act: () -> Void
+    var body: some View {
+        Button(action: act) {
+            Image(systemName: symbol)
+                .font(.system(size: symbol == "xmark" ? 8.5 : 9.5, weight: .bold))
+                .foregroundStyle(JC.chrome)
+                .frame(width: 24, height: 24)
+                .jGlass(12, blur: false)
+                .contentShape(Circle())
+        }
+        .buttonStyle(JPress())
+    }
+}
+
+struct JPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.92 : 1).brightness(configuration.isPressed ? 0.08 : 0)
+    }
+}
+
+struct JAvatar: View {
+    var c: JContact
+    var size: CGFloat = 30
+    var body: some View {
+        Group {
+            if let img = c.photo {
+                Image(nsImage: img).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.14))
+                    Text(c.initials).font(.system(size: size * 0.36, weight: .bold)).foregroundColor(.white.opacity(0.85))
+                }
+            }
+        }
+        .frame(width: size, height: size).clipShape(Circle())
+    }
+}
+
+/// O contorno verde a brilhar (a ouvir e com música).
+struct JGlow: ViewModifier {
+    var on: Bool
+    var radius: CGFloat
+    func body(content: Content) -> some View {
+        content.overlay(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .stroke(JC.green.opacity(on ? 0.95 : 0), lineWidth: 2)
+                .shadow(color: JC.green.opacity(on ? 0.85 : 0), radius: 7)
+        )
+    }
+}
+
+// MARK: - a pílula (sem cartão): ouvir, pensar, responder
+
+struct JPill: View {
+    @ObservedObject var m: JarvisModel
+    var act: (JAct) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            JIcon()
+            switch m.phase {
+            case .listening:
+                JDot(color: JC.red)
+                if m.heard.isEmpty {
+                    TextField("", text: $m.draft, prompt: Text("Fale…").foregroundColor(JC.dim))
+                        .textFieldStyle(.plain).foregroundColor(JC.text)
+                        .onSubmit { act(.send(m.draft)) }
+                } else {
+                    Text(m.heard).foregroundColor(JC.text).lineLimit(2)
+                }
+                Spacer(minLength: 6)
+                JWave(levels: m.levels)
+            case .thinking:
+                Text(m.heard).foregroundColor(JC.text).lineLimit(2)
+                JDots()
+                Spacer(minLength: 6)
+            case .answer:
+                Text(m.say).foregroundColor(JC.text).lineLimit(8).fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+                Spacer(minLength: 6)
+            }
+            HStack(spacing: 6) {
+                JTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
+                JTopButton(symbol: "xmark", circle: true) { act(m.phase == .answer ? .close : .cancel) }
+            }
+        }
+        .font(.system(size: 13.5, weight: .semibold))
+        .padding(.leading, 9).padding(.trailing, 11)
+        .padding(.vertical, m.phase == .answer ? 10 : 0)
+        .frame(width: 480)
+        .frame(minHeight: 48)
+        .jGlass(m.phase == .answer ? 22 : 24)
+        .modifier(JGlow(on: m.phase == .listening, radius: m.phase == .answer ? 22 : 24))
+    }
+}
+
+// MARK: - os cartões (WhatsApp, «Qual X?», confirmar, tempo)
+
+struct JCardView: View {
+    @ObservedObject var m: JarvisModel
+    var c: JCard
+    var act: (JAct) -> Void
+
+    var header: String {
+        switch c.kind {
+        case "choose", "weather": return c.title
+        default:
+            switch c.app {
+            case "whatsapp": return "WhatsApp"
+            case "task": return "Claude"
+            case "note": return "Memória"
+            default: return c.title
+            }
+        }
+    }
+
+    @ViewBuilder var status: some View {
+        switch c.kind {
+        case "compose", "confirm":
+            Text(c.title).foregroundColor(JC.green)
+        case "sent":
+            if !c.ok {
+                Text(c.title).foregroundColor(JC.dim)
+            } else if c.app == "whatsapp" && m.sending {
+                Text("enviando…").foregroundColor(JC.dim)
+            } else if c.app == "whatsapp" {
+                Text(c.title == "pronta" ? "pronta · carrega Enter" : "enviada ✓").foregroundColor(JC.green)
+            } else {
+                Text(c.app == "task" ? "a trabalhar ✓" : "guardado ✓").foregroundColor(JC.green)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    var appIcon: String {
+        switch c.app {
+        case "task": return "sparkle"
+        case "note": return "brain"
+        default: return c.kind == "weather" ? "location.fill" : "bubble.left.fill"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                JAppIcon(symbol: appIcon)
+                Text(header).font(.system(size: 14, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
+                Spacer(minLength: 8)
+                status.font(.system(size: 12.5, weight: .semibold))
+                JTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
+                JTopButton(symbol: "xmark", circle: true) { act(.close) }
+            }
+            content
+            footer
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .frame(width: 450)
+        .jGlass(26)
+        .modifier(JGlow(on: m.phase == .listening && c.kind != "weather", radius: 26))
+    }
+
+    func person(_ p: JContact, _ size: CGFloat = 34) -> some View {
+        HStack(spacing: 10) {
+            JAvatar(c: p, size: size)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(p.name).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
+                if !p.sub.isEmpty { Text(p.sub).font(.system(size: 11)).foregroundColor(JC.dim) }
+            }
+        }
+    }
+
+    @ViewBuilder var content: some View {
+        switch c.kind {
+        case "choose":
+            VStack(spacing: 6) {
+                ForEach(Array(c.options.enumerated()), id: \.offset) { i, p in
+                    Button { act(.pick(i)) } label: {
+                        HStack(spacing: 10) {
+                            JAvatar(c: p, size: 30)
+                            Text(p.name).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(JC.chrome)
+                        }
+                        .padding(.horizontal, 10).frame(height: 44)
+                        .jGlass(14, blur: false)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        case "compose":
+            VStack(alignment: .leading, spacing: 8) {
+                if let p = c.contact { person(p) }
+                HStack(spacing: 7) {
+                    Image(systemName: "mic.fill").font(.system(size: 11)).foregroundColor(JC.green.opacity(0.8))
+                    TextField("", text: $m.draft, prompt: Text("fale ou digite a mensagem…").foregroundColor(JC.green.opacity(0.55)))
+                        .textFieldStyle(.plain).foregroundColor(JC.text).font(.system(size: 12.5, weight: .medium))
+                        .onSubmit { act(.send(m.draft)) }
+                }
+                .padding(.horizontal, 11).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(JC.green.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(JC.green.opacity(0.35), lineWidth: 1))
+                .padding(.leading, 44)
+            }
+        case "confirm":
+            VStack(alignment: .leading, spacing: 10) {
+                if c.app == "whatsapp" {
+                    if let p = c.contact { person(p) }
+                    HStack {
+                        Spacer(minLength: 40)
+                        Text(c.text).font(.system(size: 13)).foregroundColor(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(JC.waGreen))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text(c.sub).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text)
+                    ScrollView {
+                        Text(c.text).font(.system(size: 12)).foregroundColor(JC.dim)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 120)
+                }
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button { act(.pick(0)) } label: {
+                        Text(c.no).font(.system(size: 12.5, weight: .bold)).foregroundColor(JC.text)
+                            .padding(.horizontal, 16).frame(height: 30).jGlass(15, blur: false)
+                    }.buttonStyle(.plain)
+                    Button { act(.pick(1)) } label: {
+                        // o «sim» aceso como as teclas ligadas do widget: cromado polido e letras escuras
+                        Text(c.yes).font(.system(size: 12.5, weight: .bold)).foregroundColor(Color(white: 0.1))
+                            .padding(.horizontal, 16).frame(height: 30)
+                            .background(Capsule().fill(LinearGradient(colors: [Color(red: 0.98, green: 0.984, blue: 0.992),
+                                                                               Color(red: 0.87, green: 0.886, blue: 0.914)],
+                                                                      startPoint: .top, endPoint: .bottom)))
+                            .overlay(Capsule().strokeBorder(Color.white.opacity(0.9), lineWidth: 0.5))
+                    }.buttonStyle(.plain)
+                }
+            }
+        case "sent":
+            if let p = c.contact { person(p, 30) }
+            if c.app == "task" || c.app == "note" {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(c.text).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text)
+                    if !c.sub.isEmpty { Text(c.sub).font(.system(size: 11.5)).foregroundColor(JC.dim) }
+                }
+            }
+        case "weather":
+            HStack(spacing: 14) {
+                Image(systemName: JCardView.weatherSymbol(c.code)).symbolRenderingMode(.multicolor).font(.system(size: 30))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(c.now.map { "\($0)°" } ?? "—").font(.system(size: 30, weight: .bold)).foregroundColor(JC.text)
+                    Text(c.sky).font(.system(size: 12, weight: .semibold)).foregroundColor(JC.dim)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("↑ \(c.max.map(String.init) ?? "—")°   ↓ \(c.min.map(String.init) ?? "—")°")
+                        .font(.system(size: 13, weight: .bold)).foregroundColor(JC.text)
+                    Text("chuva \(c.rain ?? 0)%").font(.system(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.62))
+                }
+            }
+        default:
+            if !m.say.isEmpty { Text(m.say).font(.system(size: 13)).foregroundColor(JC.text) }
+        }
+    }
+
+    @ViewBuilder var footer: some View {
+        if m.phase == .listening {
+            HStack(spacing: 8) {
+                JDots(count: 5)
+                Text(m.heard.isEmpty ? "ouvindo… pode falar" : m.heard)
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundColor(JC.green).lineLimit(2)
+            }
+        } else if m.phase == .thinking {
+            HStack(spacing: 8) {
+                JDots()
+                Text(m.heard).font(.system(size: 12.5, weight: .semibold)).foregroundColor(JC.green).lineLimit(2)
+            }
+        }
+    }
+
+    /// Códigos WMO do Open-Meteo para os símbolos do Mac.
+    static func weatherSymbol(_ code: Int) -> String {
+        switch code {
+        case 0: return "sun.max.fill"
+        case 1, 2: return "cloud.sun.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...57: return "cloud.drizzle.fill"
+        case 61...67, 80...82: return "cloud.rain.fill"
+        case 71...77, 85, 86: return "cloud.snow.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.sun.fill"
+        }
+    }
+}
+
+// MARK: - a música a tocar (o cartão «Highway to Hell» do vídeo)
+
+struct JNowPlaying: View {
+    var c: JCard
+    var act: (JAct) -> Void
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.25)) { t in
+            let pos = c.position + t.date.timeIntervalSince(c.since)
+            let s = t.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 12) {
+                Group {
+                    if let art = c.art {
+                        Image(nsImage: art).resizable().scaledToFill()
+                    } else {
+                        ZStack { Color.white.opacity(0.1); Image(systemName: "music.note").foregroundColor(JC.dim) }
+                    }
+                }
+                .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(c.title).font(.system(size: 15, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
+                    Text(c.sub).font(.system(size: 12, weight: .medium)).foregroundColor(JC.dim).lineLimit(1)
+                    GeometryReader { g in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.13))
+                            Capsule().fill(JC.green)
+                                .frame(width: c.duration > 0 ? g.size.width * Swift.min(1, pos / c.duration) : 0)
+                        }
+                    }
+                    .frame(height: 3).padding(.top, 4)
+                }
+                JWave(levels: (0..<4).map { i in 0.3 + 0.6 * abs(sin(s * 3.1 + Double(i) * 1.3)) }, color: JC.green)
+                    .frame(width: 22)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .frame(width: 360)
+        .jGlass(22)
+        .modifier(JGlow(on: true, radius: 22))
+        .onTapGesture { act(.close) }
+    }
+}
+
+struct JHitKey: PreferenceKey {
+    static let defaultValue = CGRect.zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = value.union(nextValue()) }
+}
+
+struct JarvisRoot: View {
+    @ObservedObject var m: JarvisModel
+    var act: (JAct) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                if let c = m.card, c.kind == "nowplaying" {
+                    JNowPlaying(c: c, act: act)
+                } else if let c = m.card {
+                    JCardView(m: m, c: c, act: act)
+                } else {
+                    JPill(m: m, act: act)
+                }
+            }
+            .background(GeometryReader { g in Color.clear.preference(key: JHitKey.self, value: g.frame(in: .global)) })
+            .shadow(color: .black.opacity(0.35), radius: 18, y: 9)
+            .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 4)
+        .frame(width: JarvisPanel.size.width, height: JarvisPanel.size.height, alignment: .top)
+        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: m.shape)
+        .onPreferenceChange(JHitKey.self) { r in m.hit = r }
+    }
+}
+
+final class JarvisPanel: NSPanel {
+    static let size = NSSize(width: 640, height: 470)
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+// MARK: - os ouvidos: português no próprio Mac
+
+final class JarvisEar {
+    let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pt-PT"))
+    let engine = AVAudioEngine()
+    var request: SFSpeechAudioBufferRecognitionRequest?
+    var task: SFSpeechRecognitionTask?
+    var session = 0
+    var tapped = false
+    var onText: ((String) -> Void)?
+    var onLevel: ((Float) -> Void)?
+    var running: Bool { request != nil }
+
+    func start() throws {
+        stop()
+        session += 1
+        let mine = session
+        let r = SFSpeechAudioBufferRecognitionRequest()
+        r.shouldReportPartialResults = true
+        r.addsPunctuation = true
+        if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true }
+        request = r
+        let input = engine.inputNode
+        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buf, _ in
+            r.append(buf)
+            guard let ch = buf.floatChannelData?[0] else { return }
+            let n = Int(buf.frameLength)
+            var sum: Float = 0
+            var i = 0
+            while i < n { sum += ch[i] * ch[i]; i += 4 }
+            let rms = (sum / Float(Swift.max(1, n / 4))).squareRoot()
+            DispatchQueue.main.async { if self?.session == mine { self?.onLevel?(rms) } }
+        }
+        tapped = true
+        engine.prepare()
+        try engine.start()
+        task = recognizer?.recognitionTask(with: r) { [weak self] res, _ in
+            guard let res else { return }
+            let text = res.bestTranscription.formattedString
+            DispatchQueue.main.async { if self?.session == mine { self?.onText?(text) } }
+        }
+    }
+
+    func stop() {
+        session += 1
+        if engine.isRunning { engine.stop() }
+        // só se o microfone já foi aberto: tocar no inputNode antes disso faz o Mac pedir o microfone (e bloqueia a app)
+        if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
+        request?.endAudio()
+        task?.cancel()
+        request = nil
+        task = nil
+    }
+}
+
+// MARK: - o Jarvis
+
+final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    static let shared = Jarvis()
+
+    let m = JarvisModel()
+    let ear = JarvisEar()
+    let voice = AVSpeechSynthesizer()
+    var mouth: AVAudioPlayer?       // a voz do Duarte a tocar
+    var speakTurn = 0          // cada fala nova invalida a que ainda vinha a caminho do Hub
+    var mouthTimer: Timer?
+    var panel: JarvisPanel?
+    var token: String?
+    var listenAfter = false
+    var hideLater: DispatchWorkItem?
+    var tick: Timer?
+    var mouse: Timer?
+    var startedAt = Date()
+    var lastHeard = Date()
+    var escKey: EventHotKeyRef?
+    var turn = 0
+    var cardComing = false    // a música: o cartão chega daqui a meio segundo, não fechar antes
+    var playing = ""          // «Thunderstruck — AC/DC», para o cérebro saber o que está a tocar
+    let home = NSHomeDirectory() + "/.team-agent/jarvis"
+
+    override init() {
+        super.init()
+        voice.delegate = self
+        ear.onText = { [weak self] t in self?.heardText(t) }
+        ear.onLevel = { [weak self] rms in self?.level(rms) }
+    }
+
+    /// Arranca com a app: contactos do WhatsApp para o Hub e o correio do telemóvel (o que o telemóvel manda fazer no Mac).
+    func boot() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.syncContacts() }
+        Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.syncContacts() }
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
+    }
+
+    // MARK: botão
+
+    /// ⌥J ou o botão: abre a ouvir; carregar outra vez enquanto ouve manda já o que ouviu.
+    func toggle() {
+        if isOpen && m.phase == .listening && ear.running {
+            finishListening()
+        } else {
+            listen(fresh: true)
+        }
+    }
+
+    var isOpen: Bool { panel?.isVisible == true && (panel?.alphaValue ?? 0) > 0.01 }
+
+    func act(_ a: JAct) {
+        switch a {
+        case .close:
+            close()
+        case .cancel:
+            if m.phase == .listening && m.card == nil { close() } else { stopAll(); m.phase = .answer; m.say = "Ok."; hide(after: 0.8) }
+        case .expand:
+            (NSApp.delegate as? AppDelegate)?.openHub("jarvis")
+            close()
+        case .pick(let i):
+            ask("", pick: i)
+        case .send(let text):
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { ask(t) }
+        }
+    }
+
+    // MARK: ouvir
+
+    func listen(fresh: Bool) {
+        hideLater?.cancel()
+        shutUp()
+        listenAfter = false
+        if fresh { m.card = nil; m.say = "" }
+        m.heard = ""
+        m.draft = ""
+        m.phase = .listening
+        show()
+        refreshPlaying()
+        allowed { [weak self] ok, why in
+            guard let self else { return }
+            guard ok else { jlog("sem permissão: \(why.prefix(40))"); self.problem(why); return }
+            do {
+                try self.ear.start()
+            } catch {
+                jlog("microfone: \(error)")
+                self.problem("Não consegui abrir o microfone (\(error.localizedDescription)). Podes escrever aqui.")
+                return
+            }
+            self.startedAt = Date()
+            self.lastHeard = Date()
+            self.tick?.invalidate()
+            self.tick = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.watchSilence() }
+        }
+    }
+
+    /// Microfone e reconhecimento de fala: pede uma vez; se foram recusados, diz onde se ligam.
+    func allowed(_ done: @escaping (Bool, String) -> Void) {
+        let main: (Bool, String) -> Void = { ok, why in DispatchQueue.main.async { done(ok, why) } }
+        SFSpeechRecognizer.requestAuthorization { st in
+            guard st == .authorized else {
+                main(false, "Preciso de autorização para reconhecer a fala: Definições › Privacidade › Reconhecimento de fala › Agente AMG.")
+                return
+            }
+            AVCaptureDevice.requestAccess(for: .audio) { ok in
+                main(ok, "Preciso do microfone: Definições › Privacidade › Microfone › Agente AMG. Entretanto podes escrever aqui.")
+            }
+        }
+    }
+
+    func heardText(_ t: String) {
+        guard m.phase == .listening else { return }
+        let clean = t.trimmingCharacters(in: .whitespaces)
+        if clean != m.heard { m.heard = clean; lastHeard = Date() }
+    }
+
+    func level(_ rms: Float) {
+        let v = CGFloat(Swift.min(1, Double(rms) * 14))
+        m.levels = Array(m.levels.dropFirst()) + [Swift.max(0.15, v)]
+    }
+
+    /// Acaba sozinho: 1,3 s calado depois de falar; 9 s sem dizer nada; 25 s no máximo.
+    func watchSilence() {
+        guard m.phase == .listening, ear.running else { tick?.invalidate(); return }
+        if !m.draft.isEmpty { ear.stop(); tick?.invalidate(); return }   // está a escrever: deixa-o escrever
+        let quiet = Date().timeIntervalSince(lastHeard)
+        let total = Date().timeIntervalSince(startedAt)
+        if !m.heard.isEmpty && (quiet > 1.3 || total > 25) {
+            finishListening()
+        } else if m.heard.isEmpty && total > 9 {
+            ear.stop()
+            tick?.invalidate()
+            if m.card == nil { close() } else { hide(after: 25) }   // com um cartão aberto ainda dá para clicar
+        }
+    }
+
+    func finishListening() {
+        tick?.invalidate()
+        ear.stop()
+        let text = m.heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { if m.card == nil { close() }; return }
+        ask(text)
+    }
+
+    // MARK: pensar (o cérebro está no Hub)
+
+    func ask(_ text: String, pick: Int? = nil) {
+        tick?.invalidate()
+        ear.stop()
+        shutUp()
+        hideLater?.cancel()
+        turn += 1
+        let mine = turn
+        m.heard = text.isEmpty ? (pick.map { m.card?.kind == "choose" ? "o \($0 + 1).º" : ($0 == 1 ? "sim" : "não") } ?? "") : text
+        m.draft = ""
+        // uma pergunta nova fecha o cartão antigo (o tempo, a música); só fica o que está à espera de resposta
+        if pick == nil, let k = m.card?.kind, !["choose", "compose", "confirm"].contains(k) { m.card = nil }
+        m.phase = .thinking
+        show()
+        var body: [String: Any] = ["text": text, "device": "mac", "here": here()]
+        if let pick { body["pick"] = pick }
+        call("api/jarvis/ask", body, timeout: 150) { [weak self] res in
+            guard let self, mine == self.turn else { return }
+            jlog(res == nil ? "ask: sem resposta do Hub" : "ask: ok card=\((res?["card"] as? [String: Any])?["kind"] ?? "-") ações=\((res?["actions"] as? [Any])?.count ?? 0)")
+            guard let res else {
+                self.answer(["say": "Não chego ao Hub. Ele está ligado? Abre o widget e tenta outra vez."])
+                return
+            }
+            self.answer(res)
+        }
+    }
+
+    /// O que o cérebro precisa de saber do Mac neste momento.
+    func here() -> String {
+        var parts: [String] = []
+        if let app = NSWorkspace.shared.frontmostApplication?.localizedName { parts.append("app à frente: \(app)") }
+        if !playing.isEmpty { parts.append("a tocar: \(playing)") }
+        return parts.joined(separator: "; ")
+    }
+
+    func answer(_ res: [String: Any]) {
+        let say = (res["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let listenAgain = res["listen"] as? Bool ?? false
+        m.say = say
+        m.card = JCard(res["card"] as? [String: Any])
+        m.phase = .answer
+        var spoken = say
+        cardComing = false
+        for a in res["actions"] as? [[String: Any]] ?? [] {
+            if let extra = run(a), spoken.isEmpty { spoken = extra }
+        }
+        if m.card == nil && spoken.isEmpty && !listenAgain { hide(after: cardComing ? 4 : 0.6); return }
+        if m.card == nil && !spoken.isEmpty { m.say = spoken }
+        speak(spoken, thenListen: listenAgain)
+    }
+
+    // MARK: falar
+
+    lazy var bestVoice: AVSpeechSynthesisVoice? = {
+        let pt = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "pt-PT" }
+        return pt.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: "pt-PT")
+    }()
+
+    /// 14 Dez, David: «um homem, voz suave, calma, um agente profissional, bom português de Portugal». A voz é o Duarte
+    /// (neural, pt-PT) que o Hub prepara (POST api/jarvis/voice); se o Hub não a tiver em 7 s, fala a voz do Mac.
+    func speak(_ text: String, thenListen: Bool) {
+        shutUp()
+        listenAfter = thenListen
+        guard !text.isEmpty else { afterSpeech(); return }
+        let mine = speakTurn
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
+            guard let self, self.speakTurn == mine else { return }
+            self.speakTurn += 1
+            jlog("voz: o Hub tardou, falo com a do Mac")
+            self.speakLocal(text)
+        }
+        fetchVoice(text) { [weak self] data in
+            guard let self, self.speakTurn == mine else { return }
+            self.speakTurn += 1
+            guard let data, let p = try? AVAudioPlayer(data: data) else { self.speakLocal(text); return }
+            p.delegate = self
+            p.isMeteringEnabled = true
+            self.mouth = p
+            p.play()
+            self.moveMouth()
+        }
+    }
+
+    func speakLocal(_ text: String) {
+        let u = AVSpeechUtterance(string: text)
+        u.voice = bestVoice
+        u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
+        voice.speak(u)
+    }
+
+    /// Cala tudo (a voz do Duarte, a do Mac, e a que ainda vinha a caminho).
+    func shutUp() {
+        speakTurn += 1
+        mouthTimer?.invalidate()
+        mouth?.stop()
+        mouth = nil
+        voice.stopSpeaking(at: .immediate)
+    }
+
+    /// A onda da pílula mexe com a voz dele enquanto fala.
+    func moveMouth() {
+        mouthTimer?.invalidate()
+        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] t in
+            guard let self, let p = self.mouth, p.isPlaying else { t.invalidate(); return }
+            p.updateMeters()
+            let db = p.averagePower(forChannel: 0)
+            self.level(pow(10, db / 20) / 9)
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully ok: Bool) {
+        DispatchQueue.main.async {
+            guard p === self.mouth else { return }
+            self.mouthTimer?.invalidate()
+            self.mouth = nil
+            self.afterSpeech()
+        }
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.afterSpeech() }
+    }
+
+    /// O MP3 da resposta na voz do Duarte, ou nil (sem internet, sem edge-tts no Hub).
+    func fetchVoice(_ text: String, again: Bool = true, _ done: @escaping (Data?) -> Void) {
+        guard let token else {
+            login { ok in ok && again ? self.fetchVoice(text, again: false, done) : done(nil) }
+            return
+        }
+        guard let u = URL(string: base() + "api/jarvis/voice") else { done(nil); return }
+        var r = URLRequest(url: u, timeoutInterval: 8)
+        r.httpMethod = "POST"
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text])
+        URLSession.shared.dataTask(with: r) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            DispatchQueue.main.async {
+                if code == 401 && again { self.token = nil; self.fetchVoice(text, again: false, done) }
+                else { done(code == 200 ? data : nil) }
+            }
+        }.resume()
+    }
+
+    func afterSpeech() {
+        guard isOpen, m.phase == .answer else { return }
+        if listenAfter {
+            listenAfter = false
+            listen(fresh: false)
+        } else {
+            let k = m.card?.kind ?? ""
+            hide(after: k == "nowplaying" ? 5 : k == "weather" ? 7 : k.isEmpty ? 2.5 : 4)
+        }
+    }
+
+    // MARK: a pílula no ecrã
+
+    func show() {
+        if panel == nil { build() }
+        guard let panel else { return }
+        place(panel)
+        if !panel.isVisible || panel.alphaValue < 1 {
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.16; panel.animator().alphaValue = 1 }
+        }
+        grabEsc(true)
+        mouse?.invalidate()
+        mouse = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in self?.trackMouse() }
+    }
+
+    func build() {
+        let p = JarvisPanel(contentRect: NSRect(origin: .zero, size: JarvisPanel.size),
+                            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        p.isFloatingPanel = true
+        p.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        p.backgroundColor = .clear
+        p.isOpaque = false
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isMovable = false
+        p.becomesKeyOnlyIfNeeded = true
+        let host = NSHostingView(rootView: JarvisRoot(m: m, act: { [weak self] a in self?.act(a) }))
+        host.frame = NSRect(origin: .zero, size: JarvisPanel.size)
+        p.contentView = host
+        panel = p
+    }
+
+    /// Ao centro, no topo do ecrã onde está o rato; num Mac com entalhe fica logo por baixo dele.
+    func place(_ p: NSPanel) {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
+        let f = screen.frame
+        let notch = screen.safeAreaInsets.top
+        let top = notch > 0 ? f.maxY - notch - 4 : f.maxY - 6
+        p.setFrameOrigin(NSPoint(x: f.midX - JarvisPanel.size.width / 2, y: top - JarvisPanel.size.height))
+    }
+
+    /// Fora da pílula os cliques passam para o que está por baixo.
+    func trackMouse() {
+        guard let p = panel, p.isVisible else { mouse?.invalidate(); return }
+        let r = m.hit
+        let onScreen = NSRect(x: p.frame.minX + r.minX, y: p.frame.maxY - r.maxY, width: r.width, height: r.height)
+        p.ignoresMouseEvents = !onScreen.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
+    }
+
+    func hide(after s: Double) {
+        hideLater?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.close() }
+        hideLater = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
+    }
+
+    func stopAll() {
+        tick?.invalidate()
+        ear.stop()
+        shutUp()
+        listenAfter = false
+        turn += 1
+    }
+
+    func close() {
+        stopAll()
+        hideLater?.cancel()
+        grabEsc(false)
+        mouse?.invalidate()
+        guard let p = panel, p.isVisible else { return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; p.animator().alphaValue = 0 }, completionHandler: {
+            if p.alphaValue < 0.01 { p.orderOut(nil); self.m.card = nil; self.m.say = "" }
+        })
+    }
+
+    func problem(_ text: String) {
+        m.say = text
+        m.card = nil
+        m.phase = .answer
+        hide(after: 9)
+    }
+
+    /// Esc fecha a pílula, só enquanto ela está aberta (registado e largado aqui; o tratador está em main.swift).
+    func grabEsc(_ on: Bool) {
+        if on, escKey == nil {
+            let id = EventHotKeyID(signature: OSType(0x414D_4743), id: 3)
+            RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(), 0, &escKey)
+        } else if !on, let k = escKey {
+            UnregisterEventHotKey(k)
+            escKey = nil
+        }
+    }
+
+    // MARK: o Hub
+
+    func base() -> String {
+        let s = hubURL().absoluteString
+        return s.hasSuffix("/") ? s : s + "/"
+    }
+
+    func login(_ done: @escaping (Bool) -> Void) {
+        guard let u = URL(string: base() + "api/auth/auto") else { done(false); return }
+        var r = URLRequest(url: u, timeoutInterval: 10)
+        r.httpMethod = "POST"
+        URLSession.shared.dataTask(with: r) { data, _, _ in
+            let t = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["token"] as? String
+            DispatchQueue.main.async { self.token = t; done(t != nil) }
+        }.resume()
+    }
+
+    /// POST (ou GET sem corpo) ao Hub com o token deste Mac; entra sozinho e tenta outra vez se o token caducou.
+    func call(_ path: String, _ body: [String: Any]?, timeout: Double = 20, again: Bool = true,
+              _ done: @escaping ([String: Any]?) -> Void) {
+        guard let token else {
+            login { ok in ok && again ? self.call(path, body, timeout: timeout, again: false, done) : done(nil) }
+            return
+        }
+        guard let u = URL(string: base() + path) else { done(nil); return }
+        var r = URLRequest(url: u, timeoutInterval: timeout)
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            r.httpMethod = "POST"
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        URLSession.shared.dataTask(with: r) { data, resp, _ in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            DispatchQueue.main.async {
+                if code == 401 && again {
+                    self.token = nil
+                    self.call(path, body, timeout: timeout, again: false, done)
+                } else {
+                    done(code == 200 ? json : nil)
+                }
+            }
+        }.resume()
+    }
+
+    /// O que ele pediu no telemóvel para fazer aqui (música, volume, apps…).
+    func pollQueue() {
+        guard token != nil else { return }
+        call("api/jarvis/queue", nil, timeout: 5, again: false) { [weak self] res in
+            for a in res?["actions"] as? [[String: Any]] ?? [] { _ = self?.run(a) }
+        }
+    }
+
+    // MARK: as mãos: o que se faz no Mac
+
+    /// Faz uma ação; devolve uma frase para dizer quando a ação tem algo a contar (a música que está a tocar).
+    func run(_ a: [String: Any]) -> String? {
+        let type = a["type"] as? String ?? ""
+        switch type {
+        case "music":
+            return music(a["cmd"] as? String ?? "")
+        case "play":
+            let q = a["query"] as? String ?? ""
+            var c = URLComponents(); c.scheme = "spotify"; c.path = "search:" + q
+            if isInstalled("com.spotify.client"), let u = c.url {
+                NSWorkspace.shared.open(u)
+                return "Pus \(q) no Spotify."
+            }
+            open("https://music.youtube.com/search?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""))
+        case "volume":
+            if let level = a["level"] as? Int {
+                background { osa("set volume output volume \(Swift.max(0, Swift.min(100, level)))") }
+            } else if let d = a["delta"] as? Int {
+                background { osa("set volume output volume ((output volume of (get volume settings)) + \(d))") }
+            }
+        case "open_url":
+            if let s = a["url"] as? String, s.hasPrefix("http") { open(s) }
+        case "open_app":
+            let name = a["name"] as? String ?? ""
+            background {
+                let ok = shell("/usr/bin/open", ["-a", name]) == 0
+                if !ok { DispatchQueue.main.async { self.speak("Não encontrei a app \(name) no Mac.", thenListen: false) } }
+            }
+        case "search":
+            let q = a["query"] as? String ?? ""
+            open("https://www.google.com/search?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""))
+        case "timer":
+            let secs = (a["seconds"] as? NSNumber)?.doubleValue ?? 0
+            let label = a["label"] as? String ?? ""
+            if secs > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + secs) { [weak self] in
+                    NSSound(named: "Glass")?.play()
+                    self?.m.card = nil
+                    self?.m.say = "⏰ " + (label.isEmpty ? "O tempo acabou." : "\(label): o tempo acabou.")
+                    self?.m.phase = .answer
+                    self?.show()
+                    self?.speak(label.isEmpty ? "O tempo acabou." : "\(label). O tempo acabou.", thenListen: false)
+                }
+            }
+        case "reminder":
+            reminder(a["text"] as? String ?? "", due: a["due"] as? String)
+        case "hub":
+            (NSApp.delegate as? AppDelegate)?.openHub(a["page"] as? String ?? "")
+        case "lock":
+            background { shell("/usr/bin/pmset", ["displaysleepnow"]) }
+        case "whatsapp_send":
+            whatsapp(a["phone"] as? String ?? "", a["text"] as? String ?? "")
+        default:
+            break
+        }
+        return nil
+    }
+
+    func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+
+    func isInstalled(_ bundle: String) -> Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil }
+
+    func isRunning(_ bundle: String) -> Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == bundle }
+    }
+
+    /// Spotify se estiver aberto (ou instalado e a Música não estiver a tocar); senão a Música.
+    var player: String {
+        if isRunning("com.spotify.client") { return "Spotify" }
+        if isRunning("com.apple.Music") { return "Music" }
+        return isInstalled("com.spotify.client") ? "Spotify" : "Music"
+    }
+
+    func music(_ cmd: String) -> String? {
+        let app = player
+        let verb = ["next": "next track", "previous": "previous track", "pause": "pause", "play": "play"][cmd]
+        cardComing = cmd != "pause"
+        if let verb {
+            background {
+                osa("tell application \"\(app)\" to \(verb)")
+                if cmd != "pause" { Thread.sleep(forTimeInterval: 0.7); DispatchQueue.main.async { self.showPlaying() } }
+            }
+            return nil
+        }
+        // «o que está a tocar?»
+        showPlaying(speakIt: true)
+        return nil
+    }
+
+    /// Nome, artista, capa e posição da música; mostra o cartão verde do vídeo.
+    func showPlaying(speakIt: Bool = false) {
+        let app = player
+        background {
+            let art = app == "Spotify" ? " & \"\\n\" & (artwork url of current track)" : " & \"\\n\""
+            let out = osa("""
+            tell application "\(app)"
+              if player state is stopped then return ""
+              return (name of current track) & "\\n" & (artist of current track) & "\\n" & ((player position) as text) & "\\n" & ((duration of current track) as text)\(art)
+            end tell
+            """)
+            let f = out.components(separatedBy: "\n")
+            guard f.count >= 4, !f[0].isEmpty else {
+                DispatchQueue.main.async { if speakIt { self.speak("Não está nada a tocar.", thenListen: false) } }
+                return
+            }
+            let num: (String) -> Double = { Double($0.replacingOccurrences(of: ",", with: ".")) ?? 0 }
+            var dur = num(f[3])
+            if app == "Spotify" { dur /= 1000 }
+            var img: NSImage?
+            if f.count > 4, let u = URL(string: f[4]), let d = try? Data(contentsOf: u) { img = NSImage(data: d) }
+            DispatchQueue.main.async {
+                self.playing = "\(f[0]) — \(f[1])"
+                var c = JCard(kind: "nowplaying")
+                c.title = f[0]; c.sub = f[1]; c.position = num(f[2]); c.duration = dur; c.art = img
+                self.m.card = c
+                self.m.phase = .answer
+                self.show()
+                if speakIt { self.speak("Está a tocar \(f[0]), de \(f[1]).", thenListen: false) } else { self.hide(after: 5) }
+            }
+        }
+    }
+
+    func refreshPlaying() {
+        let app = player
+        guard isRunning(app == "Spotify" ? "com.spotify.client" : "com.apple.Music") else { playing = ""; return }
+        background {
+            let s = osa("tell application \"\(app)\" to if player state is playing then return (name of current track) & \" — \" & (artist of current track)")
+            DispatchQueue.main.async { self.playing = s }
+        }
+    }
+
+    /// Lembretes do Mac (aparecem também no iPhone pelo iCloud).
+    func reminder(_ text: String, due: String?) {
+        let t = text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var date = ""
+        if let due, due.count >= 16 {
+            let p = due.replacingOccurrences(of: "T", with: "-").replacingOccurrences(of: ":", with: "-")
+                .split(separator: "-").compactMap { Int($0) }
+            if p.count >= 5 {
+                date = """
+                set d to current date
+                set day of d to 1
+                set year of d to \(p[0])
+                set month of d to \(p[1])
+                set day of d to \(p[2])
+                set hours of d to \(p[3])
+                set minutes of d to \(p[4])
+                set seconds of d to 0
+                set remind me date of r to d
+                """
+            }
+        }
+        background {
+            osa("""
+            tell application "Reminders"
+              set r to make new reminder with properties {name:"\(t)"}
+              \(date)
+            end tell
+            """)
+        }
+    }
+
+    /// Abre a conversa com a mensagem escrita e carrega Enter (precisa de Acessibilidade; sem ela fica pronta a enviar).
+    func whatsapp(_ phone: String, _ text: String) {
+        let digits = phone.filter(\.isNumber)
+        var c = URLComponents(); c.scheme = "whatsapp"; c.host = "send"
+        c.queryItems = [URLQueryItem(name: "phone", value: digits), URLQueryItem(name: "text", value: text)]
+        guard !digits.isEmpty, let u = c.url else { return }
+        let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        m.sending = trusted
+        NSWorkspace.shared.open(u)
+        guard trusted else {
+            m.card?.title = "pronta"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                self.speak("Deixei a mensagem escrita no WhatsApp, só falta carregares Enter. Para eu enviar sozinho, liga o Agente AMG em Acessibilidade.", thenListen: false)
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            if front == "net.whatsapp.WhatsApp" {
+                let src = CGEventSource(stateID: .hidSystemState)
+                CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Return), keyDown: true)?.post(tap: .cghidEventTap)
+                CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(kVK_Return), keyDown: false)?.post(tap: .cghidEventTap)
+            } else {
+                self.m.card?.title = "pronta"
+            }
+            self.m.sending = false
+        }
+    }
+
+    // MARK: contactos do WhatsApp (ficam neste Mac: ~/.team-agent/jarvis, nunca na base de dados nem na nuvem)
+
+    func syncContacts() {
+        background {
+            guard let rows = self.readWhatsApp(), !rows.isEmpty else { return }
+            DispatchQueue.main.async { self.call("api/jarvis/contacts", ["contacts": rows], timeout: 30) { _ in } }
+        }
+    }
+
+    func readWhatsApp() -> [[String: Any]]? {
+        let fm = FileManager.default
+        let wa = NSHomeDirectory() + "/Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
+        let tmp = NSTemporaryDirectory() + "jarvis-wa-\(UUID().uuidString)"
+        guard (try? fm.createDirectory(atPath: tmp, withIntermediateDirectories: true)) != nil else { return nil }
+        defer { try? fm.removeItem(atPath: tmp) }
+        for db in ["ContactsV2.sqlite", "ChatStorage.sqlite"] {      // cópia: nunca mexer na base do WhatsApp
+            for ext in ["", "-wal", "-shm"] { try? fm.copyItem(atPath: "\(wa)/\(db)\(ext)", toPath: "\(tmp)/\(db)\(ext)") }
+        }
+        var last: [String: Double] = [:]
+        query("\(tmp)/ChatStorage.sqlite", "select ZCONTACTJID, ZLASTMESSAGEDATE from ZWACHATSESSION where ZSESSIONTYPE = 0") { r in
+            if let jid = r[0] as? String { last[jid] = ((r[1] as? Double) ?? 0) + 978_307_200 }
+        }
+        // a foto mais recente de cada número (Media/Profile/<número>-<hora>.thumb, JPEG)
+        var photo: [String: String] = [:]
+        let profile = "\(wa)/Media/Profile"
+        for f in ((try? fm.contentsOfDirectory(atPath: profile)) ?? []).sorted() where f.hasSuffix(".thumb") {
+            if let num = f.split(separator: "-").first, num.allSatisfy(\.isNumber) { photo[String(num)] = f }
+        }
+        let photos = home + "/photos"
+        try? fm.createDirectory(atPath: photos, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        var rows: [[String: Any]] = []
+        query("\(tmp)/ContactsV2.sqlite",
+              "select ZFULLNAME, ZWHATSAPPID, ZLID from ZWAADDRESSBOOKCONTACT where ZFULLNAME is not null and ZWHATSAPPID like '%@s.whatsapp.net'") { r in
+            guard let name = r[0] as? String, let jid = r[1] as? String else { return }
+            let lid = r[2] as? String ?? ""
+            let num = String(jid.split(separator: "@")[0])
+            let lnum = lid.split(separator: "@").first.map(String.init) ?? ""
+            var row: [String: Any] = ["name": name, "phone": num,
+                                      "last": Swift.max(last[jid] ?? 0, lid.isEmpty ? 0 : last[lid] ?? 0)]
+            if let f = photo[num] ?? photo[lnum] {
+                let dest = "\(photos)/\(num).jpg"
+                try? fm.removeItem(atPath: dest)
+                if (try? fm.copyItem(atPath: "\(profile)/\(f)", toPath: dest)) != nil { row["photo"] = "\(num).jpg" }
+            }
+            rows.append(row)
+        }
+        return rows
+    }
+
+    func query(_ path: String, _ sql: String, _ each: ([Any?]) -> Void) {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return }
+        defer { sqlite3_close(db) }
+        var st: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &st, nil) == SQLITE_OK else { return }
+        defer { sqlite3_finalize(st) }
+        while sqlite3_step(st) == SQLITE_ROW {
+            var row: [Any?] = []
+            for i in 0..<sqlite3_column_count(st) {
+                switch sqlite3_column_type(st, i) {
+                case SQLITE_INTEGER, SQLITE_FLOAT: row.append(sqlite3_column_double(st, i))
+                case SQLITE_TEXT: row.append(String(cString: sqlite3_column_text(st, i)))
+                default: row.append(nil)
+                }
+            }
+            each(row)
+        }
+    }
+}
+
+// MARK: - ajudantes
+
+/// Diário curto do Jarvis (~/.team-agent/jarvis/jarvis.log), para perceber o que correu mal sem abrir nada.
+func jlog(_ line: String) {
+    let path = NSHomeDirectory() + "/.team-agent/jarvis/jarvis.log"
+    let stamp = ISO8601DateFormatter().string(from: Date())
+    guard let data = "\(stamp) \(line)\n".data(using: .utf8) else { return }
+    if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(data); h.closeFile() }
+    else { try? data.write(to: URL(fileURLWithPath: path)) }
+}
+
+func background(_ work: @escaping () -> Void) { DispatchQueue.global(qos: .userInitiated).async(execute: work) }
+
+@discardableResult
+func shell(_ path: String, _ args: [String]) -> Int32 {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: path)
+    p.arguments = args
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return -1 }
+    p.waitUntilExit()
+    return p.terminationStatus
+}
+
+/// AppleScript pelo osascript (a permissão de «controlar o Spotify/Lembretes» fica em nome do Agente AMG).
+@discardableResult
+func osa(_ source: String) -> String {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    p.arguments = ["-e", source]
+    let out = Pipe()
+    p.standardOutput = out
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return "" }
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+}

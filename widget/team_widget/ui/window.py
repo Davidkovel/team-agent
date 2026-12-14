@@ -1515,6 +1515,8 @@ GAUGE_GLYPHS = {   # the clock's complications and the central's controls (24-un
     "cima": '<path d="M9.2 3.5h5.6l-.9 5.6 3.6 3.9H6.5l3.6-3.9z"/><path d="M12 13v7.5"/>',
     "invisivel": '<path d="M19.8 14.6A8 8 0 019.4 4.2a8 8 0 1010.4 10.4z"/>',
     "hub": '<path d="M14.5 4.5h5v5M9.5 19.5h-5v-5M19.5 4.5l-6 6M4.5 19.5l6-6"/>',
+    # 14 Dec, David: «um botão que apertamos e falamos com o Jarvis»: the screen with two eyes of the video's pill
+    "jarvis": '<rect x="3.2" y="5.2" width="17.6" height="13.6" rx="4.4"/><path d="M9.4 10.2v3.6M14.6 10.2v3.6"/>',
 }
 # What can sit under the minimized clock, in this order (24 Oct, Marco: «quando seleciono "tokens" aquilo fica tipo um ícone
 # a combinar de forma com o relógio... funcional o suficiente para não ter que abrir o Hub todo... opções que combinem com a
@@ -2709,6 +2711,11 @@ class WidgetWindow(QWidget):
         row = QHBoxLayout(controls)
         row.setContentsMargins(4, 8, 4, 0)
         row.setSpacing(0)
+        # 14 Dec, David: the Jarvis (mac/jarvis.swift in the Agente AMG app): one click and he listens, the pill at the top
+        self.ctl_jarvis = Control("jarvis", "Jarvis", "Falar com o Jarvis (⌥J)") if MAC else None
+        if self.ctl_jarvis:
+            self.ctl_jarvis.clicked.connect(self._talk_to_jarvis)
+            row.addWidget(self.ctl_jarvis)
         self.ctl_ponto = Control("ponto", "Ponto", "Bater o ponto")
         self.ctl_ponto.clicked.connect(self.punch_ponto)
         self.ctl_agent = Control("pausa", "Pausar", "Pausar o agente")
@@ -3629,6 +3636,14 @@ class WidgetWindow(QWidget):
         self._notice_seen.update(n["id"] for n in fresh)
         if fresh:
             self.news.emit(fresh)
+
+    def _talk_to_jarvis(self):
+        """The Mac app (Agente AMG) owns the Jarvis: the link wakes it and the pill listens at the top of the screen."""
+        import subprocess
+        try:
+            subprocess.Popen(["/usr/bin/open", "agenteamg://jarvis"])
+        except OSError:
+            pass
 
     def _open_notice(self, href):
         """A card was clicked: the Hub opens on that task ("#/tarefas/3"); a message opens the Messages app on its conversation."""

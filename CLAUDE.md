@@ -380,9 +380,14 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   o título da janela da frente (`here`), por isso «abre o primeiro» longe do YouTube vai ao cérebro, que lê o ecrã.
 - **«Abre o X» nunca dá erro**: a app aberta ou instalada mais parecida («photoshop» → Adobe Photoshop 2025); se não
   existe, o site dela ou a pesquisa. Um nome que é só um ordinal ou «isso» nunca vira app (`_open` devolve `None`).
-- **Precisa de Acessibilidade** (rato, cliques, teclas, ler o ecrã) e do microfone e do reconhecimento da fala. A app é
-  assinada ad-hoc: **cada `mac/build.sh` apaga estas autorizações** e é preciso voltar a dar (Definições › Privacidade e
-  segurança › Acessibilidade › Agente AMG). No teclado português `cmd+[` não existe: voltar atrás é `cmd+←`.
+- **Precisa de Acessibilidade** (rato, cliques, teclas, ler o ecrã) e do microfone e do reconhecimento da fala. Até 15 dez
+  a app era assinada ad-hoc e cada `mac/build.sh` mudava a impressão digital: o macOS deixava o botão ligado nas Definições mas
+  não reconhecia a app nova («já permiti tudo e ele diz que falta»). Agora o `build.sh` assina com um certificado deste Mac
+  («Agente AMG Local», num porta-chaves só dele, `~/Library/Keychains/amg-assinatura.keychain-db`, criado sozinho no 1.º build)
+  e as autorizações ficam de um build para o outro. Se voltar a dizer que falta com o botão ligado: `tccutil reset
+  Accessibility pt.amg.agente`, pedir uma ação das mãos (o pedido do macOS aparece) e ligar outra vez. Conferir a assinatura com
+  `codesign -dr - "/Applications/Agente AMG.app"` (tem de dizer `certificate leaf`, não `cdhash`). No teclado português
+  `cmd+[` não existe: voltar atrás é `cmd+←`.
 - **Telemóvel**: o que é das mãos (scroll, cliques, teclas, abrir apps) vai para a fila e o Mac faz (`MAC_ONLY`,
   «Feito no Mac»). As imagens do vídeo de referência estão em `~/.team-agent/jarvis/video-referencia/`.
 

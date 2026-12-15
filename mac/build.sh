@@ -49,7 +49,24 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-codesign --force --deep -s - "$APP"
+# Assinatura fixa deste Mac (15 dez). Com a assinatura ad-hoc (-s -) cada build tinha outra impressão digital e o macOS
+# esquecia a Acessibilidade, o microfone e a fala, mesmo com o botão ligado nas Definições. Um certificado próprio, guardado
+# num porta-chaves só dele (senha conhecida, sem pedir a senha do Mac), faz o macOS reconhecer a app em todos os builds.
+KC=~/Library/Keychains/amg-assinatura.keychain-db; KCPASS=amg-local; ID="Agente AMG Local"
+if [ ! -f "$KC" ]; then
+  T=$(mktemp -d)
+  printf '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=critical,codeSigning\n' "$ID" > $T/c.cnf
+  # /usr/bin/openssl (LibreSSL): o .p12 do OpenSSL 3+ o macOS não o importa
+  /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout $T/k.pem -out $T/c.pem -days 7300 -config $T/c.cnf 2>/dev/null
+  /usr/bin/openssl pkcs12 -export -inkey $T/k.pem -in $T/c.pem -out $T/id.p12 -passout pass:$KCPASS -name "$ID"
+  security create-keychain -p $KCPASS "$KC" && security set-keychain-settings "$KC" && security unlock-keychain -p $KCPASS "$KC"
+  security import $T/id.p12 -k "$KC" -P $KCPASS -T /usr/bin/codesign >/dev/null
+  security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k $KCPASS "$KC" >/dev/null
+  security list-keychains -d user -s $(security list-keychains -d user | tr -d '"') "$KC"
+  rm -rf $T
+fi
+security unlock-keychain -p $KCPASS "$KC" 2>/dev/null
+codesign --force --deep --keychain "$KC" -s "$ID" "$APP" || codesign --force --deep -s - "$APP"
 pkill -x AgenteAMG 2>/dev/null || true
 rm -rf "/Applications/Agente AMG.app"
 cp -R "$APP" /Applications/

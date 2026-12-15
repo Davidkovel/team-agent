@@ -151,3 +151,54 @@ def test_scroll_stop_words_and_ordinals():
     assert J.fast("carrega no segundo", yt)["actions"][0] == {"type": "click", "what": "video", "nth": 1, "web": ""}
     assert J.fast("abre a primeira", yt)["actions"][0]["nth"] == 0
     assert J.fast("abre o segundo", "app à frente: Google Chrome; janela: Pesquisa Google") is None   # never an app «Segundo»
+
+
+# 16 Dec, David: «disse para abrir a câmara e ele disse que abriu mas não fez nada», «entrar na chamada... tive de dizer a
+# frase do botão», «pedi para ligar o vídeo que estava na lista e foi pesquisar», «pesquisou "abre o segundo video"».
+DISCORD = "app à frente: Discord; janela: #geral | Servidor AMG"
+SCREEN = [{"i": 0, "r": "botão", "t": "Entrar na chamada de voz"}, {"i": 1, "r": "botão", "t": "Ligar câmara"},
+          {"i": 2, "r": "botão", "t": "Silenciar"}, {"i": 3, "r": "vídeo", "t": "MrBeast I Survived 100 Days"},
+          {"i": 4, "r": "vídeo", "t": "Lofi beats to study"}, {"i": 5, "r": "link", "t": "Definições"}]
+
+
+def test_a_call_app_in_front_owns_the_camera_and_the_call():
+    assert J.fast("abre a câmara", DISCORD, None, None, SCREEN)["actions"] == [{"type": "click", "el": 1, "text": "Ligar câmara"}]
+    assert J.fast("entra na chamada", DISCORD, None, None, SCREEN)["actions"][0]["el"] == 0
+    assert J.fast("abre a câmara", DISCORD) is None            # no screen: the brain, never the Photo Booth
+    assert J.fast("desliga a câmara", DISCORD, None, None, SCREEN) is None   # never «Ligar câmara» for «desliga»
+    assert J.fast("abre a câmara", "app à frente: Finder")["actions"][0]["name"] == "Photo Booth"
+
+
+def test_click_what_is_on_the_screen_or_ask_the_brain():
+    assert J.fast("clica no botão entrar na chamada", "", None, None, SCREEN)["actions"][0]["el"] == 0
+    assert J.fast("clica em definições", "", None, None, SCREEN)["actions"][0]["el"] == 5
+    assert J.fast("clica em coisa nenhuma", "", None, None, SCREEN) is None
+    assert J.fast("clica em definições")["actions"] == [{"type": "click", "text": "definições"}]   # no screen: by its text
+
+
+def test_videos_on_the_screen_are_clicked_never_searched():
+    yt = "app à frente: Google Chrome; janela: YouTube"
+    for said, n in [("abre o segundo vídeo", 1), ("liga o vídeo que está na lista", 0), ("abre o vídeo número dois", 1),
+                    ("abre o terceiro vídeo da lista", 2), ("põe o vídeo que aparece aí", 0),
+                    ("abre-me o segundo vídeo que está aí na lista", 1), ("abre o último vídeo", -1)]:
+        a = J.fast(said, yt)["actions"][0]
+        assert (a["type"], a["what"], a["nth"]) == ("click", "video", n), said
+    assert J.fast("liga o vídeo", yt) is None                      # the one already open: the brain (play)
+    a = J.fast("abre o vídeo do mrbeast", yt, None, None, SCREEN)["actions"][0]
+    assert (a["el"], a["video"]) == (3, True)
+
+
+def test_stay_listening_unless_something_now_plays():
+    yt = "app à frente: Google Chrome; janela: YouTube"
+    assert J.stay("abre o segundo vídeo", J.fast("abre o segundo vídeo", yt), yt) is False
+    assert J.stay("entra na chamada", J.fast("entra na chamada", DISCORD, None, None, SCREEN), DISCORD) is False
+    assert J.stay("abre as tarefas", {"actions": [{"type": "hub", "page": "tarefas"}]}) is True
+    assert J.stay("põe música", {"actions": [{"type": "music", "cmd": "play"}]}) is False
+    assert J.stay("o quê?", {"listen": True, "actions": [{"type": "youtube", "query": "x"}]}) is True
+
+
+def test_the_fallback_never_searches_the_screen():
+    from app.routers.jarvis import _fallback
+    assert _fallback("abre o segundo vídeo")["actions"][0]["nth"] == 1
+    assert _fallback("clica nesse botão")["actions"] == []
+    assert _fallback("abre o discord")["actions"]                    # an app still opens without the brain

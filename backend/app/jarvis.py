@@ -114,13 +114,15 @@ WEATHER = re.compile(r"\b(tempo|previsao|chover|chove|chuva|temperatura|graus|ca
 WEATHER_NOT = re.compile(r"\b(perder tempo|quanto tempo|a tempo|ao mesmo tempo|tempo real|tempo livre|(tenho|tens|tem|temos|sem|mais|pouco|muito|o meu|todo o) tempo)\b")
 
 
-def fast(text: str, here: str = "", last: dict | None = None, pages: dict | None = None) -> dict | None:
+def fast(text: str, here: str = "", last: dict | None = None, pages: dict | None = None,
+         screen: list[dict] | None = None) -> dict | None:
     """The orders that need no AI, understood here in a millisecond. None: the brain decides.
 
     `here` is what the Mac says is in front («app à frente: Google Chrome; página: …»), `last` the scroll still going or
-    just done (for «mais», «para»), `pages` the Hub's pages (for «abre as tarefas»)."""
+    just done (for «mais», «para»), `pages` the Hub's pages (for «abre as tarefas»), `screen` what can be clicked in
+    the front window (sent by the Mac)."""
     t = fold(text).replace("you tube", "youtube")
-    out = _fast(t, here, last, pages)
+    out = _fast(t, here, last, pages, screen)
     for a in (out or {}).get("actions", []):   # his own words back, with their accents and capitals
         for key in ("query", "text"):
             if a.get(key) and a["type"] in ("search", "youtube", "type", "click"):
@@ -151,7 +153,7 @@ def restore(original: str, folded: str) -> str:
     return folded
 
 
-def _fast(t: str, here: str, last: dict | None, pages: dict | None) -> dict | None:
+def _fast(t: str, here: str, last: dict | None, pages: dict | None, screen: list[dict] | None = None) -> dict | None:
     if not t or len(t) > 140:
         return None
     if last:
@@ -160,21 +162,27 @@ def _fast(t: str, here: str, last: dict | None, pages: dict | None) -> dict | No
             return out
     parts = re.split(r" e (?:depois |a seguir |logo )?(?=(?:abre|vai|entra|pesquisa|procura|poe|desce|sobe|fecha|minimiza|clica|carrega|escreve)\b)", t)
     if len(parts) > 1:   # «abre o Chrome e vai ao YouTube»: every part a quick order, or the brain takes the lot
-        done = [_one(p, here, pages) for p in parts]
+        done = [_one(p, here, pages, screen) for p in parts]
         if all(done):
             return {"say": "", "show": " · ".join(d.get("show") or "" for d in done).strip(" ·"), "listen": done[-1].get("listen", False),
                     "actions": [a for d in done for a in d["actions"]]}
         return None
-    return _one(t, here, pages) if len(t) <= 90 else None
+    return _one(t, here, pages, screen) if len(t) <= 90 else None
 
 
-def _one(t: str, here: str, pages: dict | None) -> dict | None:
+def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None) -> dict | None:
     if _scrollable(here) or SCROLL_WORD.search(t):
         out = _scroll(t, scrollable=_scrollable(here))
         if out is not None:
             return out
         if _scrollable(here) and BACK.match(t):   # «volta atrás» in Chrome is the page before, not the song before
             return _hands([{"type": "keys", "combo": "cmd+left"}], "← Página anterior")
+    if CALL_HERE.search(here or "") and CALL_WORDS.search(t) and not FULL.match(t):
+        # Discord, Zoom, Meet in front: «abre a câmara», «entra na chamada» are its buttons, never the Photo Booth
+        want = re.sub(r"^(?:clica|clicar|clique|carrega|carregar|prime)(?: (?:em|no|na|o|a|botao))* ", "", t)
+        want = re.sub(r"^(?:abre|abrir|abra|ativa|ativar|poe|mete|acende)\b", "liga", want)   # «abre a câmara»: «Ligar câmara»
+        e = on_screen(want, screen)
+        return _click_el(e) if e else None   # None: the brain reads the screen and picks by meaning
     m = ORD_ONLY.match(t)
     if m:   # «abre o segundo»: on YouTube the second video; anywhere else the brain reads the screen
         if not VIDEO_HERE.search(here or ""):
@@ -191,7 +199,7 @@ def _one(t: str, here: str, pages: dict | None) -> dict | None:
     if WEATHER.search(t) and not WEATHER_NOT.search(t) and len(t.split()) <= 12 and not re.search(r"\b(manda|envia|mensagem|email|e mail)\b", t):
         day = 2 if "depois de amanha" in t else 1 if "amanha" in t else 0
         return {"say": "", "actions": [{"type": "weather", "day": day}]}
-    return hands(t, pages)
+    return hands(t, pages, screen)
 
 
 # ----------------------------------------------------------------------------------- the hands, with no AI either
@@ -286,16 +294,108 @@ YT_VERB = re.compile(r"^(abre|abrir|abra|abre me|vai|entra|mostra me|mostra|poe|
                      r"quero ver|ve|ver|procura me|procura|procurar|pesquisa me|pesquisa|pesquisar|busca|search|open|go to|go|leva me)\b\s*")
 YT_WHAT = re.compile(r"^(?:(?:um|uma|o|a|os|as|uns|umas)\s+)?(?:(?:video|videos|musica|musicas|cancao|clip|trailer)\s+)?"
                      r"(?:(?:de|do|da|dos|das|sobre|com)\s+)?")
-ORD = {"primeiro": 0, "1": 0, "um": 0, "este": 0, "esse": 0, "aquele": 0, "segundo": 1, "2": 1, "terceiro": 2, "3": 2,
-       "quarto": 3, "4": 3, "quinto": 4, "5": 4, "sexto": 5, "6": 5, "ultimo": -1}
-ORD_SAY = {"segundo": "segundo", "2": "segundo", "terceiro": "terceiro", "3": "terceiro", "quarto": "quarto", "4": "quarto",
-           "quinto": "quinto", "5": "quinto", "sexto": "sexto", "6": "sexto", "ultimo": "último"}
+ORD = {"primeiro": 0, "1": 0, "um": 0, "este": 0, "esse": 0, "aquele": 0, "segundo": 1, "2": 1, "dois": 1, "terceiro": 2,
+       "3": 2, "tres": 2, "quarto": 3, "4": 3, "quatro": 3, "quinto": 4, "5": 4, "cinco": 4, "sexto": 5, "6": 5, "seis": 5,
+       "ultimo": -1}
+ORD_SAY = {"segundo": "segundo", "2": "segundo", "dois": "segundo", "terceiro": "terceiro", "3": "terceiro", "tres": "terceiro",
+           "quarto": "quarto", "4": "quarto", "quatro": "quarto", "quinto": "quinto", "5": "quinto", "cinco": "quinto",
+           "sexto": "sexto", "6": "sexto", "seis": "sexto", "ultimo": "último"}
 ORD_ONLY = re.compile(r"^(?:abre|abrir|abra|clica|clicar|clique|carrega|carregar|entra|poe|mete|ve|ver|toca)(?: me)?"
                       r"(?: (?:em|no|na|o|a))* (primeir|segund|terceir|quart|quint|sext|ultim)[oa](?: (?:ai|ali|aqui|de cima))?$")
-VIDEO = re.compile(r"^(?:abre|abrir|abra|clica|clicar|carrega|entra|poe|mete|ve|ver|da play|play|toca)(?: me)?"
+# 16 Dec, David: «pedi para ele ligar o vídeo que estava na lista e ele ouviu um nome e foi pesquisar... disse para abrir o
+# segundo vídeo e ele pesquisou "abre o segundo video"». A video on the screen is clicked, never searched for.
+VIDEO = re.compile(r"^(?P<verb>abre|abrir|abra|clica|clicar|clique|carrega|carregar|entra|poe|mete|ve|ver|da play|play|toca|liga|"
+                   r"reproduz|quero ver|mostra|seleciona|escolhe)(?: me)?"
                    r"(?: (?:em|no|na|nesse|neste|nessa|nesta|esse|este|essa|esta|aquele|aquela|o|a|um|uma))*"
-                   r"(?: (primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo|1|2|3|4|5|6))?(?: (?:o|a))?"
-                   r" ?(?:video|short|resultado)(?: (?:do|no|ao|em) youtube| ai| ali| aqui| de cima| em cima| que (?:esta|ta) ai)?$")
+                   r"(?: (?P<nth>primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo|1|2|3|4|5|6))?(?: (?:o|a))?"
+                   r" ?(?:video|short|resultado)(?: (?:numero |n )?(?P<num>1|2|3|4|5|6|um|dois|tres|quatro|cinco|seis))?"
+                   r"(?P<tail>(?: (?:do|no|ao|em) youtube| ai| ali| aqui| de cima| em cima| da lista| na lista| desta lista|"
+                   r" da pagina| do ecra| no ecra| que (?:esta|ta|aparece|tens|tenho)(?: (?:ai|ali|aqui|na lista|no ecra|em cima|primeiro))?)*)$")
+# the words of «abre-me o segundo vídeo que está aí na lista», in any order: nothing in it to search for
+VIDEO_WORDS = {"abre", "abrir", "abra", "clica", "clicar", "clique", "carrega", "carregar", "entra", "poe", "mete", "ve", "ver",
+               "da", "play", "toca", "liga", "reproduz", "quero", "mostra", "seleciona", "escolhe", "me", "em", "no", "na", "nesse",
+               "neste", "nessa", "nesta", "esse", "este", "essa", "esta", "aquele", "aquela", "o", "a", "um", "uma", "do", "ao",
+               "de", "desta", "video", "videos", "short", "resultado", "youtube", "lista", "pagina", "ecra", "ai", "ali", "aqui",
+               "cima", "que", "ta", "aparece", "tens", "tenho", "numero", "n", "agora", "por", "favor", "jarvis", "pa", "mano"}
+VIDEO_PLACE = re.compile(r"\b(lista|ai|ali|aqui|cima|ecra|pagina|primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo|dois|tres|"
+                         r"quatro|cinco|seis|[1-6])\b")
+
+
+def video_only(t: str) -> int | None:
+    """«o segundo vídeo da lista», «liga o vídeo que está aí»: the place of a video on the screen (0 the first, -1 the
+    last), or None when the words also say which video (a name to search) or it's «liga o vídeo» (play this one)."""
+    words = t.split()
+    if not re.search(r"\b(video|videos|short|resultado)\b", t) or not all(w in VIDEO_WORDS or w in ORD for w in words):
+        return None
+    if words[0] in ("liga", "toca", "play", "da") and not VIDEO_PLACE.search(t):
+        return None   # «liga o vídeo», «dá play ao vídeo»: the one already open, not the first of a list
+    return next((ORD[w] for w in words if w in ORD and w not in ("um", "este", "esse", "aquele")), 0)
+
+
+def _video(n: int, web: str = "https://www.youtube.com") -> dict:
+    word = next((k for k, v in ORD.items() if v == n and k in ORD_SAY), "")
+    return _hands([{"type": "click", "what": "video", "nth": n, "web": web}], "▶ O vídeo" if n == 0 else f"▶ O {ORD_SAY.get(word, word)} vídeo")
+
+
+# ------------------------------------------------------------------------------- the screen: clicking what he means
+# 16 Dec, David: «estava a dizer para ele entrar na chamada no Discord e ele disse que já tinha feito mas não entrou... tive
+# literalmente de dizer a frase "clica no botão, entrar na chamada"». The Mac now sends what can be clicked in the front
+# window (`screen`: [{"i": 3, "r": "botão", "t": "Entrar na chamada de voz"}, …]). A near-literal match is clicked here
+# in a millisecond; anything looser goes to the brain, which reads the same list and picks by meaning.
+CALL_HERE = re.compile(r"discord|zoom|facetime|microsoft teams|\bteams\b|slack|google meet|\bmeet\b|webex|skype", re.I)
+CALL_WORDS = re.compile(r"\b(camara|camera|webcam|microfone|micro|mic|mute|muta|desmuta|silencia|silenciar|chamada|chamadas|call|"
+                        r"partilha|partilhar|canal de voz|voz|desconecta|desligar a chamada)\b|^(?:entra|entrar|junta|juntar|junta te)\b")
+CLICK_STOP = {"o", "a", "os", "as", "no", "na", "nos", "nas", "em", "de", "do", "da", "dos", "das", "um", "uma", "ao", "aos",
+              "botao", "link", "opcao", "icone", "aquele", "aquela", "esse", "essa", "este", "esta", "ai", "ali", "aqui", "la",
+              "que", "diz", "onde", "sobre", "me", "isso", "isto", "pra", "pro", "por", "favor"}
+
+
+def _tokens(s: str) -> list[str]:
+    return [w for w in fold(s).split() if w not in CLICK_STOP]
+
+
+def _same(a: str, b: str) -> bool:
+    """«entra» and «entrar», «chamada» and «chamadas»; never «liga» and «desliga»."""
+    return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)) and abs(len(a) - len(b)) <= 2)
+
+
+def on_screen(want: str, screen: list[dict] | None) -> dict | None:
+    """The element of the screen he named, when it is clear which: the same words (or the button's words inside what he
+    said). Two different matches, or none: None, and the brain looks at the screen."""
+    wt, wk = fold(want), _tokens(want)
+    videos = bool({"video", "videos"} & set(wk))   # «o vídeo do MrBeast»: a video link whose title or channel says MrBeast
+    if videos:
+        wk = [w for w in wk if w not in ("video", "videos")]
+        if not wk:
+            return None
+    best, top = [], 0
+    for e in screen or []:
+        et, ek = fold(e.get("t", "")), _tokens(e.get("t", ""))
+        if not et or (videos and e.get("r") != "vídeo"):
+            continue
+        if et == wt:
+            s = 100
+        elif wk and all(any(_same(w, x) for x in ek) for w in wk):
+            s = 70 - min(len(ek) - len(wk), 20)          # every word he said is on it; the shorter label wins
+        elif len(ek) >= 2 and all(any(_same(x, w) for w in wk) for x in ek):
+            s = 40                                         # «entrar na chamada de voz» said, «Entrar na chamada» there
+        else:
+            continue
+        if s > top:
+            best, top = [e], s
+        elif s == top:
+            best.append(e)
+    if not best or (not videos and len({fold(e.get("t", "")) for e in best}) > 1):
+        return None
+    return best[0]   # the same label twice (a button and its copy), or several videos of his: the first, top left
+
+
+def _click_el(e: dict) -> dict:
+    a = {"type": "click", "el": e["i"], "text": e.get("t", "")}
+    if e.get("r") == "vídeo":
+        a["video"] = True
+        return _hands([a], f"▶ {e.get('t', '')[:40]}")
+    return _hands([a], f"A clicar em «{e.get('t', '')[:40]}»")
 KEYNAMES = {"enter": "return", "return": "return", "escape": "esc", "esc": "esc", "espaco": "space", "barra de espaco": "space",
             "tab": "tab", "tabulador": "tab", "delete": "delete", "apagar": "delete", "backspace": "delete",
             "seta para baixo": "down", "seta para cima": "up", "seta para a direita": "right", "seta para a esquerda": "left"}
@@ -475,7 +575,7 @@ def _youtube(t: str) -> dict | None:
     return _hands([{"type": "youtube", "query": q}], f"YouTube: «{q}»")
 
 
-def hands(t: str, pages: dict | None = None) -> dict | None:
+def hands(t: str, pages: dict | None = None, screen: list[dict] | None = None) -> dict | None:
     """Open, search, YouTube, click, type, close, minimize, tabs: the orders the Mac's hands do with no AI."""
     if TABS.search(t) and len(t.split()) <= 8 and "tabela" not in t:
         if re.search(r"\b(novo|nova|new|abre|abrir)\b", t):
@@ -504,10 +604,16 @@ def hands(t: str, pages: dict | None = None) -> dict | None:
     if m:
         return _hands([{"type": "keys", "combo": KEYNAMES[m.group(1)]}], m.group(1).capitalize())
     m = VIDEO.match(t)
-    if m:
-        n = ORD.get(m.group(1) or "primeiro", 0)
-        return _hands([{"type": "click", "what": "video", "nth": n, "web": "https://www.youtube.com"}],
-                      "▶ O vídeo" if n == 0 else f"▶ O {ORD_SAY.get(m.group(1), m.group(1))} vídeo")
+    if m and not (m.group("verb") == "liga" and not (m.group("nth") or m.group("num") or m.group("tail").strip())):
+        return _video(ORD.get(m.group("nth") or m.group("num") or "primeiro", 0))
+    n = video_only(t)
+    if n is not None:
+        return _video(n)
+    if screen and re.search(r"\b(video|videos|short)\b", t):   # «abre o vídeo do MrBeast»: the one on the screen that says so
+        e = on_screen(re.sub(r"^(?:abre|abrir|abra|clica|clicar|clique|carrega|poe|mete|ve|ver|toca|liga|reproduz|quero ver|mostra)"
+                             r"(?: me)?\b", "", t).strip(), screen)
+        if e and e.get("r") == "vídeo":
+            return _click_el(e)
     if "youtube" in t and len(t.split()) <= 16:
         out = _youtube(t)
         if out is not None:
@@ -544,6 +650,9 @@ def hands(t: str, pages: dict | None = None) -> dict | None:
     m = CLICK.match(t)
     if m and m.group(1) not in KEYNAMES:
         what = _strip(m.group(1))
+        if what and screen:   # the Mac said what is there: the button he means, or the brain looks
+            e = on_screen(what, screen)
+            return _click_el(e) if e else None
         if what and len(what.split()) <= 6:
             return _hands([{"type": "click", "text": what}], f"A clicar em «{what}»")
     m = OPEN.match(t)
@@ -674,6 +783,29 @@ def first_name(c: dict) -> str:
 # ------------------------------------------------------------------------------------------------- the brain's answer
 ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "note",
            "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen"}
+
+
+MEDIA_URL = re.compile(r"youtube\.com/(?:watch|shorts)|youtu\.be/|music\.youtube|open\.spotify|netflix\.com|twitch\.tv")
+
+
+def stay(text: str, out: dict, here: str = "") -> bool:
+    """After this answer, does the Jarvis keep listening for the next order (16 Dec, David: «só pare de me ouvir quando
+    eu disser... às vezes tenho tarefas seguidas»)? Yes, unless what it just did makes sound the microphone would take
+    for him: a video, music, a call he just joined."""
+    if out.get("listen"):
+        return True
+    t = fold(text)
+    for a in out.get("actions", []):
+        kind = a.get("type")
+        if kind in ("play", "youtube", "media", "lock"):
+            return False
+        if kind == "music" and a.get("cmd") in ("play", "next", "previous"):
+            return False
+        if kind == "open_url" and MEDIA_URL.search(a.get("url") or ""):
+            return False
+        if kind == "click" and (a.get("what") == "video" or a.get("video") or (CALL_HERE.search(here or "") and CALL_WORDS.search(t))):
+            return False
+    return True
 
 
 def parse(raw: str) -> dict:

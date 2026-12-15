@@ -753,6 +753,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     var turn = 0
     var cardComing = false    // a música: o cartão chega daqui a meio segundo, não fechar antes
     var playing = ""          // «Thunderstruck — AC/DC», para o cérebro saber o que está a tocar
+    /// Em conversa: depois de cada ordem volta a ouvir, até ele dizer «obrigado», «é tudo», «podes ir»… (16 Dez, David:
+    /// «quero que ele só pare de me ouvir quando eu disser, porque às vezes tenho tarefas seguidas para lhe pedir»).
+    var conversing = false
+    /// Quanto espera que ele comece a falar: 12 s ao abrir, 40 s entre ordens de uma conversa.
+    var listenLimit = 12.0
     let home = NSHomeDirectory() + "/.team-agent/jarvis"
 
     override init() {
@@ -771,6 +776,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             self.show()
             self.hide(after: 3)
         }
+        JarvisHands.shared.report = { [weak self] ok, t in self?.handsReport(ok, t) }
     }
 
     /// Arranca com a app: contactos do WhatsApp para o Hub e o correio do telemóvel (o que o telemóvel manda fazer no Mac).
@@ -815,10 +821,12 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     // MARK: ouvir
 
     func listen(fresh: Bool) {
+        JarvisWake.shared.drop()   // ⌥J enquanto a palavra «Jarvis» apanhava a frase: fica o ⌥J
         hideLater?.cancel()
         shutUp()
         listenAfter = false
-        if fresh { m.card = nil; m.say = ""; m.status = "" }
+        if fresh { m.card = nil; m.say = ""; m.status = ""; conversing = true }
+        listenLimit = fresh ? 12 : 40
         m.heard = ""
         m.draft = ""
         m.phase = .listening
@@ -856,9 +864,33 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
     }
 
+    /// «Jarvis…»: a pílula abre a ouvir, mas quem ouve a frase é ainda a palavra (jarvis_wake.swift), para não a cortar.
+    func wakeOpened() {
+        hideLater?.cancel()
+        shutUp()
+        listenAfter = false
+        conversing = true
+        m.card = nil
+        m.say = ""
+        m.status = ""
+        m.heard = ""
+        m.draft = ""
+        m.phase = .listening
+        m.light.energy = 0
+        show()
+        refreshPlaying()
+    }
+
+    func wakeHeard(_ rest: String) {
+        guard m.phase == .listening, !ear.running else { return }
+        m.heard = rest
+    }
+
     func heardText(_ t: String) {
         guard m.phase == .listening else { return }
         let clean = t.trimmingCharacters(in: .whitespaces)
+        // começou a falar: lê já o ecrã que ele está a ver, para o pedido seguir sem esperar
+        if m.heard.isEmpty && !clean.isEmpty { JarvisHands.shared.screen(fresh: 1.5) { _ in } }
         if clean != m.heard { m.heard = clean; lastHeard = Date() }
         // «para!» enquanto a página desce sozinha: pára já, sem esperar pelo silêncio nem pelo Hub
         if JarvisHands.shared.scrolling && JarvisHands.isStop(clean) { stopScroll() }
@@ -878,6 +910,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func level(_ rms: Float) {
+        // ainda está a falar (o reconhecimento às vezes atrasa-se uma palavra): não acabar a meio
+        if rms > 0.04 && !m.heard.isEmpty && m.phase == .listening { lastHeard = Date() }
         let v = CGFloat(Swift.min(1, Double(rms) * 14))
         m.levels = Array(m.levels.dropFirst()) + [Swift.max(0.15, v)]
         // a luz: sobe logo com a voz, desce devagar
@@ -893,17 +927,24 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         l.pitch += (p - l.pitch) * 0.3
     }
 
-    /// Acaba sozinho: 1,1 s calado depois de falar; 9 s sem dizer nada (65 s enquanto a página desce sozinha, à espera
-    /// do «para»); 25 s no máximo.
+    /// Palavras que, no fim da frase, querem dizer que ele ainda não acabou («abre o… », «clica no botão que…»).
+    static let connectors: Set<String> = ["e", "que", "para", "pra", "o", "a", "os", "as", "de", "do", "da", "dos", "das", "no",
+        "na", "nos", "nas", "com", "mas", "ou", "se", "em", "um", "uma", "porque", "quando", "tipo", "depois", "também", "ao",
+        "à", "aos", "pelo", "pela", "sobre", "entre", "até", "esse", "essa", "este", "esta", "aquele", "aquela", "meu", "minha"]
+
+    /// Acaba sozinho quando ele acaba de falar: 1,8 s calado (3 s se a frase ficou a meio, «abre o…»); 40 s no máximo.
+    /// Sem dizer nada: 12 s ao abrir, 40 s entre as ordens de uma conversa, 65 s enquanto a página desce à espera do «para».
+    /// 16 Dez, David: «dá-me muito pouco tempo para falar, às vezes quero dizer alguma coisa e ele pára de me ouvir a meio».
     func watchSilence() {
         guard m.phase == .listening, ear.running else { tick?.invalidate(); return }
         if !m.draft.isEmpty { ear.stop(); tick?.invalidate(); return }   // está a escrever: deixa-o escrever
         let quiet = Date().timeIntervalSince(lastHeard)
         let total = Date().timeIntervalSince(startedAt)
         let scrolling = JarvisHands.shared.scrolling
-        if !m.heard.isEmpty && (quiet > 1.1 || total > 25) {
+        let last = m.heard.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
+        if !m.heard.isEmpty && (quiet > (Self.connectors.contains(last) ? 3.0 : 1.8) || total > 40) {
             finishListening()
-        } else if m.heard.isEmpty && total > (scrolling ? 65 : 9) {
+        } else if m.heard.isEmpty && total > (scrolling ? 65 : listenLimit) {
             ear.stop()
             tick?.invalidate()
             if m.card == nil { close() } else { hide(after: 25) }   // com um cartão aberto ainda dá para clicar
@@ -915,12 +956,64 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         ear.stop()
         let text = m.heard.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { if m.card == nil { close() }; return }
+        if Self.isGoodbye(text) && m.card == nil { goodbye(); return }
         ask(text)
+    }
+
+    /// «Obrigado», «é tudo», «podes ir», «para de ouvir», «até já»: a conversa acaba aqui (o resto vai para o cérebro).
+    static func isGoodbye(_ text: String) -> Bool {
+        let t = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_PT")).lowercased()
+            .split { !$0.isLetter }.joined(separator: " ")
+        let stop = JarvisHands.shared.scrolling ? "" : "|para|chega|basta|pronto"
+        let re = "^(?:(?:jarvis|ok|pronto|esta bem|ta bem|ta|fixe|boa|perfeito|isso|era so isso|e) )*(?:obrigad[oa]|obrigadao|valeu|"
+            + "e tudo|era tudo|e so isso|so isso|mais nada|nada mais|podes ir|podes parar|podes fechar|para de ouvir|deixa de ouvir|"
+            + "ja chega|ate ja|ate logo|ate amanha|adeus|tchau|xau|fecha te|vai dormir|esquece|desliga te|cala te|sai" + stop + ")"
+            + "(?: (?:jarvis|obrigad[oa]|mano|pa|por agora|entao|ai|la|de ouvir|isso))*$"
+        return t.range(of: re, options: .regularExpression) != nil
+    }
+
+    func goodbye() {
+        conversing = false
+        m.card = nil
+        m.status = ""
+        m.heard = ""
+        m.say = "Até já."
+        m.phase = .answer
+        show()
+        speak("Até já.", thenListen: false)
+    }
+
+    /// O que as mãos conseguiram mesmo, 1-2 s depois da resposta. Fica na conversa do Hub (o cérebro nunca diz «feito»
+    /// por uma coisa que não foi); o que correu bem vê-se na pílula, o que falhou diz-se em voz alta.
+    func handsReport(_ ok: Bool, _ text: String) {
+        jlog("mãos: \(ok ? "ok" : "falhou") \(text.prefix(60))")
+        call("api/jarvis/result", ["ok": ok, "text": text], timeout: 8) { _ in }
+        if ok {
+            if m.phase == .listening { m.status = "✓ " + text; return }
+            guard m.card == nil, m.phase == .answer else { return }
+            m.say = "✓ " + text
+            show()
+            if !voice.isSpeaking && mouth?.isPlaying != true { hide(after: 2.2) }
+            return
+        }
+        // falhou: diz-lho, a não ser que ele já esteja a falar ou a pedir outra coisa
+        if m.phase == .thinking || (m.phase == .listening && !m.heard.isEmpty) { return }
+        tick?.invalidate()
+        ear.stop()
+        hideLater?.cancel()
+        m.card = nil
+        m.status = ""
+        m.heard = ""
+        m.say = text
+        m.phase = .answer
+        show()
+        speak(text, thenListen: conversing)
     }
 
     // MARK: pensar (o cérebro está no Hub)
 
     func ask(_ text: String, pick: Int? = nil) {
+        JarvisWake.shared.drop()
         tick?.invalidate()
         ear.stop()
         shutUp()
@@ -933,17 +1026,23 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         if pick == nil, let k = m.card?.kind, !["choose", "compose", "confirm"].contains(k) { m.card = nil }
         m.phase = .thinking
         show()
-        var body: [String: Any] = ["text": text, "device": "mac", "here": here()]
-        if let pick { body["pick"] = pick }
-        call("api/jarvis/ask", body, timeout: 150) { [weak self] res in
+        // com o pedido vai o que está no ecrã (o que se pode clicar), para o cérebro escolher pelo sentido
+        let send: ([[String: Any]]) -> Void = { [weak self] screen in
             guard let self, mine == self.turn else { return }
-            jlog(res == nil ? "ask: sem resposta do Hub" : "ask: ok card=\((res?["card"] as? [String: Any])?["kind"] ?? "-") ações=\((res?["actions"] as? [Any])?.count ?? 0)")
-            guard let res else {
-                self.answer(["say": "Não chego ao Hub. Ele está ligado? Abre o widget e tenta outra vez."])
-                return
+            var body: [String: Any] = ["text": text, "device": "mac", "here": self.here()]
+            if let pick { body["pick"] = pick }
+            if !screen.isEmpty { body["screen"] = screen }
+            self.call("api/jarvis/ask", body, timeout: 150) { [weak self] res in
+                guard let self, mine == self.turn else { return }
+                jlog(res == nil ? "ask: sem resposta do Hub" : "ask: ok card=\((res?["card"] as? [String: Any])?["kind"] ?? "-") ações=\((res?["actions"] as? [Any])?.count ?? 0) ecrã=\(screen.count)")
+                guard let res else {
+                    self.answer(["say": "Não chego ao Hub. Ele está ligado? Abre o widget e tenta outra vez."])
+                    return
+                }
+                self.answer(res)
             }
-            self.answer(res)
         }
+        if pick == nil && !text.isEmpty { JarvisHands.shared.screen(send) } else { send([]) }
     }
 
     /// O que o cérebro precisa de saber do Mac neste momento.
@@ -958,7 +1057,10 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func answer(_ res: [String: Any]) {
         let say = (res["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let listenAgain = res["listen"] as? Bool ?? false
+        // volta a ouvir: quando pergunta alguma coisa, ou em conversa (a não ser que agora toque um vídeo, música, a chamada)
+        let stay = res["stay"] as? Bool ?? true
+        if !stay { conversing = false }
+        let listenAgain = (res["listen"] as? Bool ?? false) || (conversing && stay)
         // `show`: 2-4 palavras do que as mãos estão a fazer («A abrir o YouTube», «A descer… diz "para"»). Uma ação
         // à vista não precisa de voz: ele vê-a, e é aí que se ganha a rapidez do vídeo.
         let shown = (res["show"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1102,7 +1204,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func show() {
         m.light.visible = true
-        JarvisWake.shared.pause()   // larga o microfone da palavra «Jarvis» antes de o ouvido abrir o dele
+        // larga o microfone da palavra «Jarvis» antes de o ouvido abrir o dele (menos enquanto ela apanha a frase)
+        if !JarvisWake.shared.capturing { JarvisWake.shared.pause() }
         if panel == nil { build() }
         guard let panel else { return }
         place(panel)
@@ -1168,6 +1271,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func close() {
+        conversing = false
+        JarvisWake.shared.drop()   // uma frase que a palavra «Jarvis» ainda estava a apanhar: fica por mandar
         stopAll()
         JarvisHands.shared.stop()   // fechar a pílula (Esc, ×) também pára a página que descia sozinha
         m.status = ""
@@ -1296,7 +1401,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         case "click":
             guard trusted() else { return handsOff }
             freeKeys()
-            if (a["what"] as? String) == "video" {
+            if let el = (a["el"] as? NSNumber)?.intValue {
+                hands.clickElement(el, text: a["text"] as? String ?? "")
+            } else if (a["what"] as? String) == "video" {
                 hands.clickVideo((a["nth"] as? NSNumber)?.intValue ?? 0, web: a["web"] as? String ?? "")
             } else {
                 hands.clickText(a["text"] as? String ?? "")

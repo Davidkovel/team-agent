@@ -96,13 +96,31 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"lock"}}   bloquear o Mac
 AS MÃOS NO MAC (ele vê o rato e a página a mexer, como uma pessoa ao computador):
 - {{"type":"open","name":"..."}}   abre uma app pelo nome; se não houver, o site com esse nome
-- {{"type":"youtube","query":"..."}}   põe a tocar o primeiro vídeo do YouTube para isto
+- {{"type":"youtube","query":"..."}}   procura no YouTube e põe a tocar o primeiro vídeo (só quando ele diz O QUE quer ver)
 - {{"type":"scroll","dir":"down|up","amount":"small|page|big|end|top|keep|stop"}}   keep desce devagar até ele dizer «para»
-- {{"type":"click","what":"video","nth":0}} ou {{"type":"click","text":"texto do botão ou link"}}   clica no ecrã
+- {{"type":"click","el":N}}   clica no elemento [N] da lista «O QUE ESTÁ NO ECRÃ» (o caminho certo para qualquer clique)
+- {{"type":"click","what":"video","nth":0}}   o 1.º, 2.º… vídeo à vista (0 o primeiro, -1 o último), sem lista do ecrã
+- {{"type":"click","text":"texto exato"}}   só quando não tens a lista do ecrã
 - {{"type":"type","text":"..."}}   escreve onde está o cursor
 - {{"type":"keys","combo":"cmd+t|cmd+w|cmd+r|cmd+left|ctrl+tab|esc|return|space"}}   atalhos de teclado
 - {{"type":"quit_app","name":"..."}} (sem name: a app da frente)   {{"type":"hide"}}   {{"type":"media"}} (pausa/continua o vídeo)
-Quando a ação se vê no ecrã, "say" fica curto ou vazio e "show" tem 2 a 4 palavras do que estás a fazer (ex.: "A abrir o Gmail").
+
+O ECRÃ: no Mac recebes a lista do que se pode clicar na janela da frente («[N] tipo: texto», de cima para baixo e da
+esquerda para a direita). Olha para ela como uma pessoa olha para o ecrã e percebe o que ele quer pelo SENTIDO, não pela letra:
+- «entra na chamada» é o botão «Entrar na chamada de voz», «Join Voice», «Juntar-se»…; «liga a câmara» é «Ligar câmara»,
+  «Turn On Camera», «Vídeo»; «muta-me» é «Silenciar»/«Mute»; «sai da chamada» é «Desligar»/«Disconnect»/«Leave».
+- «o segundo vídeo», «o vídeo da lista», «esse do MrBeast»: escolhe o elemento «vídeo» certo pela ordem ou pelo título.
+  NUNCA pesquises as palavras dele à letra quando ele fala de uma coisa que está no ecrã.
+- Vê o estado antes de clicar: se o botão diz «Desligar câmara», a câmara já está ligada; diz-lho em vez de clicar.
+- Numa app de chamadas (Discord, Zoom, Meet, FaceTime), «câmara», «microfone» e «ecrã» são os botões da chamada, nunca
+  o Photo Booth nem outra app.
+- Se o que ele pede não está na lista, não cliques ao calhas nem finjas: diz o que vês e o que falta, e propõe o passo
+  certo (ex.: «Não vejo o botão da câmara: ainda não estás numa chamada. Entro na chamada Geral?»), com "listen": true.
+
+SÊ HONESTO SOBRE O QUE FAZES: as ações acontecem depois de responderes, e é o Jarvis que vê se correram bem e lho diz.
+Por isso NUNCA digas que uma ação já está feita («já entrei», «já liguei a câmara», «feito», «pronto», «já abri»): "say"
+fica vazio e "show" tem 2 a 4 palavras do que vais fazer (ex.: "A entrar na chamada", "A abrir o Gmail"). Se não consegues
+fazer uma coisa (não há ação para ela, não está no ecrã), di-lo claramente e propõe como.
 
 Se a resposta é só conversa ou conhecimento, "actions": [] e a resposta em "say". Para notícias, preços ou o que mudou
 hoje, usa "search" ou uma "task" de pesquisa."""
@@ -136,11 +154,16 @@ def remember(user: User, said: str, answer: dict, device: str):
     now = round(time.time())
     if said:
         rows.append({"who": "eu", "text": said[:1500], "at": now, "device": device})
-    if answer.get("say") or answer.get("card"):
+    if answer.get("say") or answer.get("card") or answer.get("show"):
         card = answer.get("card") or {}
         note = card.get("text") or card.get("sub") or ""
-        rows.append({"who": "jarvis", "text": (answer.get("say") or card.get("title") or "")[:1500], "card": card.get("kind", ""),
-                     "note": note[:300], "at": now, "device": device})
+        # an order done with the hands is kept too («[A entrar na chamada]»), so the brain knows what was tried
+        text = answer.get("say") or card.get("title") or f"[{answer['show']}]"
+        rows.append({"who": "jarvis", "text": text[:1500], "card": card.get("kind", ""), "note": note[:300], "at": now, "device": device})
+    _keep(user, rows)
+
+
+def _keep(user: User, rows: list[dict]):
     J.HOME.mkdir(parents=True, exist_ok=True)
     _hist_file(user).write_text(json.dumps(rows[-KEEP:], ensure_ascii=False), encoding="utf-8")
 
@@ -380,8 +403,15 @@ async def _first_video(query: str) -> str:
 
 def _fallback(text: str) -> dict:
     """The brain didn't answer, twice. An order to open or look something up is done anyway; anything else, he repeats.
-    15 Dec, David: «quando lhe digo para abrir alguma coisa ele diz que tem um erro... eu não quero que isso aconteça»."""
+    15 Dec, David: «quando lhe digo para abrir alguma coisa ele diz que tem um erro... eu não quero que isso aconteça».
+    Never a search for something on the screen («abre o segundo vídeo», «clica nesse botão»): that one he repeats."""
     t = J.fold(text)
+    n = J.video_only(t)
+    if n is not None:
+        return J._video(n)
+    if re.search(r"\b(primeir|segund|terceir|quart|quint|sext|ultim)[oa]s?\b|\b(video|videos|botao|lista|ecra|chamada|camara|"
+                 r"microfone|isso|isto|esse|essa|este|esta|aqui|ai|ali)\b", t):
+        return {"say": "Perdi a ligação por um segundo. Repete?", "listen": True, "actions": []}
     m = re.match(r"^(?:abre|abrir|abra|vai a|vai ao|vai a|entra no|entra na|mostra me|mostra|pesquisa|procura|busca|poe|toca)"
                  r"(?: (?:me|o|a|os|as|um|uma|no|na|ao))*\s+(.{2,80})$", t)
     if m:
@@ -390,7 +420,7 @@ def _fallback(text: str) -> dict:
     return {"say": "Perdi a ligação por um segundo. Repete?", "listen": True, "actions": []}
 
 
-async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str) -> dict:
+async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str, screen: list[dict] | None = None) -> dict:
     from ..tradingroom.council import ask_claude
     office = await office_router.office(user=user, db=db)
     state = await company(db, user)
@@ -399,8 +429,14 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     await db.commit()   # the database is free while the brain thinks
     where = "no telemóvel" if device == "phone" else "no Mac"
     n = len(J.load_contacts())
+    seen = "\n".join(f"[{e['i']}] {e['r']}: {e['t']}" for e in screen or [])
+    if device == "phone":
+        seen = ""
+    elif not seen:
+        seen = "(não consigo ler o ecrã agora: para clicar usa \"text\" ou \"what\":\"video\")"
     prompt = (f"{context}\n\nO {user.display_name} está a falar contigo {where}." + (f" {here}" if here else "")
               + f"\nContactos do WhatsApp neste Mac: {n} (encontro-os eu pelo nome; tu só pões o nome como ele o disse)."
+              + (f"\n\nO QUE ESTÁ NO ECRÃ (janela da frente, o que se pode clicar):\n{seen}" if seen else "")
               + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\nAgora ele diz: {text}")
     system = SYSTEM.format(name=user.display_name, pages=", ".join(PAGES))
     for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
@@ -413,7 +449,7 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     return _fallback(text)
 
 
-async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here: str) -> dict:
+async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here: str, screen: list[dict] | None = None) -> dict:
     p = PENDING.get(user.id)
     if p and time.time() - p["at"] > TTL:
         PENDING.pop(user.id, None)
@@ -427,10 +463,37 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     last = LAST.get(user.id)
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
-    quick = J.fast(text, here, last, PAGES)
+    quick = J.fast(text, here, last, PAGES, screen)
     if quick is not None:
         return await _finish(user, quick)
-    return await _finish(user, await _brain(user, db, text, device, here))
+    return await _finish(user, await _brain(user, db, text, device, here, screen))
+
+
+def _screen(raw) -> list[dict]:
+    """What the Mac says can be clicked in the front window: [{"i": 3, "r": "botão", "t": "Entrar na chamada"}, …]."""
+    out = []
+    for e in raw if isinstance(raw, list) else []:
+        if isinstance(e, dict) and isinstance(e.get("i"), int) and str(e.get("t") or "").strip():
+            out.append({"i": e["i"], "r": str(e.get("r") or "")[:20], "t": " ".join(str(e["t"]).split())[:80]})
+    return out[:220]
+
+
+def _clicks(out: dict, screen: list[dict]):
+    """A click on [N] carries its label (the Mac finds it again if the page moved, and says what it clicked); an [N] that
+    isn't on the screen is not clicked at random: he hears it."""
+    els = {e["i"]: e for e in screen}
+    keep = []
+    for a in out.get("actions", []):
+        if a.get("type") == "click" and "el" in a:
+            e = els.get(a["el"]) if isinstance(a["el"], int) else None
+            if e is None:
+                out["say"] = out.get("say") or "Não encontrei isso no ecrã."
+                continue
+            a["text"] = e["t"]
+            if e["r"] == "vídeo":
+                a["video"] = True
+        keep.append(a)
+    out["actions"] = keep
 
 
 def _route(out: dict, device: str) -> dict:
@@ -457,15 +520,17 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     pick = body.get("pick") if isinstance(body.get("pick"), int) else None
     device = "phone" if body.get("device") == "phone" else "mac"
     here = " ".join(str(body.get("here") or "").split())[:300]
+    screen = _screen(body.get("screen"))
     if isinstance(body.get("lat"), (int, float)) and isinstance(body.get("lon"), (int, float)):
         _save_config(lat=body["lat"], lon=body["lon"], place=str(body.get("place") or "")[:60], auto=False)
     started = time.monotonic()
     try:
-        out = await _turn(user, db, text, pick, device, here)
+        out = await _turn(user, db, text, pick, device, here, screen)
     except Exception as e:   # Jarvis says what failed, the pill never stays «a pensar»
         log.warning("jarvis: %s", e)
         out = {**_fallback(text), "error": str(e)[:200]}
     out = _route(out, device)
+    _clicks(out, screen)
     for a in out.get("actions", []):
         if a.get("type") == "scroll" and a.get("dir"):
             LAST[user.id] = {"at": time.time(), "dir": a["dir"], "amount": a.get("amount", "page")}
@@ -473,10 +538,26 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
             LAST.pop(user.id, None)
     out.setdefault("listen", False)
     out.setdefault("actions", [])
+    out["stay"] = J.stay(text, out, here)   # keep listening for the next order, unless a video, music or a call now plays
     out["ms"] = round((time.monotonic() - started) * 1000)
     said = text or (f"(escolheu o {pick + 1}.º)" if pick is not None else "")
     remember(user, said, out, device)
     return out
+
+
+@router.post("/jarvis/result")
+async def result(body: dict = Body(...), user: User = Depends(current_user)):
+    """What the Mac's hands really managed, a second after the answer: «Cliquei em Entrar na chamada», «Não encontrei
+    «Câmara» no ecrã». Kept in the conversation, so the brain knows the truth on the next turn and never says «feito»
+    for a thing that wasn't (16 Dec, David: «há muitas tarefas que ele diz que fez mas não faz»)."""
+    await _owner(user)
+    text = " ".join(str(body.get("text") or "").split())[:300]
+    if text:
+        rows = history(user)
+        rows.append({"who": "jarvis", "text": text, "card": "", "note": "feito" if body.get("ok") else "NÃO feito",
+                     "at": round(time.time()), "device": "mac"})
+        _keep(user, rows)
+    return {"ok": True}
 
 
 @router.post("/jarvis/voice")

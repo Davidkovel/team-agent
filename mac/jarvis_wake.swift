@@ -28,6 +28,11 @@ final class JarvisWake {
     private var lastVoice = Date()
     private var began = Date()
     private var fired = false
+    private var named = false              // o nome já foi ouvido: agora apanha-se o resto da frase
+    private var latest = ""
+    private var lastChange = Date()
+    /// A frase que veio com o nome ainda está a ser apanhada (a pílula já está aberta a mostrá-la). Só no fio principal.
+    private(set) var capturing = false
 
     private var lastFire = Date.distantPast
     private var restartLater: DispatchWorkItem?
@@ -88,6 +93,10 @@ final class JarvisWake {
     func pause() {
         dispatchPrecondition(condition: .onQueue(.main))
         restartLater?.cancel()
+        if capturing {   // o microfone foi-se a meio da frase: o ouvido da pílula continua a ouvir
+            capturing = false
+            DispatchQueue.main.async { Jarvis.shared.listen(fresh: true) }
+        }
         guard listening || tapped else { return }
         stopEngine()
         q.async { self.endTask(); self.ring.removeAll() }
@@ -114,7 +123,15 @@ final class JarvisWake {
             request.append(buf)
             if voice { lastVoice = Date() }
             let now = Date()
-            if now.timeIntervalSince(lastVoice) > 1.1 || now.timeIntervalSince(began) > 8 { endTask() }
+            if named {
+                // 16 Dez, David: «às vezes quero dizer alguma coisa e ele pára de me ouvir a meio». Depois do nome, a frase
+                // vai até ele se calar: 1,6 s (2,8 s se acabou em «e», «o», «que»…), 30 s no máximo.
+                let quiet = now.timeIntervalSince(Swift.max(lastVoice, lastChange))
+                let last = latest.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
+                if quiet > (Jarvis.connectors.contains(last) ? 2.8 : 1.6) || now.timeIntervalSince(began) > 30 { finish() }
+            } else if now.timeIntervalSince(lastVoice) > 1.1 || now.timeIntervalSince(began) > 8 {
+                endTask()
+            }
             return
         }
         if !voice { floor = floor * 0.99 + rms * 0.01 }
@@ -136,19 +153,40 @@ final class JarvisWake {
         began = Date()
         lastVoice = Date()
         fired = false
+        named = false
+        latest = ""
         task = recognizer.recognitionTask(with: r) { [weak self] res, _ in
             guard let self, let res else { return }
             let text = res.bestTranscription.formattedString
             self.q.async {
-                guard self.request === r, !self.fired, JarvisWake.heardName(text) else { return }
-                self.fired = true
-                self.endTask()
-                DispatchQueue.main.async { self.fire(text) }
+                guard self.request === r, !self.fired else { return }
+                if !self.named {
+                    guard JarvisWake.heardName(text) else { return }
+                    self.named = true
+                    DispatchQueue.main.async { self.wake() }
+                }
+                if text != self.latest { self.latest = text; self.lastChange = Date() }
+                let rest = JarvisWake.afterName(text)
+                DispatchQueue.main.async {
+                    // «Jarvis, para» enquanto a página desce sozinha: pára já
+                    if JarvisHands.shared.scrolling && JarvisHands.isStop(rest) { self.q.async { self.finish() }; return }
+                    if self.capturing { Jarvis.shared.wakeHeard(rest) }
+                }
             }
         }
     }
 
+    /// Na fila q: a frase acabou; manda-a inteira.
+    private func finish() {
+        guard named, !fired else { return }
+        fired = true
+        let text = latest
+        endTask()
+        DispatchQueue.main.async { self.fire(text) }
+    }
+
     private func endTask() {
+        named = false
         request?.endAudio()
         task?.cancel()
         request = nil
@@ -157,11 +195,33 @@ final class JarvisWake {
 
     // MARK: acordou
 
+    /// O nome acabou de se ouvir: a pílula abre a ouvir e mostra a frase enquanto ele a diz (o microfone continua aqui,
+    /// sem cortes); o ecrã começa a ler-se para o pedido.
+    private func wake() {
+        guard enabled, !Jarvis.shared.isOpen, Date().timeIntervalSince(lastFire) > 2 else {
+            q.async { self.fired = true; self.endTask() }
+            return
+        }
+        capturing = true
+        NSSound(named: "Tink")?.play()
+        Jarvis.shared.wakeOpened()
+        JarvisHands.shared.screen(fresh: 1.5) { _ in }
+    }
+
+    /// A pílula fechou (×, Esc) ou ele carregou em ⌥J enquanto a frase se apanhava: esquece-a, não a manda.
+    func drop() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard capturing else { return }
+        capturing = false
+        q.async { self.fired = true; self.endTask() }
+    }
+
     private func fire(_ text: String) {
-        guard enabled, !Jarvis.shared.isOpen, Date().timeIntervalSince(lastFire) > 2 else { return }
+        guard capturing else { return }   // largada entretanto
+        capturing = false
+        guard enabled else { return }
         lastFire = Date()
         jlog("wake: ouvi «\(text.prefix(40))»")
-        NSSound(named: "Tink")?.play()
         // «Jarvis, que tempo faz?» dito de uma vez: pergunta logo; só «Jarvis»: abre a ouvir
         let rest = JarvisWake.afterName(text)
         // «Jarvis, para» enquanto a página desce sozinha: pára já, sem ir ao Hub

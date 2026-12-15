@@ -390,6 +390,31 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   `cmd+[` não existe: voltar atrás é `cmd+←`.
 - **Telemóvel**: o que é das mãos (scroll, cliques, teclas, abrir apps) vai para a fila e o Mac faz (`MAC_ONLY`,
   «Feito no Mac»). As imagens do vídeo de referência estão em `~/.team-agent/jarvis/video-referencia/`.
+- **Vê o ecrã, é honesto, ouve até ele dizer** (16 dez, David: «disse para abrir a câmara e ele disse que abriu mas não fez
+  nada», «entrar na chamada... tive de dizer a frase do botão», «ligar o vídeo da lista e foi pesquisar», «só pare de me
+  ouvir quando eu disser», «pára de me ouvir a meio»):
+  - **O ecrã vai com cada pedido**: `JarvisHands.screen` lê pela Acessibilidade o que se pode clicar na janela da frente
+    (`screen`: `[{"i","r","t"}]`, até 160, de cima para baixo; um botão só com ícone fica com o texto de dentro; caixas
+    com o estado, «caixa (sim)»). Lê-se quando ele começa a falar (ou ao ouvir «Jarvis») e serve 8 s. O cérebro recebe
+    «O QUE ESTÁ NO ECRÃ» e escolhe pelo sentido (`{"type":"click","el":N}`: «entra na chamada» → «Entrar na chamada de
+    voz»/«Join Voice»). Sem IA, `J.on_screen` apanha o que é quase à letra. Uma ambiguidade ou nada vai ao cérebro.
+  - **App de chamadas à frente** (Discord, Zoom, Meet, FaceTime, Teams, Slack): «câmara», «microfone», «chamada» são botões
+    dela (`CALL_HERE`/`CALL_WORDS`), nunca o Photo Booth.
+  - **Vídeos à vista nunca se pesquisam**: «liga o vídeo que está na lista», «abre o vídeo número dois», «o segundo da
+    lista» são cliques (`VIDEO` alargado, `video_only`). O `_youtube` e o `_fallback` não pesquisam frases sobre o ecrã.
+    Só «liga o vídeo», sem lugar, vai ao cérebro (é o que já está aberto).
+  - **Honestidade**: o cérebro nunca diz «feito/já entrei» por uma ação de ecrã (`say` vazio, `show` diz o que vai
+    tentar). Depois do clique (AXPress nos botões, rato nos links; se o AXPress não mudou nada, tenta o rato), as mãos
+    comparam o ecrã de antes e de depois (título, o elemento, os elementos à volta). `report` faz o resto: o que correu bem
+    aparece na pílula («✓ Cliquei em…»), o que falhou é dito em voz alta. Os dois ficam na conversa do Hub
+    (`POST /api/jarvis/result`), e as ordens só de mãos também (`[A clicar em …]`).
+  - **Conversa**: aberto com ⌥J/«Jarvis», volta a ouvir depois de cada ordem (`stay` do Hub, falso quando agora toca um
+    vídeo, música ou entra numa chamada). Espera 40 s pela ordem seguinte e acaba com «obrigado», «é tudo», «podes ir»,
+    «para de ouvir», «até já» (`isGoodbye`: «Até já.»).
+  - **Tempo para falar**: acaba ao fim de 1,8 s calado, ou 3 s se a frase ficou em «e/o/que/para…». A voz alta também
+    conta como fala. Máximo 40 s. Na palavra «Jarvis», a pílula abre ao ouvir o nome e mostra a frase enquanto ele fala, e
+    a frase só vai quando ele se cala (1,6 s / 2,8 s, máximo 30 s); antes ia logo com o pedaço que tinha («abre o…»).
+    `JarvisWake.drop()` larga-a se a pílula fechar.
 
 ### Mensagens (21 out, pedido do Marco)
 

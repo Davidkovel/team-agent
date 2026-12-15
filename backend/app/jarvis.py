@@ -21,6 +21,7 @@ import re
 import unicodedata
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote_plus
 
 HOME = Path.home() / ".team-agent" / "jarvis"
 CONTACTS = HOME / "contacts.json"
@@ -107,15 +108,82 @@ FAST = (
      lambda m, t: {"say": f"São {datetime.now().strftime('%H:%M').replace(':', ' e ')}.", "actions": []}),
     (re.compile(r"^(bloqueia|tranca|fecha)( o)? (mac|computador|ecra|pc)$"), lambda m, t: {"say": "", "actions": [{"type": "lock"}]}),
 )
+PLAYPAUSE = re.compile(r"^(pausa|pausar|pause|poe em pausa|continua|retoma|play|resume|da play|toca)( o video| no video| isso| isto)?$")
+VIDEO_HERE = re.compile(r"youtube|netflix|vimeo|twitch|prime video|disney\+|max\.com", re.I)
 WEATHER = re.compile(r"\b(tempo|previsao|chover|chove|chuva|temperatura|graus|calor|frio|sol|weather|meteorologia)\b")
 WEATHER_NOT = re.compile(r"\b(perder tempo|quanto tempo|a tempo|ao mesmo tempo|tempo real|tempo livre|(tenho|tens|tem|temos|sem|mais|pouco|muito|o meu|todo o) tempo)\b")
 
 
-def fast(text: str) -> dict | None:
-    """The orders that need no AI, understood here in a millisecond. None: the brain decides."""
-    t = fold(text)
-    if not t or len(t) > 90:
+def fast(text: str, here: str = "", last: dict | None = None, pages: dict | None = None) -> dict | None:
+    """The orders that need no AI, understood here in a millisecond. None: the brain decides.
+
+    `here` is what the Mac says is in front («app à frente: Google Chrome; página: …»), `last` the scroll still going or
+    just done (for «mais», «para»), `pages` the Hub's pages (for «abre as tarefas»)."""
+    t = fold(text).replace("you tube", "youtube")
+    out = _fast(t, here, last, pages)
+    for a in (out or {}).get("actions", []):   # his own words back, with their accents and capitals
+        for key in ("query", "text"):
+            if a.get(key) and a["type"] in ("search", "youtube", "type", "click"):
+                mine = restore(text, a[key])
+                if a["type"] != "type":
+                    mine = mine.strip(" ?!.,;:«»\"'")
+                out["show"] = (out.get("show") or "").replace(a[key], mine)
+                a[key] = mine
+        if a["type"] == "open_url" and "search_query=" in a.get("url", ""):
+            q = a["url"].split("search_query=", 1)[1].replace("+", " ")
+            mine = restore(text, q).strip(" ?!.,;:«»\"'")
+            out["show"] = (out.get("show") or "").replace(q, mine)
+            a["url"] = "https://www.youtube.com/results?search_query=" + quote_plus(mine)
+    return out
+
+
+def restore(original: str, folded: str) -> str:
+    """The words of `original` that fold to `folded`: «preco do bitcoin» → «preço do Bitcoin». Not found: `folded`."""
+    toks = (original or "").split()
+    keys = [fold(w) for w in toks]
+    for i in range(len(toks)):
+        for j in range(i + 1, len(toks) + 1):
+            got = " ".join(k for k in keys[i:j] if k)
+            if got == folded:
+                return " ".join(toks[i:j])
+            if len(got) > len(folded):
+                break
+    return folded
+
+
+def _fast(t: str, here: str, last: dict | None, pages: dict | None) -> dict | None:
+    if not t or len(t) > 140:
         return None
+    if last:
+        out = _follow_scroll(t, last)
+        if out is not None:
+            return out
+    parts = re.split(r" e (?:depois |a seguir |logo )?(?=(?:abre|vai|entra|pesquisa|procura|poe|desce|sobe|fecha|minimiza|clica|carrega|escreve)\b)", t)
+    if len(parts) > 1:   # «abre o Chrome e vai ao YouTube»: every part a quick order, or the brain takes the lot
+        done = [_one(p, here, pages) for p in parts]
+        if all(done):
+            return {"say": "", "show": " · ".join(d.get("show") or "" for d in done).strip(" ·"), "listen": done[-1].get("listen", False),
+                    "actions": [a for d in done for a in d["actions"]]}
+        return None
+    return _one(t, here, pages) if len(t) <= 90 else None
+
+
+def _one(t: str, here: str, pages: dict | None) -> dict | None:
+    if _scrollable(here) or SCROLL_WORD.search(t):
+        out = _scroll(t, scrollable=_scrollable(here))
+        if out is not None:
+            return out
+        if _scrollable(here) and BACK.match(t):   # «volta atrás» in Chrome is the page before, not the song before
+            return _hands([{"type": "keys", "combo": "cmd+left"}], "← Página anterior")
+    m = ORD_ONLY.match(t)
+    if m:   # «abre o segundo»: on YouTube the second video; anywhere else the brain reads the screen
+        if not VIDEO_HERE.search(here or ""):
+            return None
+        word = m.group(1) + "o"
+        n = ORD[word]
+        return _hands([{"type": "click", "what": "video", "nth": n, "web": ""}], "▶ O vídeo" if n == 0 else f"▶ O {ORD_SAY[word]} vídeo")
+    if PLAYPAUSE.match(t) and VIDEO_HERE.search(here or ""):   # a video in front: «pausa» is the video, not Spotify
+        return _hands([{"type": "media"}], "⏯ Vídeo")
     for rx, make in FAST:
         m = rx.search(t)
         if m:
@@ -123,7 +191,366 @@ def fast(text: str) -> dict | None:
     if WEATHER.search(t) and not WEATHER_NOT.search(t) and len(t.split()) <= 12 and not re.search(r"\b(manda|envia|mensagem|email|e mail)\b", t):
         day = 2 if "depois de amanha" in t else 1 if "amanha" in t else 0
         return {"say": "", "actions": [{"type": "weather", "day": day}]}
+    return hands(t, pages)
+
+
+# ----------------------------------------------------------------------------------- the hands, with no AI either
+# 15 Dec, David, after a video of an assistant driving a PC live (pause the game, open Chrome, YouTube, «scroll down a
+# bit... more... keep going until I tell you to stop», open this video): «quando lhe digo para abrir alguma coisa ele diz
+# que tem um erro... eu não quero nenhum delay... se eu te mandar fazer alguma tarefa eu quero vê-la tu a fazeres».
+# Opening, searching, scrolling, clicking and closing are understood here in a millisecond and the Mac does them on the
+# screen, where he sees the mouse go and the page move (mac/jarvis_hands.swift). Only what these rules don't know goes
+# to the brain. `show` is the line the pill shows while it works; nothing is said out loud.
+GMAIL = "https://mail.google.com"
+SITES = {   # what he says, folded → (the name on the pill, the page)
+    "youtube": ("YouTube", "https://www.youtube.com"), "yt": ("YouTube", "https://www.youtube.com"),
+    "gmail": ("Gmail", GMAIL), "email": ("Gmail", GMAIL), "e mail": ("Gmail", GMAIL), "emails": ("Gmail", GMAIL),
+    "e mails": ("Gmail", GMAIL), "mail": ("Gmail", GMAIL), "mails": ("Gmail", GMAIL), "correio": ("Gmail", GMAIL),
+    "caixa de correio": ("Gmail", GMAIL), "caixa de entrada": ("Gmail", GMAIL), "inbox": ("Gmail", GMAIL),
+    "google": ("Google", "https://www.google.com"), "instagram": ("Instagram", "https://www.instagram.com"),
+    "insta": ("Instagram", "https://www.instagram.com"), "facebook": ("Facebook", "https://www.facebook.com"),
+    "tiktok": ("TikTok", "https://www.tiktok.com"), "tik tok": ("TikTok", "https://www.tiktok.com"),
+    "twitter": ("X", "https://x.com"), "netflix": ("Netflix", "https://www.netflix.com"),
+    "github": ("GitHub", "https://github.com"), "git hub": ("GitHub", "https://github.com"),
+    "etsy": ("Etsy", "https://www.etsy.com/your/shops/me/dashboard"), "amazon": ("Amazon", "https://www.amazon.es"),
+    "linkedin": ("LinkedIn", "https://www.linkedin.com"), "reddit": ("Reddit", "https://www.reddit.com"),
+    "twitch": ("Twitch", "https://www.twitch.tv"), "drive": ("Google Drive", "https://drive.google.com"),
+    "google drive": ("Google Drive", "https://drive.google.com"), "google docs": ("Google Docs", "https://docs.google.com"),
+    "google maps": ("Google Maps", "https://maps.google.com"), "maps": ("Google Maps", "https://maps.google.com"),
+    "mapa": ("Google Maps", "https://maps.google.com"), "chatgpt": ("ChatGPT", "https://chatgpt.com"),
+    "chat gpt": ("ChatGPT", "https://chatgpt.com"), "canva": ("Canva", "https://www.canva.com"),
+    "higgsfield": ("Higgsfield", "https://higgsfield.ai"), "vinted": ("Vinted", "https://www.vinted.pt"),
+    "olx": ("OLX", "https://www.olx.pt"), "booking": ("Booking", "https://www.booking.com"),
+    "outlook": ("Outlook", "https://outlook.live.com"), "hotmail": ("Outlook", "https://outlook.live.com"),
+    "pinterest": ("Pinterest", "https://www.pinterest.com"), "printify": ("Printify", "https://printify.com/app/dashboard"),
+    "shopify": ("Shopify", "https://admin.shopify.com"), "tradingview": ("TradingView", "https://www.tradingview.com"),
+    "trading view": ("TradingView", "https://www.tradingview.com"), "binance": ("Binance", "https://www.binance.com"),
+    "noticias": ("Google Notícias", "https://news.google.com"), "tradutor": ("Tradutor", "https://translate.google.com"),
+    "google tradutor": ("Tradutor", "https://translate.google.com"), "google calendar": ("Google Calendar", "https://calendar.google.com"),
+    "whatsapp web": ("WhatsApp Web", "https://web.whatsapp.com"), "google fotos": ("Google Fotos", "https://photos.google.com"),
+    "dexscreener": ("DEX Screener", "https://dexscreener.com"), "spotify web": ("Spotify", "https://open.spotify.com"),
+}
+APPS = {    # what he says, folded → (the app on the Mac, the page if the app isn't there)
+    "chrome": ("Google Chrome", ""), "google chrome": ("Google Chrome", ""), "browser": ("Google Chrome", ""),
+    "navegador": ("Google Chrome", ""), "internet": ("Google Chrome", ""), "safari": ("Safari", ""),
+    "spotify": ("Spotify", "https://open.spotify.com"), "whatsapp": ("WhatsApp", "https://web.whatsapp.com"),
+    "finder": ("Finder", ""), "notas": ("Notes", ""), "bloco de notas": ("Notes", ""), "notes": ("Notes", ""),
+    "calendario": ("Calendar", "https://calendar.google.com"), "agenda": ("Calendar", "https://calendar.google.com"),
+    "definicoes": ("System Settings", ""), "configuracoes": ("System Settings", ""), "preferencias": ("System Settings", ""),
+    "definicoes do sistema": ("System Settings", ""), "terminal": ("Terminal", ""), "steam": ("Steam", ""),
+    "discord": ("Discord", "https://discord.com/app"), "telegram": ("Telegram", "https://web.telegram.org"),
+    "musica": ("Music", ""), "apple music": ("Music", ""), "fotos": ("Photos", ""), "mensagens": ("Messages", ""),
+    "imessage": ("Messages", ""), "facetime": ("FaceTime", ""), "app store": ("App Store", ""),
+    "calculadora": ("Calculator", ""), "lembretes": ("Reminders", ""), "relogio": ("Clock", ""), "preview": ("Preview", ""),
+    "pre visualizacao": ("Preview", ""), "capcut": ("CapCut", "https://www.capcut.com"), "vs code": ("Visual Studio Code", ""),
+    "vscode": ("Visual Studio Code", ""), "visual studio code": ("Visual Studio Code", ""), "cursor": ("Cursor", ""),
+    "slack": ("Slack", "https://app.slack.com"), "zoom": ("zoom.us", "https://zoom.us"), "notion": ("Notion", "https://www.notion.so"),
+    "obsidian": ("Obsidian", ""), "word": ("Microsoft Word", ""), "excel": ("Microsoft Excel", ""),
+    "powerpoint": ("Microsoft PowerPoint", ""), "claude": ("Claude", "https://claude.ai"), "mail app": ("Mail", ""),
+    "app do mail": ("Mail", ""), "apple mail": ("Mail", ""), "quicktime": ("QuickTime Player", ""), "imovie": ("iMovie", ""),
+    "garageband": ("GarageBand", ""), "final cut": ("Final Cut Pro", ""), "photoshop": ("Photoshop", ""),
+    "premiere": ("Premiere Pro", ""), "after effects": ("After Effects", ""), "illustrator": ("Illustrator", ""),
+    "lightroom": ("Lightroom", ""), "davinci": ("DaVinci Resolve", ""), "davinci resolve": ("DaVinci Resolve", ""),
+    "obs": ("OBS", ""), "minecraft": ("Minecraft", ""), "roblox": ("Roblox", "https://www.roblox.com"),
+    "roblox studio": ("RobloxStudio", ""), "epic games": ("Epic Games Launcher", ""), "vlc": ("VLC", ""),
+    "metatrader": ("MetaTrader 5", ""), "mt5": ("MetaTrader 5", ""), "textedit": ("TextEdit", ""), "contactos": ("Contacts", ""),
+    "monitor de atividade": ("Activity Monitor", ""), "photo booth": ("Photo Booth", ""), "camara": ("Photo Booth", ""),
+    "mapas": ("Maps", ""), "livros": ("Books", ""), "podcasts": ("Podcasts", ""), "atalhos": ("Shortcuts", ""),
+    "pages": ("Pages", ""), "numbers": ("Numbers", ""), "keynote": ("Keynote", ""), "freeform": ("Freeform", ""),
+    "espelhar iphone": ("iPhone Mirroring", ""), "iphone": ("iPhone Mirroring", ""),
+}
+HUB_WORDS = {"hub", "o hub", "widget", "agente amg", "painel"}
+NOT_HUB = {"mensagens", "emails", "etsy", "vinted", "fotos"}   # these are apps and sites first
+BROWSERS = {"chrome": "Google Chrome", "google chrome": "Google Chrome", "safari": "Safari", "firefox": "Firefox",
+            "arc": "Arc", "brave": "Brave Browser", "edge": "Microsoft Edge"}
+
+FILL = re.compile(r"^(?:no|na|nos|nas|ao|aos|a|as|o|os|do|da|de|para|pro|pra|em|um|uma|me|la|ai|ali|meu|minha|meus|minhas|"
+                  r"teu|tua|aquele|aquela|este|esta|esse|essa|isto|isso|site|pagina|app|aplicacao|programa|jogo)\s+")
+TAIL = re.compile(r"(?:\s+(?:por favor|se faz favor|faz favor|se fazes favor|pf|agora|ja|rapido|depressa|para mim|pra mim|ai|"
+                  r"la|aqui|outra vez|de novo|no mac|no computador|no pc|obrigado))+$")
+VIA = re.compile(r"\s+(?:no|na|pelo|com o|com a|em) (chrome|google chrome|safari|firefox|arc|brave|edge)$")
+BRAIN_WORDS = re.compile(r"\b(ficheiro|ficheiros|pasta|documento|projeto|tarefa|tarefas da|plano|conta|encomenda|pedido|"
+                         r"fatura|contrato|relatorio|pdf|cliente|clientes|proposta|ultimo|ultima|ultimos|novo|nova|sobre|que|"
+                         r"com|onde|quando|porque|como|qual)\b")
+OPEN = re.compile(r"^(abre|abrir|abra|abre me|abreme|open|lanca|inicia|iniciar|arranca|mostra me|mostra|entra|entrar|vai|ir|"
+                  r"leva me|go to|go)\b\s*(.*)$")
+GENERIC = {"abre", "abrir", "abra", "abre me", "abreme", "open", "lanca", "inicia", "iniciar"}
+SEARCH = re.compile(r"^(?:pesquisa|pesquisar|pesquise|procura|procurar|procure|busca|buscar|googla|search|pesquisa me|"
+                    r"procura me)(?: no google| na net| na internet| no browser| no chrome| na web)?(?: (?:por|sobre|pelo|pela|o|a|os|as|um|uma))? (.+)$")
+SEARCH_NOT = re.compile(r"\b(email|emails|e mail|e mails|mail|mails|ficheiro|ficheiros|pasta|tarefa|tarefas|memoria|hub|"
+                        r"whatsapp|mensagem|mensagens|contacto|contactos|cliente|clientes|leads|computador|mac|disco)\b")
+SEARCH_TAIL = re.compile(r"\s+(?:no google|na net|na internet|na web|no browser|no chrome)$")
+YT_PLAY = {"poe", "mete", "toca", "reproduz", "play", "da play a", "da play em", "quero ver", "ve", "ver", "mostra", "mostra me"}
+YT_SEARCH = {"procura", "procurar", "pesquisa", "pesquisar", "busca", "search", "procura me", "pesquisa me"}
+YT_VERB = re.compile(r"^(abre|abrir|abra|abre me|vai|entra|mostra me|mostra|poe|mete|toca|reproduz|play|da play a|da play em|"
+                     r"quero ver|ve|ver|procura me|procura|procurar|pesquisa me|pesquisa|pesquisar|busca|search|open|go to|go|leva me)\b\s*")
+YT_WHAT = re.compile(r"^(?:(?:um|uma|o|a|os|as|uns|umas)\s+)?(?:(?:video|videos|musica|musicas|cancao|clip|trailer)\s+)?"
+                     r"(?:(?:de|do|da|dos|das|sobre|com)\s+)?")
+ORD = {"primeiro": 0, "1": 0, "um": 0, "este": 0, "esse": 0, "aquele": 0, "segundo": 1, "2": 1, "terceiro": 2, "3": 2,
+       "quarto": 3, "4": 3, "quinto": 4, "5": 4, "sexto": 5, "6": 5, "ultimo": -1}
+ORD_SAY = {"segundo": "segundo", "2": "segundo", "terceiro": "terceiro", "3": "terceiro", "quarto": "quarto", "4": "quarto",
+           "quinto": "quinto", "5": "quinto", "sexto": "sexto", "6": "sexto", "ultimo": "último"}
+ORD_ONLY = re.compile(r"^(?:abre|abrir|abra|clica|clicar|clique|carrega|carregar|entra|poe|mete|ve|ver|toca)(?: me)?"
+                      r"(?: (?:em|no|na|o|a))* (primeir|segund|terceir|quart|quint|sext|ultim)[oa](?: (?:ai|ali|aqui|de cima))?$")
+VIDEO = re.compile(r"^(?:abre|abrir|abra|clica|clicar|carrega|entra|poe|mete|ve|ver|da play|play|toca)(?: me)?"
+                   r"(?: (?:em|no|na|nesse|neste|nessa|nesta|esse|este|essa|esta|aquele|aquela|o|a|um|uma))*"
+                   r"(?: (primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo|1|2|3|4|5|6))?(?: (?:o|a))?"
+                   r" ?(?:video|short|resultado)(?: (?:do|no|ao|em) youtube| ai| ali| aqui| de cima| em cima| que (?:esta|ta) ai)?$")
+KEYNAMES = {"enter": "return", "return": "return", "escape": "esc", "esc": "esc", "espaco": "space", "barra de espaco": "space",
+            "tab": "tab", "tabulador": "tab", "delete": "delete", "apagar": "delete", "backspace": "delete",
+            "seta para baixo": "down", "seta para cima": "up", "seta para a direita": "right", "seta para a esquerda": "left"}
+KEY = re.compile(r"^(?:faz|da|carrega no|carrega na|carrega em|carrega|prime|primir|tecla)? ?(enter|return|escape|esc|espaco|"
+                 r"barra de espaco|tab|tabulador|delete|backspace|seta para baixo|seta para cima|seta para a direita|seta para a esquerda)$")
+CLICK = re.compile(r"^(?:clica|clicar|clique|carrega|carregar|prime|seleciona|selecionar)(?: (?:em|no|na|nos|nas|sobre|o|a|os|as|"
+                   r"botao|link|opcao))* (.+)$")
+TYPE = re.compile(r"^(?:escreve|escrever|escreva|digita|digitar|type)(?: (?:ai|aqui|la|isto))?:? (.+)$")
+TYPE_NOT = re.compile(r"^(?:uma |um |a |o )?(?:mensagem|email|e mail|mail|carta|post|legenda|artigo|resposta|texto|"
+                      r"ao |a |para |pro |pra )")
+CLOSE = re.compile(r"^(?:fecha|fechar|feche|fecha me|sai|sair|encerra|encerrar|quit|close|mata|termina)(?: (?:do|da|de|o|a|os|"
+                   r"as|me|esse|essa|este|esta|isso|isto|ai))*\s*(.*)$")
+HIDE = re.compile(r"^(?:minimiza|minimizar|minimize|esconde|esconder|hide|oculta)(?: (?:o|a|me|isto|isso|esta|este|essa|esse|"
+                  r"da frente|daqui))*\s*(.*)$")
+FRONT_WORDS = {"", "jogo", "app", "aplicacao", "programa", "aplicativo", "janela", "isto", "isso", "tudo isto"}
+TABS = re.compile(r"\b(separador|separadores|aba|abas|tab|tabs)\b")
+BACK = re.compile(r"^(?:volta|voltar|vai|recua|recuar)(?: (?:para|pra))? (?:atras|tras)$|^pagina anterior$|^go back$|^back$")
+FORWARD = re.compile(r"^(?:avanca|avancar|pagina seguinte|go forward|forward)$")
+RELOAD = re.compile(r"^(?:recarrega|recarregar|atualiza a pagina|atualiza isto|refresh|reload|faz refresh)(?: a pagina| isto)?$")
+FULL = re.compile(r"^(?:poe|mete|faz|abre)?(?: (?:o video|isto|a janela))? ?(?:em )?(?:ecra inteiro|ecra cheio|full screen|"
+                  r"fullscreen|tela cheia|ecra completo)(?: o video)?$|^(?:sai do|tira o) (?:ecra inteiro|ecra cheio|full screen)$")
+PAUSE_GAME = re.compile(r"^(?:pausa|para|poe em pausa|pausar)(?: o)? jogo$")
+VIDEO_TOGGLE = re.compile(r"^(?:pausa|para|poe em pausa|pausar|continua|retoma|play|da play|tira a pausa|despausa)"
+                          r"(?: (?:ao|o|no|a))? video$")
+
+SCROLL_WORD = re.compile(r"\b(scroll|scrolla|scrol|rola|rolar|pagina para|para baixo|pra baixo|para cima|pra cima)\b")
+S_DOWN = re.compile(r"\b(desce|descer|desca|descendo|baixo|abaixo|down|fundo|fim)\b")
+S_UP = re.compile(r"\b(sobe|subir|suba|subindo|cima|acima|up|topo|inicio|principio|comeco)\b")
+S_START = re.compile(r"^(?:desce|descer|desca|descendo|sobe|subir|suba|subindo|rola|rolar|scroll|scrolla|faz scroll|faz um scroll|faz um "
+                     r"bocado de scroll|vai|volta|anda|continua|mais|um pouco|um bocado|um bocadinho|para|pra|ate|leva me|"
+                     r"go|keep|puxa|scroll down|scroll up)\b")
+S_NOT = re.compile(r"\b(volume|som|musica|preco|precos|temperatura|bitcoin|acoes|mercado|graus|nivel|brilho|luz)\b")
+S_KEEP = re.compile(r"\b(continua|continuar|descendo|subindo|sem parar|ate eu|ate te|ate que|keep|devagar|devagarinho|lentamente|automatico)\b")
+S_SMALL = re.compile(r"\b(pouco|pouquinho|bocado|bocadinho|ligeiramente|little|bit)\b")
+S_BIG = re.compile(r"\b(muito|bastante|lot|tanto)\b")
+S_TOP = re.compile(r"\b(topo|inicio|principio|comeco|cima de tudo|ate cima|ate acima|tudo para cima|all the way)\b")
+S_END = re.compile(r"\b(fundo|fim|final|ate baixo|ate abaixo|tudo para baixo)\b")
+STOP_SCROLL = re.compile(r"^(?:para|pare|parar|chega|stop|basta)(?: (?:de|com|o|a|esse|este|isso|isto))* (?:descer|subir|rolar|"
+                         r"scroll|scrollar|scrolar|andar|mexer|deslizar)(?: (?:a|na) pagina)?$")
+STOP = re.compile(r"\b(para|pare|parar|pára|chega|stop|basta|pronto|ja esta|esta bom|ok)\b")
+MORE = re.compile(r"^(?:mais|more|outra vez|again|de novo|mais um (?:pouco|bocado|bocadinho)|um bocado mais|um pouco mais|"
+                  r"mais (?:um )?(?:pouco|bocado|bocadinho)|ainda mais|continua|continua a (?:descer|subir)|keep going|"
+                  r"mais (?:para|pra) (?:baixo|cima)|mais abaixo|mais acima)(?: (?:mais|more))*$")
+FASTER = re.compile(r"\b(mais rapido|mais depressa|acelera|faster)\b")
+SLOWER = re.compile(r"\b(mais devagar|mais lento|abranda|slower)\b")
+SCROLL_SHOW = {("down", "small"): "↓ Um bocado para baixo", ("down", "page"): "↓ A descer", ("down", "big"): "↓ A descer",
+               ("down", "end"): "↓ Até ao fim", ("down", "keep"): "↓ A descer… diz «para»", ("up", "small"): "↑ Um bocado para cima",
+               ("up", "page"): "↑ A subir", ("up", "big"): "↑ A subir", ("up", "top"): "↑ Para o topo",
+               ("up", "keep"): "↑ A subir… diz «para»"}
+
+
+def _hands(actions: list[dict], show: str, listen: bool = False) -> dict:
+    return {"say": "", "show": show, "listen": listen, "actions": actions}
+
+
+def _scrollable(here: str) -> bool:
+    """The Mac is in front of something that scrolls: an app is in front and it isn't the music."""
+    return "app à frente:" in (here or "") and not re.search(r"app à frente: (Spotify|Music|Música)\b", here)
+
+
+def _scroll(t: str, scrollable: bool) -> dict | None:
+    """«desce um bocado», «vai para o topo», «continua a descer até eu dizer para parar»."""
+    if STOP_SCROLL.match(t):
+        return _hands([{"type": "scroll", "amount": "stop"}], "Parei")
+    if S_NOT.search(t) or len(t.split()) > 12 or not S_START.match(t):
+        return None
+    down, up = S_DOWN.search(t), S_UP.search(t)
+    if bool(down) == bool(up):
+        return None
+    if not scrollable and t in ("desce", "sobe", "desce um pouco", "sobe um pouco"):   # with the music in front: the volume
+        return None
+    d = "up" if up else "down"
+    if up and S_TOP.search(t):
+        amount = "top"
+    elif down and S_END.search(t):
+        amount = "end"
+    elif S_KEEP.search(t):
+        amount = "keep"
+    elif S_SMALL.search(t):
+        amount = "small"
+    elif S_BIG.search(t):
+        amount = "big"
+    else:
+        amount = "page"
+    # after a scroll he usually says «mais» or «para»: the pill stays listening for it
+    return _hands([{"type": "scroll", "dir": d, "amount": amount}], SCROLL_SHOW.get((d, amount), "↓ A descer"), listen=True)
+
+
+def _follow_scroll(t: str, last: dict) -> dict | None:
+    """Right after a scroll: «mais», «mais um bocado», «para», «mais rápido»."""
+    d, amount = last.get("dir", "down"), last.get("amount", "page")
+    if amount == "keep" and len(t.split()) <= 6:
+        if FASTER.search(t):
+            return _hands([{"type": "scroll", "speed": 1}], "Mais rápido", listen=True)
+        if SLOWER.search(t):
+            return _hands([{"type": "scroll", "speed": -1}], "Mais devagar", listen=True)
+        if STOP.search(t):
+            return _hands([{"type": "scroll", "amount": "stop"}], "Parei")
+    if MORE.match(t):
+        again = "keep" if S_KEEP.search(t) else "small" if S_SMALL.search(t) else "page" if amount in ("keep", "top", "end") else amount
+        if "cima" in t:
+            d = "up"
+        elif "baixo" in t or "abaixo" in t:
+            d = "down"
+        return _hands([{"type": "scroll", "dir": d, "amount": again}], SCROLL_SHOW.get((d, again), "↓ A descer"), listen=True)
+    if STOP.search(t) and len(t.split()) <= 3:   # nothing is moving: not the music's pause either
+        return _hands([], "Ok")
     return None
+
+
+def _strip(name: str) -> str:
+    name = TAIL.sub("", name).strip()
+    while True:
+        cut = FILL.sub("", name, count=1)
+        if cut == name:
+            return name
+        name = cut
+
+
+def _target(name: str, pages: dict | None) -> dict | None:
+    """«o YouTube», «o meu e-mail», «o Spotify», «as tarefas»: a page, an app or the Hub."""
+    if name in SITES:
+        label, url = SITES[name]
+        return {"type": "open_url", "url": url, "label": label}
+    if name in APPS:
+        app, web = APPS[name]
+        return {"type": "open_app", "name": app, "web": web, "label": app}
+    if name in HUB_WORDS or name.replace(" do hub", "").replace(" no hub", "") in HUB_WORDS:
+        return {"type": "hub", "page": "home", "label": "Hub"}
+    bare = re.sub(r"\s+(?:do|no) hub$", "", name)
+    for slug, label in (pages or {}).items():
+        if (bare == slug or bare == fold(label)) and (bare != name or bare not in NOT_HUB):
+            return {"type": "hub", "page": slug, "label": label}
+    return None
+
+
+def _open(verb: str, rest: str, pages: dict | None) -> dict | None:
+    browser = ""
+    m = VIA.search(rest)
+    if m:
+        browser, rest = BROWSERS[m.group(1)], rest[:m.start()]
+    name = _strip(rest)
+    if re.fullmatch(r"(primeir|segund|terceir|quart|quint|sext|ultim)[oa]s?|esse|este|essa|esta|isso|isto|aquilo", name):
+        return None   # «abre o segundo» away from YouTube: the brain reads the screen, there is no app called «Segundo»
+    if not name:
+        return None
+    target = _target(name, pages)
+    if target is None and browser and name in BROWSERS:
+        target = {"type": "open_app", "name": BROWSERS[name], "web": "", "label": BROWSERS[name]}
+    if target is None:
+        words = name.split()
+        if (verb not in GENERIC or not 1 <= len(words) <= 3 or BRAIN_WORDS.search(name) or re.search(r"\d{3,}", name)
+                or re.search(r"\b(do|da|dos|das|de|ao|aos|para|pro|pra|e)\b", name)):
+            return None
+        label = " ".join(w if len(w) <= 3 and w.isupper() else w.capitalize() for w in words)
+        target = {"type": "open", "name": label, "label": label}   # the Mac looks for the app, then for the site
+    if browser and target["type"] == "open_url":
+        target["app"] = browser
+    label = target.pop("label")
+    return _hands([target], f"A abrir {label}")
+
+
+def _youtube(t: str) -> dict | None:
+    """«põe o último do MrBeast no YouTube», «pesquisa receitas no YouTube», «vai ao YouTube»."""
+    rest = " ".join(re.sub(r"\b(?:no|do|ao|em|pelo|para o|pro|pra|o|a|na) youtube\b|\byoutube\b", " ", t).split())
+    m = YT_VERB.match(rest)
+    verb = m.group(1) if m else ""
+    rest = _strip(rest[m.end():] if m else rest)
+    video = bool(re.match(r"^(?:(?:um|uma|o|a|os|as)\s+)?(?:video|videos|musica|clip|trailer)\b", rest))
+    rest = _strip(YT_WHAT.sub("", rest, count=1))
+    if not rest or rest in ("video", "videos"):
+        return _hands([{"type": "open_url", "url": "https://www.youtube.com"}], "A abrir YouTube")
+    q = rest[:120]
+    if verb in YT_SEARCH or (not video and verb not in YT_PLAY):
+        url = "https://www.youtube.com/results?search_query=" + re.sub(r"\s+", "+", q)
+        return _hands([{"type": "open_url", "url": url}], f"YouTube: «{q}»")
+    return _hands([{"type": "youtube", "query": q}], f"YouTube: «{q}»")
+
+
+def hands(t: str, pages: dict | None = None) -> dict | None:
+    """Open, search, YouTube, click, type, close, minimize, tabs: the orders the Mac's hands do with no AI."""
+    if TABS.search(t) and len(t.split()) <= 8 and "tabela" not in t:
+        if re.search(r"\b(novo|nova|new|abre|abrir)\b", t):
+            return _hands([{"type": "keys", "combo": "cmd+t"}], "Separador novo")
+        if re.search(r"\b(fecha|fechar|close)\b", t):
+            return _hands([{"type": "keys", "combo": "cmd+w"}], "Fechei o separador")
+        if re.search(r"\b(anterior|atras|previous|esquerda)\b", t):
+            return _hands([{"type": "keys", "combo": "ctrl+shift+tab"}], "← Separador anterior")
+        n = next((ORD[w] for w in t.split() if w in ORD and w not in ("um", "este", "esse", "aquele")), None)
+        if n is not None:
+            return _hands([{"type": "keys", "combo": "cmd+9" if n < 0 else f"cmd+{min(n + 1, 8)}"}], "Separador")
+        if re.search(r"\b(proximo|seguinte|next|muda|troca|direita|outro|outra|passa)\b", t):
+            return _hands([{"type": "keys", "combo": "ctrl+tab"}], "Separador seguinte →")
+        return None
+    if FORWARD.match(t):
+        return _hands([{"type": "keys", "combo": "cmd+right"}], "Página seguinte →")
+    if RELOAD.match(t):
+        return _hands([{"type": "keys", "combo": "cmd+r"}], "A recarregar")
+    if FULL.match(t):
+        return _hands([{"type": "fullscreen"}], "Ecrã inteiro")
+    if PAUSE_GAME.match(t):
+        return _hands([{"type": "keys", "combo": "esc"}], "Pausa")
+    if VIDEO_TOGGLE.match(t):
+        return _hands([{"type": "media"}], "⏯ Vídeo")
+    m = KEY.match(t)
+    if m:
+        return _hands([{"type": "keys", "combo": KEYNAMES[m.group(1)]}], m.group(1).capitalize())
+    m = VIDEO.match(t)
+    if m:
+        n = ORD.get(m.group(1) or "primeiro", 0)
+        return _hands([{"type": "click", "what": "video", "nth": n, "web": "https://www.youtube.com"}],
+                      "▶ O vídeo" if n == 0 else f"▶ O {ORD_SAY.get(m.group(1), m.group(1))} vídeo")
+    if "youtube" in t and len(t.split()) <= 16:
+        out = _youtube(t)
+        if out is not None:
+            return out
+    m = SEARCH.match(t)
+    if m and not SEARCH_NOT.search(m.group(1)):
+        q = SEARCH_TAIL.sub("", TAIL.sub("", m.group(1))).strip()
+        if q:
+            return _hands([{"type": "search", "query": q}], f"Google: «{q}»")
+    m = HIDE.match(t)
+    if m:
+        name = _strip(m.group(1))
+        if name in FRONT_WORDS:
+            return _hands([{"type": "hide"}], "Minimizei")
+        if name in APPS and len(name.split()) <= 3:
+            return _hands([{"type": "hide", "name": APPS[name][0]}], f"Escondi {APPS[name][0]}")
+        return None
+    m = CLOSE.match(t)
+    if m and not t.startswith(("sai ", "sair ")) or (m and re.match(r"^(?:sai|sair) (?:do|da|de)\b", t)):
+        name = _strip(m.group(1))
+        if name in ("", "janela", "isto", "isso", "pagina", "esta pagina") or name in SITES:
+            return _hands([{"type": "keys", "combo": "cmd+w"}], "Fechei")
+        if name in FRONT_WORDS:
+            return _hands([{"type": "quit_app"}], "A fechar")
+        if name in APPS:
+            return _hands([{"type": "quit_app", "name": APPS[name][0]}], f"A fechar {APPS[name][0]}")
+        if 1 <= len(name.split()) <= 3 and not BRAIN_WORDS.search(name) and name not in ("tudo", "todas", "todas as apps"):
+            label = " ".join(w.capitalize() for w in name.split())
+            return _hands([{"type": "quit_app", "name": label}], f"A fechar {label}")
+        return None
+    m = TYPE.match(t)
+    if m and not TYPE_NOT.match(m.group(1)):
+        return _hands([{"type": "type", "text": m.group(1)}], "A escrever…")   # the router puts back his own words
+    m = CLICK.match(t)
+    if m and m.group(1) not in KEYNAMES:
+        what = _strip(m.group(1))
+        if what and len(what.split()) <= 6:
+            return _hands([{"type": "click", "text": what}], f"A clicar em «{what}»")
+    m = OPEN.match(t)
+    if m:
+        return _open(m.group(1), m.group(2), pages)
+    return None
+
 
 
 # ------------------------------------------------------------------------------------------------------- the weather
@@ -246,7 +673,7 @@ def first_name(c: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------- the brain's answer
 ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "note",
-           "weather", "lock"}
+           "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen"}
 
 
 def parse(raw: str) -> dict:
@@ -261,7 +688,10 @@ def parse(raw: str) -> dict:
     if not isinstance(out, dict):
         return {"say": " ".join((raw or "").split())[:600] or "Não percebi. Podes repetir?", "listen": False, "actions": []}
     acts = [a for a in (out.get("actions") or []) if isinstance(a, dict) and a.get("type") in ACTIONS]
-    return {"say": str(out.get("say") or "").strip()[:600], "listen": bool(out.get("listen")), "actions": acts[:4]}
+    say = str(out.get("say") or "").strip()[:600]
+    # a question waits for the answer, even when the brain forgets to say so
+    return {"say": say, "listen": bool(out.get("listen")) or say.endswith("?"), "actions": acts[:6],
+            "show": str(out.get("show") or "").strip()[:80]}
 
 
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")

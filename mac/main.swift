@@ -172,6 +172,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     var codeHotKey: EventHotKeyRef?
     var jarvisHotKey: EventHotKeyRef?
+    var sectionHotKey: EventHotKeyRef?
+
+    /// O código da tecla que escreve `ch` sem modificadores no teclado em uso (nil se nenhuma).
+    func keyCode(for ch: String) -> UInt32? {
+        guard let src = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let ptr = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
+        return data.withUnsafeBytes { raw -> UInt32? in
+            guard let layout = raw.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return nil }
+            for code in 0..<UInt16(128) {
+                var dead: UInt32 = 0
+                var chars = [UniChar](repeating: 0, count: 4)
+                var len = 0
+                let r = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+                                       OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &len, &chars)
+                if r == noErr, len > 0, String(utf16CodeUnits: chars, count: len) == ch { return UInt32(code) }
+            }
+            return nil
+        }
+    }
 
     /// O Option duas vezes do Claude abre sempre o Chat e não se muda; este atalho abre uma conversa de código.
     /// RegisterEventHotKey não pede permissões de Acessibilidade (ao contrário de vigiar o teclado todo).
@@ -185,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             switch hk.id {
             case 2: Jarvis.shared.toggle()
             case 3: Jarvis.shared.close()
+            case 4: Jarvis.shared.toggle()
             default: NSWorkspace.shared.open(URL(string: "claude://code/new")!)
             }
             return noErr
@@ -193,7 +214,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let st = RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &codeHotKey)
         let jid = EventHotKeyID(signature: OSType(0x414D_4743), id: 2)
         let js = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(optionKey), jid, GetApplicationEventTarget(), 0, &jarvisHotKey)
-        try? "atalho ⌥⌘C: \(st == noErr ? "ok" : "erro \(st)")\natalho ⌥J (Jarvis): \(js == noErr ? "ok" : "erro \(js)")\n"
+        // 14 dez, David: «para ativá-lo eu preciso clicar neste botão "§"». Sem modificador: a tecla § deixa de escrever
+        // o § e passa a ser só o botão do Jarvis. A tecla é procurada no teclado em uso (em PT é a de cima à esquerda).
+        let sk = keyCode(for: "§") ?? UInt32(kVK_ISO_Section)
+        let sid = EventHotKeyID(signature: OSType(0x414D_4743), id: 4)
+        let ss = RegisterEventHotKey(sk, 0, sid, GetApplicationEventTarget(), 0, &sectionHotKey)
+        try? "atalho ⌥⌘C: \(st == noErr ? "ok" : "erro \(st)")\natalho ⌥J (Jarvis): \(js == noErr ? "ok" : "erro \(js)")\natalho § (Jarvis, tecla \(sk)): \(ss == noErr ? "ok" : "erro \(ss)")\n"
             .write(toFile: NSHomeDirectory() + "/.team-agent/atalho.txt", atomically: true, encoding: .utf8)
     }
 
@@ -217,6 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     @objc func talkToJarvis() { Jarvis.shared.listen(fresh: true) }
+    @objc func toggleWake() { JarvisWake.shared.enabled.toggle() }
 
     /// Abre uma página do Hub (#/jarvis, #/emails…) na janela grande.
     func openHub(_ page: String) {
@@ -320,6 +347,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let m = NSMenu()
             let j = m.addItem(withTitle: "Falar com o Jarvis", action: #selector(talkToJarvis), keyEquivalent: "j")
             j.keyEquivalentModifierMask = [.option]
+            let w = m.addItem(withTitle: "Acordar com a palavra «Jarvis»", action: #selector(toggleWake), keyEquivalent: "")
+            w.state = JarvisWake.shared.enabled ? .on : .off
             m.addItem(withTitle: "Mostrar o widget", action: #selector(showWidget), keyEquivalent: "")
             m.addItem(withTitle: "Ao vivo · Memecoins (GTA 6)", action: #selector(showAoVivo), keyEquivalent: "")
             m.addItem(withTitle: "Abrir o Hub numa janela grande", action: #selector(showWindow), keyEquivalent: "")

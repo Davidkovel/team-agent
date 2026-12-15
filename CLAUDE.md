@@ -366,9 +366,25 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
 - **Telemóvel** (`#/jarvis`, 1.ª entrada de 01 · Comando; `frontend/hub/jarvis.js` + `.css`): botão grande para falar
   (Whisper do Mac via `/api/cerebro/voice`), ou escrever; os mesmos cartões em vidro, a voz do Duarte por Web Audio
   (o toque desbloqueia o som no iPhone). Links, pesquisas, páginas do Hub e o WhatsApp já escrito ficam como botões.
-- **Divisão do trabalho** (14 dez): a ativação (tecla «§», a palavra «Jarvis») e a luz que segue a voz ficaram com a
-  sessão david-ce, em `mac/`. O cérebro e o telemóvel estão em `backend/` e `frontend/hub/jarvis.*`. As imagens do vídeo
-  de referência estão em `~/.team-agent/jarvis/video-referencia/`.
+- **Chamar** (15 dez): ⌥J, a tecla «§» (deixa de escrever o carácter) ou dizer «Jarvis» (`mac/jarvis_wake.swift`, escuta
+  no próprio Mac). «Jarvis, desce» (palavra + 2 ou mais palavras) pergunta logo; só «Jarvis» abre a pílula a ouvir. À volta
+  da pílula, uma luz azul-clara corre e pulsa com a voz dele; fechada não gasta nada, acesa ~16% de um núcleo.
+- **As mãos, à vista e sem espera** (15 dez, David, a partir de um reel: «pausa o jogo, abre o Chrome, YouTube, desce...
+  continua até eu dizer para», «nenhum delay... quero ver-te a fazer»), `mac/jarvis_hands.swift`. O Hub responde aos
+  comandos de ecrã em ~0 ms sem IA (`J.fast`, `backend/app/jarvis.py`) com `actions` e um `show` curto que a pílula mostra
+  («A abrir YouTube», «▶ O segundo vídeo», «Parei»); uma ação à vista não precisa de voz. O Mac faz: o rato desliza até ao
+  sítio e clica (botões e links pelo texto, os vídeos do YouTube por ordem: «abre o segundo», «o último»), a página desce ou
+  sobe suave, «continua a descer» desce até ouvir «para» (as palavras de parar são apanhadas no Mac, `isStop`, sem ir ao
+  Hub), teclas («volta atrás», «fecha isto», «pausa o jogo» = Esc), escrever letra a letra, ecrã inteiro, fechar/esconder
+  apps. Com um vídeo à frente (YouTube, Netflix...), «pausa»/«continua» é o vídeo, não o Spotify. O Mac diz ao Hub a app e
+  o título da janela da frente (`here`), por isso «abre o primeiro» longe do YouTube vai ao cérebro, que lê o ecrã.
+- **«Abre o X» nunca dá erro**: a app aberta ou instalada mais parecida («photoshop» → Adobe Photoshop 2025); se não
+  existe, o site dela ou a pesquisa. Um nome que é só um ordinal ou «isso» nunca vira app (`_open` devolve `None`).
+- **Precisa de Acessibilidade** (rato, cliques, teclas, ler o ecrã) e do microfone e do reconhecimento da fala. A app é
+  assinada ad-hoc: **cada `mac/build.sh` apaga estas autorizações** e é preciso voltar a dar (Definições › Privacidade e
+  segurança › Acessibilidade › Agente AMG). No teclado português `cmd+[` não existe: voltar atrás é `cmd+←`.
+- **Telemóvel**: o que é das mãos (scroll, cliques, teclas, abrir apps) vai para a fila e o Mac faz (`MAC_ONLY`,
+  «Feito no Mac»). As imagens do vídeo de referência estão em `~/.team-agent/jarvis/video-referencia/`.
 
 ### Mensagens (21 out, pedido do Marco)
 

@@ -17,6 +17,7 @@ import logging
 import re
 import time
 from datetime import datetime
+from urllib.parse import quote_plus
 
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException
@@ -38,8 +39,10 @@ BRAIN = "sonnet"   # 14 Dec, David: «quero que seja uma inteligência artificia
 WRITER = "haiku"   # turns a dictated message into the text to send, in two or three seconds
 TTL = 240          # seconds an open question (which one, what message, may I) waits for its answer
 KEEP = 24          # turns of the conversation kept on disk; the brain rereads the last 10 of the last three hours
-MAC_ONLY = {"music", "play", "volume", "open_app", "timer", "reminder", "lock"}   # asked on the phone, done by the Mac
+MAC_ONLY = {"music", "play", "volume", "open_app", "timer", "reminder", "lock",   # asked on the phone, done by the Mac
+            "open", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen"}
 PENDING: dict[int, dict] = {}
+LAST: dict[int, dict] = {}   # the scroll just done, for «mais» and «para» a few seconds later
 QUEUE: list[dict] = []
 
 SYSTEM = """És o Jarvis: o agente pessoal do {name}, sócio da Empresa AMG (agentes de IA, sites, vídeo, trading, loja Etsy de
@@ -64,7 +67,7 @@ COMO PENSAS:
   sobre o que se passa e para dar ideias. Nunca inventes factos: se não sabes, diz e propõe como saber.
 
 RESPONDES SÓ com um objeto JSON, nada antes nem depois:
-{{"say": "o que dizes", "listen": false, "actions": []}}
+{{"say": "o que dizes", "listen": false, "actions": [], "show": ""}}
 "listen": true quando fizeste uma pergunta e ficas à espera da resposta.
 
 AÇÕES (zero, uma ou mais, na ordem em que se fazem):
@@ -91,6 +94,15 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"note","title":"...","text":"..."}}   guardar na Memória pessoal dele no Hub («lembra-te que...», «toma nota»)
 - {{"type":"weather","day":0|1|2}}   previsão do tempo onde ele está (0 hoje, 1 amanhã); o Jarvis diz os números
 - {{"type":"lock"}}   bloquear o Mac
+AS MÃOS NO MAC (ele vê o rato e a página a mexer, como uma pessoa ao computador):
+- {{"type":"open","name":"..."}}   abre uma app pelo nome; se não houver, o site com esse nome
+- {{"type":"youtube","query":"..."}}   põe a tocar o primeiro vídeo do YouTube para isto
+- {{"type":"scroll","dir":"down|up","amount":"small|page|big|end|top|keep|stop"}}   keep desce devagar até ele dizer «para»
+- {{"type":"click","what":"video","nth":0}} ou {{"type":"click","text":"texto do botão ou link"}}   clica no ecrã
+- {{"type":"type","text":"..."}}   escreve onde está o cursor
+- {{"type":"keys","combo":"cmd+t|cmd+w|cmd+r|cmd+left|ctrl+tab|esc|return|space"}}   atalhos de teclado
+- {{"type":"quit_app","name":"..."}} (sem name: a app da frente)   {{"type":"hide"}}   {{"type":"media"}} (pausa/continua o vídeo)
+Quando a ação se vê no ecrã, "say" fica curto ou vazio e "show" tem 2 a 4 palavras do que estás a fazer (ex.: "A abrir o Gmail").
 
 Se a resposta é só conversa ou conhecimento, "actions": [] e a resposta em "say". Para notícias, preços ou o que mudou
 hoje, usa "search" ou uma "task" de pesquisa."""
@@ -298,7 +310,7 @@ async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
 async def _finish(user: User, res: dict) -> dict:
     """The brain's (or a quick command's) actions made real here: the weather looked up, the contact found, the job
     and the message held until a yes, the note kept. What is left goes to the Mac or the phone."""
-    out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": []}
+    out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": [], "show": res.get("show") or ""}
     for a in res.get("actions", []):
         kind = a.get("type")
         if kind == "weather":
@@ -339,6 +351,8 @@ async def _finish(user: User, res: dict) -> dict:
                               title=str(a.get("title") or a.get("text") or "Nota")[:200], content=str(a.get("text") or "")[:4000]))
                 await db.commit()
             out.setdefault("card", {"kind": "sent", "app": "note", "title": "Memória", "text": "Guardado"})
+        elif kind == "youtube":
+            out["actions"].append({"type": "open_url", "url": await _first_video(str(a.get("query") or ""))})
         elif kind == "hub":
             page = str(a.get("page") or "").strip("#/ ")
             if page in PAGES or page in ("cerebro", "jarvis", "fotos", "emails"):
@@ -346,6 +360,34 @@ async def _finish(user: User, res: dict) -> dict:
         else:
             out["actions"].append(a)
     return out
+
+
+async def _first_video(query: str) -> str:
+    """«põe o último do MrBeast»: the first video YouTube finds, playing; the results page if it can't be read."""
+    results = "https://www.youtube.com/results?search_query=" + quote_plus(query)
+    try:
+        async with httpx.AsyncClient(timeout=4, follow_redirects=True) as client:
+            r = await client.get(results, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                                                   "(KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "pt-PT,pt;q=0.9"},
+                                 cookies={"SOCS": "CAI", "CONSENT": "YES+"})
+        m = re.search(r'"videoRenderer":\{"videoId":"([\w-]{11})"', r.text) or re.search(r'"videoId":"([\w-]{11})"', r.text)
+        if m:
+            return f"https://www.youtube.com/watch?v={m.group(1)}"
+    except Exception as e:
+        log.warning("jarvis youtube: %s", e)
+    return results
+
+
+def _fallback(text: str) -> dict:
+    """The brain didn't answer, twice. An order to open or look something up is done anyway; anything else, he repeats.
+    15 Dec, David: «quando lhe digo para abrir alguma coisa ele diz que tem um erro... eu não quero que isso aconteça»."""
+    t = J.fold(text)
+    m = re.match(r"^(?:abre|abrir|abra|vai a|vai ao|vai a|entra no|entra na|mostra me|mostra|pesquisa|procura|busca|poe|toca)"
+                 r"(?: (?:me|o|a|os|as|um|uma|no|na|ao))*\s+(.{2,80})$", t)
+    if m:
+        q = J.restore(text, m.group(1))
+        return {"say": "", "show": f"Google: «{q}»", "listen": False, "actions": [{"type": "search", "query": q}]}
+    return {"say": "Perdi a ligação por um segundo. Repete?", "listen": True, "actions": []}
 
 
 async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str) -> dict:
@@ -361,9 +403,14 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
               + f"\nContactos do WhatsApp neste Mac: {n} (encontro-os eu pelo nome; tu só pões o nome como ele o disse)."
               + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\nAgora ele diz: {text}")
     system = SYSTEM.format(name=user.display_name, pages=", ".join(PAGES))
-    raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=90)
-    log.info("jarvis brain %.4f$", cost)
-    return J.parse(raw)
+    for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
+        try:
+            raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=60 if attempt == 1 else 45)
+            log.info("jarvis brain %.4f$", cost)
+            return J.parse(raw)
+        except Exception as e:
+            log.warning("jarvis brain (%d): %s", attempt, e)
+    return _fallback(text)
 
 
 async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here: str) -> dict:
@@ -377,7 +424,10 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
             return r
     if not text:
         return {"say": ""}
-    quick = J.fast(text)
+    last = LAST.get(user.id)
+    if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
+        last = None
+    quick = J.fast(text, here, last, PAGES)
     if quick is not None:
         return await _finish(user, quick)
     return await _finish(user, await _brain(user, db, text, device, here))
@@ -414,8 +464,13 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
         out = await _turn(user, db, text, pick, device, here)
     except Exception as e:   # Jarvis says what failed, the pill never stays «a pensar»
         log.warning("jarvis: %s", e)
-        out = {"say": "Tive um problema a pensar nisso. Tenta outra vez daqui a nada.", "error": str(e)[:200]}
+        out = {**_fallback(text), "error": str(e)[:200]}
     out = _route(out, device)
+    for a in out.get("actions", []):
+        if a.get("type") == "scroll" and a.get("dir"):
+            LAST[user.id] = {"at": time.time(), "dir": a["dir"], "amount": a.get("amount", "page")}
+        elif a.get("type") == "scroll" and a.get("amount") == "stop":
+            LAST.pop(user.id, None)
     out.setdefault("listen", False)
     out.setdefault("actions", [])
     out["ms"] = round((time.monotonic() - started) * 1000)

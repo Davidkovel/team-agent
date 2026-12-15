@@ -62,3 +62,92 @@ def test_weather_is_said():
 def test_the_voice_reads_plain_sentences():
     assert J.spoken("**Feito** — mandei 👍 a mensagem: «olá»\n• um\n• dois") == "Feito, mandei a mensagem: olá, um, dois"
     assert J.spoken("• Primeiro ponto") == "Primeiro ponto"
+
+
+# ------------------------------------------------------------------ the hands (15 Dec): opening, scrolling, clicking with no AI
+CHROME = "app à frente: Google Chrome; página: YouTube"
+
+
+def kinds(out):
+    return [a["type"] for a in out["actions"]]
+
+
+def test_open_is_instant_and_never_an_error():
+    assert J.fast("Abre o YouTube")["actions"] == [{"type": "open_url", "url": "https://www.youtube.com"}]
+    assert J.fast("Vai ao meu e-mail")["actions"][0]["url"] == "https://mail.google.com"
+    assert J.fast("abre o chrome")["actions"][0] == {"type": "open_app", "name": "Google Chrome", "web": ""}
+    assert J.fast("abre o Figma")["actions"] == [{"type": "open", "name": "Figma"}]
+    assert J.fast("abre-me o instagram por favor")["actions"][0]["url"] == "https://www.instagram.com"
+    assert J.fast("abre o gmail no safari")["actions"][0]["app"] == "Safari"
+    assert J.fast("abre as tarefas", pages={"tarefas": "Tarefas"})["actions"] == [{"type": "hub", "page": "tarefas"}]
+    out = J.fast("Abre o Chrome e vai ao YouTube")
+    assert kinds(out) == ["open_app", "open_url"] and out["say"] == "" and out["show"]
+    for brain in ("abre o ficheiro do cliente", "abre o whatsapp do Marco", "abre a encomenda do último cliente",
+                  "procura o email do Marco", "escreve uma mensagem ao Marco", "manda mensagem ao Marco a dizer olá"):
+        assert J.fast(brain) is None, brain
+
+
+def test_youtube_and_search_keep_his_words():
+    assert J.fast("põe um vídeo do MrBeast no YouTube")["actions"] == [{"type": "youtube", "query": "MrBeast"}]
+    assert J.fast("pesquisa receitas de bolo no youtube")["actions"][0]["url"].endswith("search_query=receitas+de+bolo")
+    assert J.fast("pesquisa o preço do bitcoin")["actions"] == [{"type": "search", "query": "preço do bitcoin"}]
+    assert J.fast("Abre um vídeo no YouTube")["actions"][0] == {"type": "click", "what": "video", "nth": 0, "web": "https://www.youtube.com"}
+    assert J.fast("escreve Olá, tudo bem?", CHROME)["actions"] == [{"type": "type", "text": "Olá, tudo bem?"}]
+
+
+def test_scroll_only_where_something_scrolls():
+    out = J.fast("desce um bocado", CHROME)
+    assert out["actions"] == [{"type": "scroll", "dir": "down", "amount": "small"}] and out["listen"]
+    assert J.fast("continua a descer até eu dizer para parar", CHROME)["actions"][0]["amount"] == "keep"
+    assert J.fast("sobe para o topo", CHROME)["actions"][0]["amount"] == "top"
+    assert kinds(J.fast("desce", "app à frente: Spotify")) == ["volume"]   # with the music in front it's the volume
+    assert kinds(J.fast("desce")) == ["volume"]
+    assert kinds(J.fast("sobe o volume", CHROME)) == ["volume"]
+    assert J.fast("volta atrás", CHROME)["actions"] == [{"type": "keys", "combo": "cmd+left"}]
+    assert J.fast("volta atrás")["actions"] == [{"type": "music", "cmd": "previous"}]
+
+
+def test_after_a_scroll_more_and_stop():
+    keep = {"dir": "down", "amount": "keep"}
+    assert J.fast("para", CHROME, keep)["actions"] == [{"type": "scroll", "amount": "stop"}]
+    assert J.fast("chega", CHROME, keep)["actions"][0]["amount"] == "stop"
+    assert J.fast("mais rápido", CHROME, keep)["actions"] == [{"type": "scroll", "speed": 1}]
+    small = {"dir": "down", "amount": "small"}
+    assert J.fast("mais", CHROME, small)["actions"] == [{"type": "scroll", "dir": "down", "amount": "small"}]
+    assert J.fast("mais para cima", CHROME, small)["actions"][0]["dir"] == "up"
+    assert J.fast("para", CHROME, small)["actions"] == []   # nothing moving: not the music's pause
+
+
+def test_click_close_tabs_keys():
+    assert J.fast("abre o segundo vídeo", CHROME)["actions"][0]["nth"] == 1
+    assert J.fast("clica em subscrever", CHROME)["actions"] == [{"type": "click", "text": "subscrever"}]
+    assert J.fast("fecha isto", CHROME)["actions"] == [{"type": "keys", "combo": "cmd+w"}]
+    assert J.fast("fecha o jogo")["actions"] == [{"type": "quit_app"}]
+    assert J.fast("fecha o Spotify")["actions"] == [{"type": "quit_app", "name": "Spotify"}]
+    assert kinds(J.fast("fecha o mac")) == ["lock"]
+    assert J.fast("pausa o jogo")["actions"] == [{"type": "keys", "combo": "esc"}]
+    assert kinds(J.fast("pausa o vídeo", CHROME)) == ["media"]
+    assert J.fast("abre um separador novo", CHROME)["actions"] == [{"type": "keys", "combo": "cmd+t"}]
+    assert J.fast("próximo separador", CHROME)["actions"] == [{"type": "keys", "combo": "ctrl+tab"}]
+    assert kinds(J.fast("minimiza")) == ["hide"]
+
+
+def test_parse_listens_after_a_question():
+    out = J.parse('{"say": "Para quem?", "actions": [{"type": "scroll", "dir": "down", "amount": "page"}, {"type": "rm"}]}')
+    assert out["listen"] and kinds(out) == ["scroll"]
+
+
+def test_pause_with_a_video_in_front_is_the_video():
+    yt = "app à frente: Google Chrome; janela: (3) Lo-fi beats - YouTube"
+    assert J.fast("pausa", yt)["actions"] == [{"type": "media"}]
+    assert J.fast("continua", yt)["actions"] == [{"type": "media"}]
+    assert J.fast("pausa", "app à frente: Spotify")["actions"] == [{"type": "music", "cmd": "pause"}]
+
+
+def test_scroll_stop_words_and_ordinals():
+    yt = "app à frente: Google Chrome; janela: YouTube"
+    assert J.fast("para de descer", yt)["actions"] == [{"type": "scroll", "amount": "stop"}]
+    assert J.fast("vai descendo", yt)["actions"] == [{"type": "scroll", "dir": "down", "amount": "keep"}]
+    assert J.fast("carrega no segundo", yt)["actions"][0] == {"type": "click", "what": "video", "nth": 1, "web": ""}
+    assert J.fast("abre a primeira", yt)["actions"][0]["nth"] == 0
+    assert J.fast("abre o segundo", "app à frente: Google Chrome; janela: Pesquisa Google") is None   # never an app «Segundo»

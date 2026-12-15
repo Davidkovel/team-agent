@@ -137,9 +137,21 @@ final class JarvisModel: ObservableObject {
     @Published var levels: [CGFloat] = Array(repeating: 0.15, count: 6)
     @Published var draft = ""
     @Published var sending = false
+    /// O que as mãos estão a fazer («A descer… diz "para"»), no sítio do «Fale…» enquanto ouve.
+    @Published var status = ""
     /// Onde está a pílula dentro da janela (para os cliques fora dela passarem para o que está por baixo).
     var hit = CGRect.zero
     var shape: String { (card?.kind ?? "pill") + phase.rawValue }
+    /// A luz à volta (à parte, para só ela se redesenhar ~45 vezes por segundo, não a pílula toda).
+    let light = JLight()
+}
+
+/// O que a luz segue: o volume (energy) e o tom (pitch) de quem fala; `speaking` = é o Jarvis a falar.
+final class JLight: ObservableObject {
+    @Published var energy: CGFloat = 0     // 0…1, sobe logo e desce devagar
+    @Published var pitch: CGFloat = 0.4    // 0 = grave (~85 Hz) … 1 = agudo (~350 Hz)
+    @Published var speaking = false
+    @Published var visible = false         // a pílula está à vista (escondida não desenha nada)
 }
 
 enum JAct { case close, cancel, expand, pick(Int), send(String) }
@@ -252,16 +264,83 @@ struct JAvatar: View {
     }
 }
 
-/// O contorno verde a brilhar (a ouvir e com música).
+/// O contorno a brilhar. Com `light` é a luz viva (14 dez, David: «uma luz à volta a seguir a minha fala e o meu tom
+/// de voz»): o volume dá a força, a largura e a velocidade a que a luz corre à volta; o tom dá a cor (grave = verde
+/// fundo, agudo = verde-lima a ciano). Quando é o Jarvis a falar, a luz é ciano e segue a voz dele.
+/// Sem `light` (a música) é o contorno verde fixo de antes.
 struct JGlow: ViewModifier {
     var on: Bool
     var radius: CGFloat
+    var light: JLight? = nil
     func body(content: Content) -> some View {
-        content.overlay(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .stroke(JC.green.opacity(on ? 0.95 : 0), lineWidth: 2)
-                .shadow(color: JC.green.opacity(on ? 0.85 : 0), radius: 7)
-        )
+        content.overlay {
+            if let light {
+                JLiveGlow(light: light, on: on, radius: radius).allowsHitTesting(false)
+            } else {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .stroke(JC.green.opacity(on ? 0.95 : 0), lineWidth: 2)
+                    .shadow(color: JC.green.opacity(on ? 0.85 : 0), radius: 7)
+            }
+        }
+    }
+}
+
+struct JLiveGlow: View {
+    @ObservedObject var light: JLight
+    var on: Bool
+    var radius: CGFloat
+
+    var body: some View {
+        let lit = light.visible && (on || light.speaking)
+        Group {
+            if lit {
+                TimelineView(.animation(minimumInterval: 1 / 40)) { t in
+                    glow(t.date)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: lit)
+    }
+
+    func glow(_ now: Date) -> some View {
+        let s = now.timeIntervalSinceReferenceDate
+        let e = Double(light.energy)
+        // o tom: a voz dele mexe sozinha à volta de um tom fixo (o MP3 não dá o tom, só o volume)
+        let p = light.speaking ? 0.78 + 0.12 * sin(s * 2.3) * e : Double(light.pitch)
+        let hue = light.speaking ? 0.50 + 0.06 * (p - 0.78) : 0.27 + 0.20 * p
+        let main = Color(hue: hue, saturation: 0.78, brightness: 1)
+        let hot = Color(hue: hue + 0.05, saturation: 0.35, brightness: 1)
+        let deep = Color(hue: hue - 0.06, saturation: 0.9, brightness: 0.85)
+        // a luz corre à volta: devagar em silêncio, depressa a falar alto
+        let angle = Angle.degrees((s * (40 + 260 * e)).truncatingRemainder(dividingBy: 360) + 120 * sin(s * 0.7))
+        let breath = 0.5 + 0.5 * sin(s * 2.2)
+        let gradient = AngularGradient(stops: [
+            .init(color: hot, location: 0),
+            .init(color: main, location: 0.12),
+            .init(color: deep.opacity(0.35 + 0.4 * e), location: 0.32),
+            .init(color: main.opacity(0.55 + 0.45 * e), location: 0.5),
+            .init(color: hot.opacity(0.7 + 0.3 * e), location: 0.62),
+            .init(color: deep.opacity(0.35 + 0.4 * e), location: 0.82),
+            .init(color: hot, location: 1),
+        ], center: .center, angle: angle)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return ZStack {
+            // halo largo por fora: cresce com a voz
+            shape.stroke(gradient, lineWidth: 6 + 16 * e)
+                .blur(radius: 9 + 16 * e)
+                .opacity(0.45 + 0.5 * e + 0.08 * breath)
+            // brilho médio
+            shape.stroke(gradient, lineWidth: 3 + 5 * e)
+                .blur(radius: 3 + 3 * e)
+                .opacity(0.75 + 0.25 * e)
+            // o fio nítido
+            shape.stroke(gradient, lineWidth: 1.4 + 1.2 * e)
+        }
+        .padding(40)
+        .drawingGroup()          // desenhado pela placa gráfica (Metal): o processador fica livre
+        .padding(-40)
+        .blendMode(.plusLighter)
     }
 }
 
@@ -278,7 +357,7 @@ struct JPill: View {
             case .listening:
                 JDot(color: JC.red)
                 if m.heard.isEmpty {
-                    TextField("", text: $m.draft, prompt: Text("Fale…").foregroundColor(JC.dim))
+                    TextField("", text: $m.draft, prompt: Text(m.status.isEmpty ? "Fale…" : m.status).foregroundColor(JC.dim))
                         .textFieldStyle(.plain).foregroundColor(JC.text)
                         .onSubmit { act(.send(m.draft)) }
                 } else {
@@ -306,7 +385,7 @@ struct JPill: View {
         .frame(width: 480)
         .frame(minHeight: 48)
         .jGlass(m.phase == .answer ? 22 : 24)
-        .modifier(JGlow(on: m.phase == .listening, radius: m.phase == .answer ? 22 : 24))
+        .modifier(JGlow(on: m.phase == .listening, radius: m.phase == .answer ? 22 : 24, light: m.light))
     }
 }
 
@@ -373,7 +452,7 @@ struct JCardView: View {
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(width: 450)
         .jGlass(26)
-        .modifier(JGlow(on: m.phase == .listening && c.kind != "weather", radius: 26))
+        .modifier(JGlow(on: m.phase == .listening && c.kind != "weather", radius: 26, light: m.light))
     }
 
     func person(_ p: JContact, _ size: CGFloat = 34) -> some View {
@@ -581,7 +660,7 @@ struct JarvisRoot: View {
             .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
             Spacer(minLength: 0)
         }
-        .padding(.top, 4)
+        .padding(.top, 14)   // espaço para o halo da luz não ser cortado em cima
         .frame(width: JarvisPanel.size.width, height: JarvisPanel.size.height, alignment: .top)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: m.shape)
         .onPreferenceChange(JHitKey.self) { r in m.hit = r }
@@ -605,6 +684,7 @@ final class JarvisEar {
     var tapped = false
     var onText: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
+    var onPitch: ((Float) -> Void)?
     var running: Bool { request != nil }
 
     func start() throws {
@@ -619,13 +699,14 @@ final class JarvisEar {
         let input = engine.inputNode
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buf, _ in
             r.append(buf)
-            guard let ch = buf.floatChannelData?[0] else { return }
-            let n = Int(buf.frameLength)
-            var sum: Float = 0
-            var i = 0
-            while i < n { sum += ch[i] * ch[i]; i += 4 }
-            let rms = (sum / Float(Swift.max(1, n / 4))).squareRoot()
-            DispatchQueue.main.async { if self?.session == mine { self?.onLevel?(rms) } }
+            let rms = buf.jRMS()
+            // o tom só quando há voz (a luz muda de cor com ele); jPitch está em jarvis_wake.swift
+            let hz = rms > 0.012 ? buf.jPitch() : nil
+            DispatchQueue.main.async {
+                guard self?.session == mine else { return }
+                self?.onLevel?(rms)
+                if let hz { self?.onPitch?(hz) }
+            }
         }
         tapped = true
         engine.prepare()
@@ -679,6 +760,17 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         voice.delegate = self
         ear.onText = { [weak self] t in self?.heardText(t) }
         ear.onLevel = { [weak self] rms in self?.level(rms) }
+        ear.onPitch = { [weak self] hz in self?.pitch(hz) }
+        // as mãos contam o que não conseguiram («Não encontrei «X» no ecrã.») na pílula, sem voz
+        JarvisHands.shared.say = { [weak self] t in
+            guard let self else { return }
+            self.m.say = t
+            self.m.status = ""
+            self.m.card = nil
+            self.m.phase = .answer
+            self.show()
+            self.hide(after: 3)
+        }
     }
 
     /// Arranca com a app: contactos do WhatsApp para o Hub e o correio do telemóvel (o que o telemóvel manda fazer no Mac).
@@ -686,6 +778,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
+        // a palavra «Jarvis» (jarvis_wake.swift): começa a vigiar uns segundos depois de a app abrir
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { JarvisWake.shared.resume() }
     }
 
     // MARK: botão
@@ -724,10 +818,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         hideLater?.cancel()
         shutUp()
         listenAfter = false
-        if fresh { m.card = nil; m.say = "" }
+        if fresh { m.card = nil; m.say = ""; m.status = "" }
         m.heard = ""
         m.draft = ""
         m.phase = .listening
+        m.light.energy = 0
         show()
         refreshPlaying()
         allowed { [weak self] ok, why in
@@ -765,22 +860,50 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         guard m.phase == .listening else { return }
         let clean = t.trimmingCharacters(in: .whitespaces)
         if clean != m.heard { m.heard = clean; lastHeard = Date() }
+        // «para!» enquanto a página desce sozinha: pára já, sem esperar pelo silêncio nem pelo Hub
+        if JarvisHands.shared.scrolling && JarvisHands.isStop(clean) { stopScroll() }
+    }
+
+    func stopScroll() {
+        JarvisHands.shared.stop()
+        tick?.invalidate()
+        ear.stop()
+        turn += 1
+        m.status = ""
+        m.heard = ""
+        m.say = "Parei"
+        m.phase = .answer
+        show()
+        hide(after: 1.0)
     }
 
     func level(_ rms: Float) {
         let v = CGFloat(Swift.min(1, Double(rms) * 14))
         m.levels = Array(m.levels.dropFirst()) + [Swift.max(0.15, v)]
+        // a luz: sobe logo com a voz, desce devagar
+        let l = m.light
+        let e = v > l.energy ? l.energy + (v - l.energy) * 0.6 : l.energy * 0.9 + v * 0.1
+        if abs(e - l.energy) > 0.004 { l.energy = e }
     }
 
-    /// Acaba sozinho: 1,3 s calado depois de falar; 9 s sem dizer nada; 25 s no máximo.
+    /// O tom da voz (Hz) → 0…1 em escala de oitavas, de ~85 Hz a ~350 Hz.
+    func pitch(_ hz: Float) {
+        let p = CGFloat(Swift.min(1, Swift.max(0, log2(Double(hz) / 85) / 2.04)))
+        let l = m.light
+        l.pitch += (p - l.pitch) * 0.3
+    }
+
+    /// Acaba sozinho: 1,1 s calado depois de falar; 9 s sem dizer nada (65 s enquanto a página desce sozinha, à espera
+    /// do «para»); 25 s no máximo.
     func watchSilence() {
         guard m.phase == .listening, ear.running else { tick?.invalidate(); return }
         if !m.draft.isEmpty { ear.stop(); tick?.invalidate(); return }   // está a escrever: deixa-o escrever
         let quiet = Date().timeIntervalSince(lastHeard)
         let total = Date().timeIntervalSince(startedAt)
-        if !m.heard.isEmpty && (quiet > 1.3 || total > 25) {
+        let scrolling = JarvisHands.shared.scrolling
+        if !m.heard.isEmpty && (quiet > 1.1 || total > 25) {
             finishListening()
-        } else if m.heard.isEmpty && total > 9 {
+        } else if m.heard.isEmpty && total > (scrolling ? 65 : 9) {
             ear.stop()
             tick?.invalidate()
             if m.card == nil { close() } else { hide(after: 25) }   // com um cartão aberto ainda dá para clicar
@@ -828,21 +951,35 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         var parts: [String] = []
         if let app = NSWorkspace.shared.frontmostApplication?.localizedName { parts.append("app à frente: \(app)") }
         if !playing.isEmpty { parts.append("a tocar: \(playing)") }
+        let title = JarvisHands.shared.frontTitle()
+        if !title.isEmpty { parts.append("janela: \(title.prefix(120))") }
         return parts.joined(separator: "; ")
     }
 
     func answer(_ res: [String: Any]) {
         let say = (res["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let listenAgain = res["listen"] as? Bool ?? false
-        m.say = say
+        // `show`: 2-4 palavras do que as mãos estão a fazer («A abrir o YouTube», «A descer… diz "para"»). Uma ação
+        // à vista não precisa de voz: ele vê-a, e é aí que se ganha a rapidez do vídeo.
+        let shown = (res["show"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        m.say = say.isEmpty ? shown : say
+        m.status = shown
         m.card = JCard(res["card"] as? [String: Any])
         m.phase = .answer
         var spoken = say
         cardComing = false
+        // uma ação de cada vez, como uma pessoa: depois de abrir alguma coisa, a seguinte espera que a janela apareça
+        var wait = 0.0
         for a in res["actions"] as? [[String: Any]] ?? [] {
-            if let extra = run(a), spoken.isEmpty { spoken = extra }
+            let type = a["type"] as? String ?? ""
+            if wait == 0 {
+                if let extra = run(a), spoken.isEmpty { spoken = extra }
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in _ = self?.run(a) }
+            }
+            wait += ["open", "open_app", "open_url", "search", "hub"].contains(type) ? 1.4 : ["keys", "click", "type"].contains(type) ? 0.4 : 0
         }
-        if m.card == nil && spoken.isEmpty && !listenAgain { hide(after: cardComing ? 4 : 0.6); return }
+        if m.card == nil && spoken.isEmpty && !listenAgain { hide(after: cardComing ? 4 : shown.isEmpty ? 0.6 : 1.4); return }
         if m.card == nil && !spoken.isEmpty { m.say = spoken }
         speak(spoken, thenListen: listenAgain)
     }
@@ -884,6 +1021,13 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         u.voice = bestVoice
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
         voice.speak(u)
+        // a voz do Mac não dá o volume: a luz respira como se falasse
+        m.light.speaking = true
+        mouthTimer?.invalidate()
+        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] t in
+            guard let self, self.voice.isSpeaking else { t.invalidate(); return }
+            self.level(Float.random(in: 0.01...0.06))
+        }
     }
 
     /// Cala tudo (a voz do Duarte, a do Mac, e a que ainda vinha a caminho).
@@ -893,10 +1037,12 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         mouth?.stop()
         mouth = nil
         voice.stopSpeaking(at: .immediate)
+        m.light.speaking = false
     }
 
-    /// A onda da pílula mexe com a voz dele enquanto fala.
+    /// A onda da pílula e a luz à volta mexem com a voz dele enquanto fala.
     func moveMouth() {
+        m.light.speaking = true
         mouthTimer?.invalidate()
         mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] t in
             guard let self, let p = self.mouth, p.isPlaying else { t.invalidate(); return }
@@ -941,6 +1087,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func afterSpeech() {
+        m.light.speaking = false
         guard isOpen, m.phase == .answer else { return }
         if listenAfter {
             listenAfter = false
@@ -954,6 +1101,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     // MARK: a pílula no ecrã
 
     func show() {
+        m.light.visible = true
+        JarvisWake.shared.pause()   // larga o microfone da palavra «Jarvis» antes de o ouvido abrir o dele
         if panel == nil { build() }
         guard let panel else { return }
         place(panel)
@@ -991,7 +1140,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
         let f = screen.frame
         let notch = screen.safeAreaInsets.top
-        let top = notch > 0 ? f.maxY - notch - 4 : f.maxY - 6
+        let top = notch > 0 ? f.maxY - notch + 6 : f.maxY + 4   // +10: o padding de cima do JarvisRoot (halo)
         p.setFrameOrigin(NSPoint(x: f.midX - JarvisPanel.size.width / 2, y: top - JarvisPanel.size.height))
     }
 
@@ -1020,12 +1169,15 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func close() {
         stopAll()
+        JarvisHands.shared.stop()   // fechar a pílula (Esc, ×) também pára a página que descia sozinha
+        m.status = ""
         hideLater?.cancel()
         grabEsc(false)
         mouse?.invalidate()
         guard let p = panel, p.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; p.animator().alphaValue = 0 }, completionHandler: {
-            if p.alphaValue < 0.01 { p.orderOut(nil); self.m.card = nil; self.m.say = "" }
+            if p.alphaValue < 0.01 { p.orderOut(nil); self.m.card = nil; self.m.say = ""; self.m.light.visible = false }
+            JarvisWake.shared.resume()
         })
     }
 
@@ -1124,13 +1276,43 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 background { osa("set volume output volume ((output volume of (get volume settings)) + \(d))") }
             }
         case "open_url":
-            if let s = a["url"] as? String, s.hasPrefix("http") { open(s) }
-        case "open_app":
-            let name = a["name"] as? String ?? ""
-            background {
-                let ok = shell("/usr/bin/open", ["-a", name]) == 0
-                if !ok { DispatchQueue.main.async { self.speak("Não encontrei a app \(name) no Mac.", thenListen: false) } }
+            if let s = a["url"] as? String, s.hasPrefix("http") { hands.openURL(s, in: a["app"] as? String ?? "") }
+        case "open_app", "open":
+            // a app aberta ou instalada (o nome mais parecido); senão o site dela; nunca «não encontrei»
+            hands.open(a["name"] as? String ?? "", web: a["web"] as? String ?? "")
+        case "scroll":
+            guard trusted() else { return handsOff }
+            hands.scroll(a)
+        case "keys":
+            guard trusted() else { return handsOff }
+            let combo = a["combo"] as? String ?? ""
+            if combo == "esc" { grabEsc(false) }   // o Esc é nosso enquanto a pílula está aberta: largá-lo para o jogo
+            freeKeys()
+            hands.keys(combo)
+        case "type":
+            guard trusted() else { return handsOff }
+            freeKeys()
+            hands.type(a["text"] as? String ?? "")
+        case "click":
+            guard trusted() else { return handsOff }
+            freeKeys()
+            if (a["what"] as? String) == "video" {
+                hands.clickVideo((a["nth"] as? NSNumber)?.intValue ?? 0, web: a["web"] as? String ?? "")
+            } else {
+                hands.clickText(a["text"] as? String ?? "")
             }
+        case "media":
+            guard trusted() else { return handsOff }
+            freeKeys()
+            hands.media()
+        case "fullscreen":
+            guard trusted() else { return handsOff }
+            freeKeys()
+            hands.fullscreen()
+        case "quit_app":
+            hands.quit(a["name"] as? String ?? "")
+        case "hide":
+            hands.hide(a["name"] as? String ?? "")
         case "search":
             let q = a["query"] as? String ?? ""
             open("https://www.google.com/search?q=" + (q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""))
@@ -1162,6 +1344,28 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+
+    var hands: JarvisHands { JarvisHands.shared }
+
+    /// Rato, teclado e ler o ecrã precisam da Acessibilidade. Sem ela, o macOS mostra o pedido uma vez (e o Jarvis diz onde se liga).
+    var askedTrust = false
+    func trusted() -> Bool {
+        if AXIsProcessTrusted() { return true }
+        if !askedTrust {
+            askedTrust = true
+            let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+            _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+            jlog("mãos: sem Acessibilidade, pedi")
+        }
+        return false
+    }
+    var handsOff: String? { "Para eu mexer no rato e no teclado, liga o Agente AMG em Definições, Privacidade e segurança, Acessibilidade." }
+
+    /// As teclas vão para a app da frente: se a pílula ficou com o teclado (escreveu-se nela), devolve-o.
+    func freeKeys() {
+        if NSApp.isActive { NSApp.deactivate() }
+        if let p = panel, p.isKeyWindow { p.resignKey() }
+    }
 
     func isInstalled(_ bundle: String) -> Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) != nil }
 

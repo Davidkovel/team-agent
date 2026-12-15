@@ -124,8 +124,8 @@ def fast(text: str, here: str = "", last: dict | None = None, pages: dict | None
     t = fold(text).replace("you tube", "youtube")
     out = _fast(t, here, last, pages, screen)
     for a in (out or {}).get("actions", []):   # his own words back, with their accents and capitals
-        for key in ("query", "text"):
-            if a.get(key) and a["type"] in ("search", "youtube", "type", "click"):
+        for key in ("query", "text", "to"):
+            if a.get(key) and a["type"] in ("search", "youtube", "type", "click", "call", "message"):
                 mine = restore(text, a[key])
                 if a["type"] != "type":
                     mine = mine.strip(" ?!.,;:«»\"'")
@@ -177,6 +177,11 @@ def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None
             return out
         if _scrollable(here) and BACK.match(t):   # «volta atrás» in Chrome is the page before, not the song before
             return _hands([{"type": "keys", "combo": "cmd+left"}], "← Página anterior")
+    out = call(t) or message(t)
+    if out:
+        return out
+    if SKIP_AD.match(t):
+        return _hands([{"type": "skip_ad"}], "⏭ A saltar o anúncio")
     if CALL_HERE.search(here or "") and CALL_WORDS.search(t) and not FULL.match(t):
         # Discord, Zoom, Meet in front: «abre a câmara», «entra na chamada» are its buttons, never the Photo Booth
         want = re.sub(r"^(?:clica|clicar|clique|carrega|carregar|prime)(?: (?:em|no|na|o|a|botao))* ", "", t)
@@ -200,6 +205,110 @@ def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None
         day = 2 if "depois de amanha" in t else 1 if "amanha" in t else 0
         return {"say": "", "actions": [{"type": "weather", "day": day}]}
     return hands(t, pages, screen)
+
+
+# ------------------------------------------------------------------------------- calls and messages, with no AI
+# David, after a reel of an assistant asking «Qual Gabriel?», «o que eu mando?», «posso mandar?»: «disse-lhe "liga ao
+# Marco pelo FaceTime" e ele disse que não percebeu... quero que me dês opções e me faças perguntas logo que o Jarvis
+# tiver alguma dúvida... quero poder fazer tudo só por falar com o Jarvis». A call or a message to someone in the
+# contacts is understood here; the Hub then finds the person and asks only what is missing (which Marco, FaceTime or
+# the phone, what to say), with the options on the card to tap or to say («o segundo», «FaceTime»).
+CALL_VERB = r"(?:liga me|liga|ligar|ligue|ligas|telefona me|telefona|telefonar|telefone|chama|chamar)"
+CALL_NOUN = r"(?:chamada|ligacao|videochamada|video chamada|telefonema|facetime)(?: (?:de )?(?:video|voz|audio))?"
+CALL = re.compile(rf"^(?:{CALL_VERB}|(?:faz|fazer|faz me|inicia|comeca|quero fazer|quero) (?:uma |um )?{CALL_NOUN}) (?P<rest>.+)$")
+CALL_HOW = re.compile(r"\s+(?:(?:pelo|pela|por|no|na|num|numa|via|com|em|de|usando|atraves)(?: (?:o|a|um|uma|do|da))? )?"
+                      r"(?:facetime|whatsapp|zap|whats|telefone|telemovel|iphone|video|videochamada|audio|voz|chamada|rede|"
+                      r"numero|camara)\b.*$")
+NAME_LEAD = re.compile(r"^(?:(?:me|ao|aos|a|as|o|os|pro|pra|para|com|o meu|a minha|meu|minha)\s+)+")
+NOT_PEOPLE = {"camara", "camera", "webcam", "microfone", "micro", "mic", "luz", "luzes", "wifi", "wi", "bluetooth", "som",
+              "musica", "video", "videos", "tv", "televisao", "ecra", "computador", "mac", "pc", "modo", "alarme", "despertador",
+              "temporizador", "internet", "rede", "vpn", "legendas", "partilha", "chamada", "isso", "isto", "aquilo", "la", "ai",
+              "volume", "radio", "spotify", "youtube", "playlist", "jogo", "app", "aplicacao", "programa", "site", "pagina",
+              "lanterna", "ventoinha", "aquecimento", "ar", "carro", "motor", "elevador", "uber", "taxi", "botao", "segundo",
+              "primeiro", "terceiro", "proximo", "proxima", "anuncio", "dados", "gps", "hotspot", "impressora", "luzinha"}
+VIAS = (("facetime", "FaceTime vídeo", "video.fill"), ("facetime_audio", "FaceTime áudio", "phone.fill"),
+        ("phone", "Chamada pelo iPhone", "iphone"), ("whatsapp", "WhatsApp", "bubble.left.fill"))
+VIA_SAY = {"facetime": "pelo FaceTime", "facetime_audio": "pelo FaceTime áudio", "phone": "pelo iPhone",
+           "whatsapp": "pelo WhatsApp", "whatsapp_video": "por vídeo no WhatsApp"}
+
+
+def call_via(text: str) -> str:
+    """How he wants to call, from the words he used; "" when he didn't say."""
+    w = fold(text)
+    audio = re.search(r"\b(audio|voz|so som)\b", w)
+    video = re.search(r"\b(video|videochamada|camara)\b", w)
+    if re.search(r"\b(whatsapp|zap|whats)\b", w):
+        return "whatsapp_video" if video else "whatsapp"
+    if re.search(r"\bface ?time\b", w):
+        return "facetime_audio" if audio else "facetime"
+    if re.search(r"\b(telefone|telemovel|iphone|telefonema|rede|normal|numero|telefona|telefonar|telemovel)\b", w):
+        return "phone"
+    return "facetime" if video else "facetime_audio" if audio else ""
+
+
+def _person(rest: str) -> str:
+    """«ao Marco pelo FaceTime por favor» → «marco»."""
+    rest = TAIL.sub("", rest)
+    rest = CALL_HOW.sub("", rest)
+    return NAME_LEAD.sub("", rest).strip()
+
+
+def _someone(name: str) -> bool:
+    """A person (a contact or a number), not the camera, the wifi or the lights."""
+    words = name.split()
+    if not words or len(words) > 4 or words[0] in NOT_PEOPLE or len(name) < 3:
+        return False
+    return len(re.sub(r"\D", "", name)) >= 9 or bool(find_contacts(name))
+
+
+def call(t: str) -> dict | None:
+    """«liga ao Marco pelo FaceTime», «faz uma videochamada à Ana», «telefona à mãe» → the call; the Hub asks the rest."""
+    m = CALL.match(t)
+    if not m:
+        return None
+    name = _person(m.group("rest"))
+    if not _someone(name):   # «liga a ventoinha», «liga o vídeo da lista», a name not in the contacts: the brain decides
+        return None
+    return {"say": "", "actions": [{"type": "call", "to": name, "via": call_via(t)}]}
+
+
+MSG = re.compile(r"^(?:manda|mandar|mande|manda me|envia|enviar|envie|escreve|escrever|escreva|escreve me)(?: (?:uma|um))? "
+                 r"(?P<kind>mensagem|mensagens|msg|sms|whatsapp|zap|imessage|recado|mensagem de texto)"
+                 r"(?: (?:no|pelo|por|via|de) (?P<app>whatsapp|zap|imessage|sms|mensagens))?\s+(?P<rest>.+)$")
+TELL = re.compile(r"^(?:diz|dizer|diga|pergunta|perguntar|pergunte|avisa|avisar|avise|lembra|lembrar)"
+                  r" (?:ao|a|aos|as|o|pro|pra|para o|para a|para) (?P<rest>.+)$")
+SAYING = (r"a dizer|a perguntar|a avisar|a pedir|a lembrar|e diz lhe|e diz|e pergunta lhe|e pergunta|e avisa|e pede|"
+          r"diz lhe|pergunta lhe|avisa|com|que|se|:")
+MSG_REST = re.compile(rf"^(?P<name>.+?)(?:\s+(?:no|pelo|por|via) (?P<app>whatsapp|zap|imessage|sms|mensagens))?"
+                      rf"(?:\s+(?P<text>(?:{SAYING})\s+.+))?$")
+
+
+def message(t: str) -> dict | None:
+    """«manda mensagem ao Marco a dizer que chego às oito», «diz à Ana que já saí», «manda um iMessage à mãe»: the
+    message, held until his yes (the Hub writes it properly and shows it first)."""
+    m = MSG.match(t)
+    told = None if m else TELL.match(t)
+    if not m and not told:
+        return None
+    rest = NAME_LEAD.sub("", (m or told).group("rest"))
+    r = MSG_REST.match(rest)
+    if not r:
+        return None
+    name, text = r.group("name").strip(), (r.group("text") or "").strip()
+    if told:
+        if not text:   # «diz ao Marco» alone is not a message to anyone
+            return None
+        verb = t.split()[0]
+        text = ("pergunta lhe " if verb.startswith("pergunt") else "") + text
+    app = (m.group("app") if m else "") or r.group("app") or (m.group("kind") if m else "")
+    app = "imessage" if app in ("imessage", "sms", "mensagens") else "whatsapp"
+    if not _someone(name):
+        return None
+    return {"say": "", "actions": [{"type": "message", "to": name, "text": text, "app": app, "dictated": True}]}
+
+
+SKIP_AD = re.compile(r"^(?:salta|saltar|passa|passar|ignora|ignorar|tira|tirar|fecha|fechar|skip|pula|pular|avanca|avancar)"
+                     r"(?: (?:o|a|os|as|este|esse|esta|essa|me|me o))? (?:anuncio|anuncios|publicidade|pub|ad|ads|reclame)$|^skip ad$")
 
 
 # ----------------------------------------------------------------------------------- the hands, with no AI either
@@ -782,7 +891,8 @@ def first_name(c: dict) -> str:
 
 # ------------------------------------------------------------------------------------------------- the brain's answer
 ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "note",
-           "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen"}
+           "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen",
+           "call", "message", "skip_ad"}
 
 
 MEDIA_URL = re.compile(r"youtube\.com/(?:watch|shorts)|youtu\.be/|music\.youtube|open\.spotify|netflix\.com|twitch\.tv")
@@ -797,7 +907,7 @@ def stay(text: str, out: dict, here: str = "") -> bool:
     t = fold(text)
     for a in out.get("actions", []):
         kind = a.get("type")
-        if kind in ("play", "youtube", "media", "lock"):
+        if kind in ("play", "youtube", "media", "lock", "call"):
             return False
         if kind == "music" and a.get("cmd") in ("play", "next", "previous"):
             return False
@@ -821,9 +931,28 @@ def parse(raw: str) -> dict:
         return {"say": " ".join((raw or "").split())[:600] or "Não percebi. Podes repetir?", "listen": False, "actions": []}
     acts = [a for a in (out.get("actions") or []) if isinstance(a, dict) and a.get("type") in ACTIONS]
     say = str(out.get("say") or "").strip()[:600]
+    opts = [" ".join(str(o).split())[:48] for o in (out.get("options") or []) if isinstance(o, (str, int, float)) and str(o).strip()]
     # a question waits for the answer, even when the brain forgets to say so
-    return {"say": say, "listen": bool(out.get("listen")) or say.endswith("?"), "actions": acts[:6],
-            "show": str(out.get("show") or "").strip()[:80]}
+    return {"say": say, "listen": bool(out.get("listen")) or say.endswith("?") or len(opts) >= 2, "actions": acts[:6],
+            "show": str(out.get("show") or "").strip()[:80], "options": opts[:4] if len(opts) >= 2 else []}
+
+
+def option_of(text: str, options: list[str]) -> int | None:
+    """Which of the options he said: «a segunda», «o FaceTime», «amanhã de manhã» → its place; None if none."""
+    said = set(_tokens(fold(text)))
+    best, top = None, 0.0
+    for n, o in enumerate(options):
+        words = set(_tokens(fold(o)))
+        hit = len(said & words) / len(words) if words else 0
+        if hit > top:
+            best, top = n, hit
+    if top >= 0.6:   # his words first: «uma reunião amanhã» is that option, not «a primeira»
+        return best
+    words = fold(text).split()
+    if len(words) > 2:   # «uma coisa diferente» is not «a primeira»
+        words = [w for w in words if w not in ("um", "uma")]
+    i = ordinal(" ".join(words), len(options))
+    return i if i is not None else best if top >= 0.5 else None
 
 
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")

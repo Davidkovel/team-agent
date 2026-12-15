@@ -78,6 +78,7 @@
 .jv-who { display: flex; align-items: center; gap: 10px; min-width: 0; color: #f4f5f7; }
 .jv-who img, .jv-who > b { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; }
 .jv-who > b { display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.14); font: 600 15px var(--display); }
+.jv-who > b .jv-g { width: 18px; height: 18px; }
 .jv-who strong { display: block; font: 600 15px var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .jv-who small { display: block; color: rgba(244,245,247,.5); font: 500 12px var(--ui); }
 .jv-sub { font: 600 15px var(--ui); }

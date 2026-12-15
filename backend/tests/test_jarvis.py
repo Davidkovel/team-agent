@@ -1,4 +1,9 @@
 """Jarvis without the brain: what is heard, the quick commands, the contacts found by name, the weather said."""
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
 from app import jarvis as J
 
 PEOPLE = [{"name": "Gabriel Venturi", "phone": "351911111111", "last": 30, "photo": ""},
@@ -6,6 +11,13 @@ PEOPLE = [{"name": "Gabriel Venturi", "phone": "351911111111", "last": 30, "phot
           {"name": "Gabi Ramos", "phone": "351933333333", "last": 10, "photo": ""},
           {"name": "José Ângelo", "phone": "351944444444", "last": 5, "photo": ""},
           {"name": "José Silva", "phone": "351955555555", "last": 40, "photo": ""}]
+
+
+
+@pytest.fixture(autouse=True)
+def _contacts(monkeypatch):
+    """The tests' own contacts, never the ones this Mac read from WhatsApp."""
+    monkeypatch.setattr(J, "load_contacts", lambda: PEOPLE)
 
 
 def test_the_wake_word_goes():
@@ -22,7 +34,7 @@ def test_quick_commands_need_no_ai():
     assert J.fast("baixa o volume")["actions"][0]["delta"] < 0
     assert J.fast("Qual é a previsão do tempo para amanhã?")["actions"] == [{"type": "weather", "day": 1}]
     assert J.fast("que horas são?")["say"].startswith("São ")
-    assert J.fast("manda mensagem ao José a dizer que está a chover") is None
+    assert J.fast("manda mensagem ao José a dizer que está a chover")["actions"][0]["type"] == "message"
     assert J.fast("não tenho tempo para isso") is None
     assert J.fast("responde aos e-mails dos clientes") is None
 
@@ -202,3 +214,98 @@ def test_the_fallback_never_searches_the_screen():
     assert _fallback("abre o segundo vídeo")["actions"][0]["nth"] == 1
     assert _fallback("clica nesse botão")["actions"] == []
     assert _fallback("abre o discord")["actions"]                    # an app still opens without the brain
+
+
+# ------------------------------------------------------------------ calls, messages and the questions with options
+ME = SimpleNamespace(id=999, username="teste", display_name="David")
+
+
+def test_calls_are_understood_without_the_brain():
+    a = J.fast("liga ao Gabriel Costa pelo FaceTime")["actions"][0]
+    assert (a["type"], a["to"], a["via"]) == ("call", "Gabriel Costa", "facetime")
+    assert J.fast("liga-me à Gabi")["actions"][0]["via"] == ""                       # how: asked on the card
+    assert J.fast("faz uma videochamada ao José")["actions"][0]["via"] == "facetime"
+    assert J.fast("liga ao José por áudio")["actions"][0]["via"] == "facetime_audio"
+    assert J.fast("telefona ao Gabriel")["actions"][0]["via"] == "phone"
+    assert J.fast("liga ao José pelo WhatsApp")["actions"][0]["via"] == "whatsapp"
+    assert J.fast("liga para o 912 345 678")["actions"][0]["to"] == "912 345 678"
+    for not_a_call in ("liga a câmara", "liga a luz", "liga o wifi", "liga ao Kovel pelo FaceTime", "chama o Uber"):
+        assert J.fast(not_a_call) is None, not_a_call                                  # the brain decides
+    yt = "app à frente: Google Chrome; janela: YouTube"
+    assert J.fast("liga o vídeo que está na lista", yt)["actions"][0]["what"] == "video"
+
+
+def test_messages_are_understood_without_the_brain():
+    a = J.fast("manda mensagem à Gabi a dizer que chego às 8")["actions"][0]
+    assert (a["type"], a["to"], a["app"], a["dictated"]) == ("message", "Gabi", "whatsapp", True)
+    assert "chego às 8" in a["text"]
+    assert J.fast("manda uma mensagem ao Gabriel Costa")["actions"][0]["text"] == ""   # «o que eu mando?»
+    assert J.fast("manda um SMS à Gabi a dizer olá")["actions"][0]["app"] == "imessage"
+    assert J.fast("pergunta à Gabi se vem jantar")["actions"][0]["text"].startswith("pergunta")
+    assert J.fast("diz ao José que já saí")["actions"][0]["to"] == "José"
+    for not_a_message in ("diz-me as horas", "diz a verdade", "manda mensagem ao Marco a dizer olá"):
+        assert J.fast(not_a_message) is None, not_a_message
+    assert J.fast("salta o anúncio")["actions"] == [{"type": "skip_ad"}]
+
+
+def test_options_are_read_and_chosen():
+    out = J.parse('{"say": "Queres para hoje ou amanhã?", "options": ["Hoje à noite", "Amanhã de manhã", "Sábado"]}')
+    assert out["options"] == ["Hoje à noite", "Amanhã de manhã", "Sábado"] and out["listen"]
+    assert J.option_of("a segunda", out["options"]) == 1
+    assert J.option_of("amanhã de manhã", out["options"]) == 1
+    assert J.option_of("sábado", out["options"]) == 2
+    assert J.option_of("uma coisa completamente diferente", out["options"]) is None
+    assert J.parse('{"say": "Ok", "options": ["só uma"]}')["options"] == []
+
+
+def test_a_call_asks_which_one_and_how():
+    from app.routers import jarvis as R
+    R.PENDING.pop(ME.id, None)
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "call", "to": "Gabriel", "via": ""}]}))
+    assert out["card"]["kind"] == "choose" and out["card"]["title"] == "Qual Gabriel?" and out["listen"]
+    assert [o["name"] for o in out["card"]["options"]] == ["Gabriel Costa", "Gabriel Venturi"]   # the latest first
+    out = asyncio.run(R._turn(ME, None, "o segundo", None, "mac", ""))
+    assert out["card"]["app"] == "call" and out["card"]["title"] == "Como ligo?"
+    assert [o["icon"] for o in out["card"]["options"]][0] == "video.fill"
+    out = asyncio.run(R._turn(ME, None, "pelo WhatsApp", None, "mac", ""))
+    a = out["actions"][0]
+    assert (a["type"], a["via"], a["phone"]) == ("call", "whatsapp", "351911111111")
+    assert ME.id not in R.PENDING
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "call", "to": "Gabi Ramos", "via": "facetime"}]}))
+    assert out["actions"][0]["via"] == "facetime" and "FaceTime" in out["say"]          # all said: it rings at once
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "call", "to": "Kovel", "via": "facetime"}]}))
+    assert "Não encontrei" in out["say"] and not out["actions"]
+
+
+def test_an_imessage_is_confirmed_then_sent(monkeypatch):
+    from app.routers import jarvis as R
+    R.PENDING.pop(ME.id, None)
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "message", "to": "Gabi", "text": "Já saí!", "app": "imessage"}]}))
+    assert out["card"]["kind"] == "confirm" and out["card"]["app"] == "imessage"
+    out = asyncio.run(R._turn(ME, None, "sim", None, "mac", ""))
+    assert out["actions"][0] == {"type": "imessage_send", "phone": "351933333333", "text": "Já saí!", "name": "Gabi Ramos"}
+
+
+def test_the_brains_options_go_back_to_it(monkeypatch):
+    from app.routers import jarvis as R
+    R.PENDING.pop(ME.id, None)
+    out = asyncio.run(R._finish(ME, {"say": "Faço o site agora. Queres escuro ou claro?", "listen": True,
+                                     "options": ["Escuro", "Claro"], "actions": []}))
+    assert out["card"] == {"kind": "choose", "app": "ask", "title": "Queres escuro ou claro?",
+                           "options": [{"name": "Escuro"}, {"name": "Claro"}]}
+    heard = []
+
+    async def brain(user, db, text, device, here, screen=None):
+        heard.append(text)
+        return {"say": "Escuro, então.", "actions": []}
+    monkeypatch.setattr(R, "_brain", brain)
+    out = asyncio.run(R._turn(ME, None, "", 0, "mac", ""))
+    assert heard == ["Escuro"] and out["said"] == "Escuro"
+
+
+def test_the_brain_out_says_why():
+    from app.routers.jarvis import _fallback
+    out = _fallback("o que achas do plano", "Claude AI usage limit reached|1765900800")
+    assert "limite" in out["say"] and "volta às" in out["say"] and not out["listen"]
+    assert "sessão" in _fallback("olá", "Invalid API key · Please run /login")["say"]
+    assert _fallback("olá", "")["say"].endswith("?")

@@ -415,6 +415,27 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
     conta como fala. Máximo 40 s. Na palavra «Jarvis», a pílula abre ao ouvir o nome e mostra a frase enquanto ele fala, e
     a frase só vai quando ele se cala (1,6 s / 2,8 s, máximo 30 s); antes ia logo com o pedaço que tinha («abre o…»).
     `JarvisWake.drop()` larga-a se a pílula fechar.
+- **Liga, manda mensagens e pergunta quando tem dúvidas** (15 dez, David: «disse liga ao Marco pelo FaceTime e ele disse
+  que não percebeu», reel com «Qual Gabriel?» e «posso mandar?»: «quero que me dês opções e me faças perguntas logo que o
+  Jarvis tiver alguma dúvida... fazer tudo só por falar com o Jarvis»):
+  - **Sem IA, em ~0 ms** (`J.call`, `J.message` no `jarvis.py`): «liga ao Marco [pelo FaceTime / só voz / pelo iPhone /
+    pelo WhatsApp]», «faz uma videochamada ao…», «manda mensagem ao Marco a dizer que…», «diz ao Marco que…», «manda um
+    iMessage ao…». Só é chamada/mensagem se o nome for um contacto ou um número (`_someone`): «liga o vídeo da lista» continua
+    a ser um clique. Um nome que não está nos contactos vai ao cérebro, que pergunta como está guardado.
+  - **Perguntas com opções**: vários contactos → «Qual Marco?» (cartão com as caras); ligar sem dizer como → «Como ligo?»
+    (FaceTime vídeo, FaceTime áudio, pelo iPhone, WhatsApp, com ícones); mensagem → «Posso mandar?» (sim/não). O cérebro
+    também pode devolver `"options"` (2 a 4) quando tem uma dúvida: viram um cartão «choose» com `app: "ask"`. Responde-se
+    a tocar, pela ordem («a segunda», «o último») ou pelas palavras (`J.option_of`). Uma pergunta aberta dura 240 s.
+  - **O Mac faz a chamada a sério** (`phoneCall` no `jarvis.swift`): abre `facetime://`, `facetime-audio://` ou `tel://`
+    (iPhone pela Continuidade) e `JarvisHands.pressWhenSeen` carrega no «Ligar/Call» do aviso do macOS (procura nas janelas do
+    Centro de Notificações e do FaceTime, também nas ações dos avisos, `Name:Ligar`); se já vê «Terminar», a chamada já
+    começou. No WhatsApp abre a conversa e carrega em «Chamada de voz»/«Videochamada». iMessage pelo AppleScript das
+    Mensagens (`imessage`; a 1.ª vez o macOS pede Automatização). «Salta o anúncio» espera até 10 s pelo «Ignorar» do
+    YouTube (`skipAd`). Tudo conta a verdade pelo `handsReport`: se não carregou, diz «carrega tu em Ligar».
+  - **No telemóvel** a chamada e o iMessage ficam como botão (`facetime:`, `facetime-audio:`, `tel:`, `wa.me`, `sms:`): o
+    Safari não liga nem manda sem um toque, e o Jarvis diz «Toca no botão…».
+  - **Quando o cérebro falha** diz porquê (`_why`): limite do plano Claude (e a hora a que volta), sem sessão, demorou; e
+    lembra que as ordens rápidas continuam a funcionar. Cada falha fica em `~/.team-agent/jarvis/brain.log`.
 
 ### Mensagens (21 out, pedido do Marco)
 

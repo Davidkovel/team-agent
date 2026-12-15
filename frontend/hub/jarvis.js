@@ -16,11 +16,17 @@
     link: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     place: '<path d="M20 4 4 10.8l7.1 2.1 2.1 7.1z"/>',
     chat: '<path d="M4 19l1.4-3.6A8 8 0 1 1 8.6 19.2z"/>',
+    phone: '<path d="M6.6 3.5h2.6l1.4 4-2 1.3a11 11 0 0 0 6.6 6.6l1.3-2 4 1.4v2.6a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7a2 2 0 0 1 2-2.2z"/>',
+    video: '<rect x="3" y="6.5" width="12.5" height="11" rx="2.5"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/>',
+    iphone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+    ask: '<path d="M9.2 9a2.9 2.9 0 1 1 4.1 2.6c-.8.4-1.3 1.1-1.3 2V14.5M12 18h.01"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
     cloud: '<path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 10a4 4 0 0 1 0 8z"/>',
     fog: '<path d="M7 14a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 6a4 4 0 0 1 .5 8M5 18h14M7 21h10"/>',
     rain: '<path d="M7 15a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 7a4 4 0 0 1 0 8zM9 18l-1 3M13 18l-1 3M17 18l-1 3"/>',
   };
+  // the Mac's SF Symbols on the cards (the ways to call), as the page's own glyphs
+  const SYMBOL = { "video.fill": "video", "phone.fill": "phone", "iphone": "iphone", "bubble.left.fill": "chat" };
   const svg = (name, cls = "") => `<svg class="jv-g ${cls}" viewBox="0 0 24 24">${GLYPH[name] || ""}</svg>`;
 
   /* ---------- talking to the Hub: never through the offline outbox (a «sim» replayed later would send a message) ---------- */
@@ -60,17 +66,18 @@
 
   function paintCard() {
     const c = st.card, el = $j("jv-card"); if (!el) return;
-    const links = st.links.map((l) => `<a class="jv-link jv-glass" href="${esc(l.href)}" ${l.href.startsWith("#") ? "" : 'target="_blank" rel="noopener"'}>${svg(l.icon || "link")}<span>${esc(l.label)}</span></a>`).join("");
+    const links = st.links.map((l) => `<a class="jv-link jv-glass" href="${esc(l.href)}" ${/^https?:/.test(l.href) ? 'target="_blank" rel="noopener"' : ""}>${svg(l.icon || "link")}<span>${esc(l.label)}</span></a>`).join("");
     if (!c) { paint(el, links); return; }
-    const who = (p) => `<span class="jv-who">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : `<b>${esc((p.name || "?").slice(0, 1))}</b>`}<span><strong>${esc(p.name || "")}</strong>${p.sub ? `<small>${esc(p.sub)}</small>` : ""}</span></span>`;
-    const head = (title) => `<div class="jv-ch">${svg(c.kind === "weather" ? "place" : "chat", "jv-app")}<span>${esc(title || "")}</span></div>`;
+    const face = (p) => p.photo ? `<img src="${esc(p.photo)}" alt="">` : p.icon ? `<b>${svg(SYMBOL[p.icon] || "chat")}</b>` : `<b>${esc((p.name || "?").slice(0, 1))}</b>`;
+    const who = (p) => `<span class="jv-who">${face(p)}<span><strong>${esc(p.name || "")}</strong>${p.sub ? `<small>${esc(p.sub)}</small>` : ""}</span></span>`;
+    const head = (title) => `<div class="jv-ch">${svg(c.kind === "weather" ? "place" : c.app === "call" ? "phone" : c.app === "ask" ? "ask" : "chat", "jv-app")}<span>${esc(title || "")}</span></div>`;
     let html = "";
     if (c.kind === "weather") {
       const sky = c.code >= 51 ? "rain" : SKY[c.code] || "cloud";
       html = `${head(c.title)}<div class="jv-wx">${svg(sky, "jv-sky")}<div><b>${esc(c.now ?? "–")}°</b><small>${esc(c.sky || "")}</small></div>
         <div class="jv-wx-r"><span>↑ ${esc(c.max)}°  ↓ ${esc(c.min)}°</span><em>${esc(t("chuva"))} ${esc(c.rain)}%</em></div></div>`;
     } else if (c.kind === "choose") {
-      html = `${head(c.title)}${(c.options || []).map((o, i) => `<button class="jv-row jv-glass" data-pick="${i}">${who(o)}<span class="jv-chev">›</span></button>`).join("")}`;
+      html = `${head(c.title)}${c.contact ? who(c.contact) : ""}${(c.options || []).map((o, i) => `<button class="jv-row jv-glass" data-pick="${i}">${who(o)}<span class="jv-chev">›</span></button>`).join("")}`;
     } else if (c.kind === "compose") {
       html = `${head(c.title)}${c.contact ? who(c.contact) : ""}<p class="jv-hint">${esc(t("Diz a mensagem e eu escrevo-a bem."))}</p>`;
     } else if (c.kind === "confirm") {
@@ -121,6 +128,14 @@
       if (a.type === "open_url" && /^https?:\/\//.test(a.url || "")) out.push({ href: a.url, label: a.url.replace(/^https?:\/\/(www\.)?/, "").split("/")[0] });
       else if (a.type === "search" && a.query) out.push({ href: `https://www.google.com/search?q=${encodeURIComponent(a.query)}`, label: `${t("Pesquisar")} «${a.query}»` });
       else if (a.type === "hub" && a.page) out.push({ href: `#/${a.page}`, label: `${t("Abrir")} ${navOf(a.page)?.entry[0] || a.page}` });
+      else if (a.type === "call" && a.phone) {
+        const n = String(a.phone).replace(/\D/g, ""), name = (a.name || "").split(" ")[0];
+        const via = { facetime: [`facetime:+${n}`, "FaceTime", "video"], facetime_audio: [`facetime-audio:+${n}`, "FaceTime áudio", "phone"],
+                      phone: [`tel:+${n}`, t("Telefone"), "phone"], whatsapp: [`https://wa.me/${n}`, "WhatsApp", "chat"],
+                      whatsapp_video: [`https://wa.me/${n}`, "WhatsApp", "chat"] }[a.via] || [`tel:+${n}`, t("Telefone"), "phone"];
+        out.push({ href: via[0], label: `${t("Ligar a")} ${name} · ${via[1]}`, icon: via[2] });
+      }
+      else if (a.type === "imessage_send" && a.phone) out.push({ href: `sms:+${String(a.phone).replace(/\D/g, "")}&body=${encodeURIComponent(a.text || "")}`, label: t("Abrir nas Mensagens para enviar"), icon: "chat" });
       else if (a.type === "whatsapp_send" && a.phone) out.push({ href: `https://wa.me/${String(a.phone).replace(/\D/g, "")}?text=${encodeURIComponent(a.text || "")}`, label: t("Abrir no WhatsApp para enviar"), icon: "chat" });
     }
     return out;

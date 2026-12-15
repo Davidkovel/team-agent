@@ -40,7 +40,7 @@ WRITER = "haiku"   # turns a dictated message into the text to send, in two or t
 TTL = 240          # seconds an open question (which one, what message, may I) waits for its answer
 KEEP = 24          # turns of the conversation kept on disk; the brain rereads the last 10 of the last three hours
 MAC_ONLY = {"music", "play", "volume", "open_app", "timer", "reminder", "lock",   # asked on the phone, done by the Mac
-            "open", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen"}
+            "open", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen", "skip_ad"}
 PENDING: dict[int, dict] = {}
 LAST: dict[int, dict] = {}   # the scroll just done, for «mais» and «para» a few seconds later
 QUEUE: list[dict] = []
@@ -58,8 +58,10 @@ COMO PENSAS:
 - O texto vem de reconhecimento de voz: pode ter palavras trocadas. Interpreta com bom senso o que ele quis dizer.
 - Se o pedido é claro e simples, faz logo, sem perguntar.
 - Se há uma dúvida que muda o resultado (para quem, qual, quando, o quê, que estilo), pergunta UMA coisa concreta de
-  cada vez, de preferência com duas ou três opções, e põe "listen": true. Não perguntes o que podes deduzir do
-  contexto ou da conversa.
+  cada vez, com duas a quatro opções em "options" (aparecem como botões no cartão; ele toca ou diz «a segunda», «o
+  FaceTime»), e põe "listen": true. Não perguntes o que podes deduzir do contexto ou da conversa.
+- NUNCA respondas só «não percebi». Se a frase tem uma leitura provável, faz; se tem duas ou três, pergunta qual com
+  "options". Se mesmo assim não sabes, diz o que percebeste e pergunta o que falta.
 - Antes de algo grande, caro, público ou irreversível (mandar e-mails, publicar, apagar, gastar dinheiro, um site
   inteiro), garante que sabes o essencial; o Jarvis pede sempre um «sim» antes de mandar mensagens e de arrancar tarefas.
 - Se ele pede uma coisa má para ele ou para a empresa, diz-lho com franqueza e propõe melhor.
@@ -67,8 +69,9 @@ COMO PENSAS:
   sobre o que se passa e para dar ideias. Nunca inventes factos: se não sabes, diz e propõe como saber.
 
 RESPONDES SÓ com um objeto JSON, nada antes nem depois:
-{{"say": "o que dizes", "listen": false, "actions": [], "show": ""}}
-"listen": true quando fizeste uma pergunta e ficas à espera da resposta.
+{{"say": "o que dizes", "listen": false, "actions": [], "show": "", "options": []}}
+"listen": true quando fizeste uma pergunta e ficas à espera da resposta. "options": as respostas possíveis a essa
+pergunta, curtas (1 a 4 palavras cada), só quando perguntas; a escolha dele chega-te como a resposta seguinte.
 
 AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"music","cmd":"next|previous|pause|play|now"}}   Spotify/Música no Mac
@@ -80,9 +83,14 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"timer","seconds":N,"label":"..."}}
 - {{"type":"reminder","text":"...","due":"AAAA-MM-DDTHH:MM"}}   Lembretes (aparecem também no iPhone); due opcional
 - {{"type":"hub","page":"uma de: {pages}"}}   abre essa página do Hub
-- {{"type":"whatsapp","to":"nome tal como ele o disse","text":"mensagem final"}}   o Jarvis encontra o contacto e pede
-  confirmação. "text" é a mensagem pronta a enviar, escrita como ele a escreveria a um amigo (se ele disse «pergunta-lhe
-  se vem jantar», o text é «Vens jantar hoje?»). Se ele ainda não disse o que mandar, "text": "" e o Jarvis pergunta.
+- {{"type":"message","to":"nome tal como ele o disse","text":"mensagem final","app":"whatsapp|imessage"}}   o Jarvis
+  encontra o contacto e pede confirmação. "text" é a mensagem pronta a enviar, escrita como ele a escreveria a um amigo
+  (se ele disse «pergunta-lhe se vem jantar», o text é «Vens jantar hoje?»). Se ele ainda não disse o que mandar,
+  "text": "" e o Jarvis pergunta. "app": imessage só quando ele diz iMessage, SMS ou Mensagens; senão whatsapp.
+- {{"type":"call","to":"nome tal como ele o disse, ou o número","via":"facetime|facetime_audio|phone|whatsapp|"}}
+  ligar a alguém: facetime é videochamada FaceTime, facetime_audio FaceTime só voz, phone chamada normal pelo iPhone,
+  whatsapp chamada de voz do WhatsApp. Se ele não disse como, "via": "" e o Jarvis pergunta com opções. Encontrar o
+  contacto e ligar é do Jarvis: nunca digas que não consegues ligar.
 - {{"type":"task","title":"frase curta do que vai ser feito","brief":"..."}}   trabalho a sério, feito por uma janela do
   Claude Code no Mac dele (modelo Opus, com acesso ao Gmail, ao Chrome, ao Canva, ao Higgsfield, à loja Etsy, aos
   ficheiros e às skills da empresa): responder a e-mails, fazer ou mudar um site, pesquisar a fundo, escrever, criar
@@ -104,6 +112,7 @@ AS MÃOS NO MAC (ele vê o rato e a página a mexer, como uma pessoa ao computad
 - {{"type":"type","text":"..."}}   escreve onde está o cursor
 - {{"type":"keys","combo":"cmd+t|cmd+w|cmd+r|cmd+left|ctrl+tab|esc|return|space"}}   atalhos de teclado
 - {{"type":"quit_app","name":"..."}} (sem name: a app da frente)   {{"type":"hide"}}   {{"type":"media"}} (pausa/continua o vídeo)
+- {{"type":"skip_ad"}}   carrega em «Ignorar anúncio» no YouTube quando o botão aparecer
 
 O ECRÃ: no Mac recebes a lista do que se pode clicar na janela da frente («[N] tipo: texto», de cima para baixo e da
 esquerda para a direita). Olha para ela como uma pessoa olha para o ecrã e percebe o que ele quer pelo SENTIDO, não pela letra:
@@ -249,22 +258,79 @@ async def _weather(day: int) -> tuple[str, dict]:
     return J.weather_say(hit[1], day, place)
 
 
-# --------------------------------------------------------------------------------------------------- WhatsApp
-def _ask_message(user: User, c: dict) -> dict:
-    _later(user, {"kind": "compose", "app": "whatsapp", "contact": c})
+# --------------------------------------------------------------------------------------------------- messages
+APP_NAME = {"whatsapp": "WhatsApp", "imessage": "Mensagens"}
+
+
+def _ask_message(user: User, c: dict, app: str = "whatsapp") -> dict:
+    _later(user, {"kind": "compose", "app": app, "contact": c})
     return {"say": f"O que mando para {J.first_name(c)}?", "listen": True,
-            "card": {"kind": "compose", "app": "whatsapp", "title": "o que eu mando?", "contact": J.card_contact(c)}}
+            "card": {"kind": "compose", "app": app, "title": "o que eu mando?", "contact": J.card_contact(c)}}
 
 
-def _ask_send(user: User, c: dict, text: str) -> dict:
-    _later(user, {"kind": "confirm", "app": "whatsapp", "contact": c, "text": text})
-    return {"say": f"Posso mandar para {J.first_name(c)}?", "listen": True,
-            "card": {"kind": "confirm", "app": "whatsapp", "title": "posso mandar?", "contact": J.card_contact(c), "text": text,
+def _ask_send(user: User, c: dict, text: str, app: str = "whatsapp") -> dict:
+    _later(user, {"kind": "confirm", "app": app, "contact": c, "text": text})
+    by = " por iMessage" if app == "imessage" else ""
+    return {"say": f"Posso mandar para {J.first_name(c)}{by}?", "listen": True,
+            "card": {"kind": "confirm", "app": app, "title": "posso mandar?", "contact": J.card_contact(c), "text": text,
                      "yes": "Sim, manda", "no": "Não"}}
 
 
-def _whatsapp(user: User, c: dict, text: str) -> dict:
-    return _ask_send(user, c, text) if text.strip() else _ask_message(user, c)
+def _whatsapp(user: User, c: dict, text: str, app: str = "whatsapp") -> dict:
+    return _ask_send(user, c, text, app) if text.strip() else _ask_message(user, c, app)
+
+
+async def _message(user: User, c: dict, text: str, app: str = "whatsapp", dictated: bool = False) -> dict:
+    """A quick «manda mensagem ao Marco a dizer…» comes as he said it: written properly first, then shown for his yes."""
+    if dictated and text.strip():
+        text = await _write(user, text, c)
+    return _whatsapp(user, c, text, app)
+
+
+def _which(user: User, to: str, hits: list[dict], item: dict) -> dict:
+    """«Qual Marco?»: the contacts that answer to the name, with their photos, to tap or to say («o segundo»)."""
+    _later(user, {**item, "kind": "choose", "options": hits})
+    first = to.split()[0].title() if to else ""
+    title = f"Qual {first}?" if first else "Qual deles?"
+    return {"say": title, "listen": True, "card": {"kind": "choose", "app": item["app"], "title": title,
+                                                    "options": [J.card_contact(c) for c in hits]}}
+
+
+def _who(to: str) -> tuple[list[dict], str]:
+    """The contacts for a name (or the number he said); the second part is what to say when there is no one."""
+    digits = re.sub(r"\D", "", to)
+    if len(digits) >= 9:
+        if len(digits) == 9 and digits[0] in "29":   # a Portuguese number said without +351
+            digits = "351" + digits
+        return [{"name": to, "phone": digits}], ""
+    if not J.load_contacts():
+        return [], "Ainda não tenho os teus contactos. Abre o Jarvis no Mac uma vez para eu os ler."
+    hits = J.find_contacts(to)
+    return hits, "" if hits else f"Não encontrei {to or 'esse nome'} nos contactos. Como está guardado?"
+
+
+# --------------------------------------------------------------------------------------------------- calls
+def _dial(c: dict, via: str) -> dict:
+    """The call, made by the Mac (FaceTime, the iPhone through the Mac, WhatsApp); the Mac says if it rang."""
+    first = J.first_name(c) or c["name"]
+    label = dict((v, n) for v, n, _ in J.VIAS).get(via, "WhatsApp vídeo" if via == "whatsapp_video" else "Chamada")
+    return {"say": f"A ligar para {first} {J.VIA_SAY.get(via, '')}.".replace(" .", "."),
+            "show": f"A ligar · {label}",
+            "actions": [{"type": "call", "via": via, "phone": c["phone"], "name": c["name"]}],
+            "card": {"kind": "sent", "app": "call", "title": label, "text": f"A ligar a {c['name']}", "contact": J.card_contact(c)}}
+
+
+def _ask_via(user: User, c: dict) -> dict:
+    """«Como ligo ao Marco?» FaceTime vídeo, FaceTime áudio, pelo iPhone or WhatsApp: tap one or say it."""
+    _later(user, {"kind": "choose", "app": "via", "contact": c, "options": [v for v, _, _ in J.VIAS]})
+    first = J.first_name(c) or c["name"]
+    return {"say": f"Como ligo para {first}? FaceTime, só voz, pelo iPhone ou WhatsApp?", "listen": True,
+            "card": {"kind": "choose", "app": "call", "title": "Como ligo?", "contact": J.card_contact(c),
+                     "options": [{"name": n, "icon": i} for _, n, i in J.VIAS]}}
+
+
+def _call(user: User, c: dict, via: str) -> dict:
+    return _dial(c, via) if via else _ask_via(user, c)
 
 
 async def _write(user: User, dictated: str, c: dict) -> str:
@@ -283,11 +349,12 @@ async def _write(user: User, dictated: str, c: dict) -> str:
 # --------------------------------------------------------------------------------------------------- one turn
 async def _do(user: User, p: dict) -> dict:
     """The «sim» to an open question: send the message, start the job."""
-    if p["app"] == "whatsapp":
+    if p["app"] in ("whatsapp", "imessage"):
         c = p["contact"]
-        return {"say": f"Mandei para {J.first_name(c)}.",
-                "actions": [{"type": "whatsapp_send", "phone": c["phone"], "text": p["text"], "name": c["name"]}],
-                "card": {"kind": "sent", "app": "whatsapp", "title": "WhatsApp", "text": "Mensagem enviada", "contact": J.card_contact(c)}}
+        kind = "imessage_send" if p["app"] == "imessage" else "whatsapp_send"
+        return {"say": f"A mandar para {J.first_name(c)}.",
+                "actions": [{"type": kind, "phone": c["phone"], "text": p["text"], "name": c["name"]}],
+                "card": {"kind": "sent", "app": p["app"], "title": APP_NAME[p["app"]], "text": "A enviar", "contact": J.card_contact(c)}}
     if p["app"] == "task":
         pl = plan(p["brief"])
         job = time.strftime("%Y%m%d-%H%M%S-jarvis")
@@ -306,19 +373,36 @@ async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
     if pick is None and text and J.is_no(text):
         PENDING.pop(user.id, None)
         return cancel
-    if p["kind"] == "choose":
+    if p["kind"] == "choose" and p["app"] == "ask":   # the brain's own question: his choice goes back to it
+        opts = p["options"]
+        i = pick if isinstance(pick, int) and 0 <= pick < len(opts) else J.option_of(text, opts) if text else None
+        PENDING.pop(user.id, None)
+        return None if i is None else {"again": opts[i]}
+    if p["kind"] == "choose" and p["app"] == "via":   # «Como ligo?» → «FaceTime», «a segunda», «pelo telefone»
+        opts = p["options"]
+        via = opts[pick] if isinstance(pick, int) and 0 <= pick < len(opts) else J.call_via(text)
+        if not via:   # «a segunda», «o último»
+            i = J.ordinal(text, len(opts))
+            via = opts[i] if i is not None else ""
+        PENDING.pop(user.id, None)
+        return _dial(p["contact"], via) if via else None
+    if p["kind"] == "choose":   # «Qual Marco?»
         opts = p["options"]
         i = pick if isinstance(pick, int) and 0 <= pick < len(opts) else J.ordinal(text, len(opts))
         if i is None and text:
             hits = J.find_contacts(text, opts)
             i = opts.index(hits[0]) if len(hits) == 1 else None
         PENDING.pop(user.id, None)
-        return None if i is None else _whatsapp(user, opts[i], p.get("text", ""))
+        if i is None:
+            return None
+        if p["app"] == "call":
+            return _call(user, opts[i], p.get("via", ""))
+        return await _message(user, opts[i], p.get("text", ""), p["app"], p.get("dictated", False))
     if p["kind"] == "compose":
         if not text:
             return None
         PENDING.pop(user.id, None)
-        return _ask_send(user, p["contact"], await _write(user, text, p["contact"]))
+        return _ask_send(user, p["contact"], await _write(user, text, p["contact"]), p["app"])
     if p["kind"] == "confirm":
         if pick == 0:
             PENDING.pop(user.id, None)
@@ -342,22 +426,31 @@ async def _finish(user: User, res: dict) -> dict:
             except Exception as e:
                 log.warning("jarvis weather: %s", e)
                 out["say"] = "Agora não consigo ver a previsão. Tenta daqui a bocado."
-        elif kind == "whatsapp":
+        elif kind in ("whatsapp", "message"):
             to = " ".join(str(a.get("to") or "").split())
             msg = str(a.get("text") or "").strip()
-            hits = J.find_contacts(to)
-            if not J.load_contacts():
-                out.update(say="Ainda não tenho os contactos do WhatsApp. Abre o Jarvis no Mac uma vez para eu os ler.", listen=False)
-            elif not hits:
-                out.update(say=f"Não encontrei {to or 'esse nome'} no WhatsApp. Como está guardado?", listen=True)
+            app = "imessage" if str(a.get("app") or "").lower() in ("imessage", "sms", "mensagens") else "whatsapp"
+            dictated = bool(a.get("dictated"))
+            hits, why = _who(to)
+            if not hits:
+                out.update(say=why, listen="?" in why)
             elif len(hits) > 1:
-                _later(user, {"kind": "choose", "app": "whatsapp", "options": hits, "text": msg})
-                first = to.split()[0].title() if to else "Qual"
-                out.update(say=f"Qual {first}?", listen=True, card={"kind": "choose", "app": "whatsapp", "title": f"Qual {first}?",
-                                                                    "options": [J.card_contact(c) for c in hits]})
+                out.update(_which(user, to, hits, {"app": app, "text": msg, "dictated": dictated}))
             else:
-                out.update(_whatsapp(user, hits[0], msg))
+                out.update(await _message(user, hits[0], msg, app, dictated))
             break   # one message at a time: the next order waits for this one's yes
+        elif kind == "call":
+            to = " ".join(str(a.get("to") or "").split())
+            via = str(a.get("via") or "").strip().lower()
+            via = via if via in J.VIA_SAY else J.call_via(via)
+            hits, why = _who(to)
+            if not hits:
+                out.update(say=why, listen="?" in why)
+            elif len(hits) > 1:
+                out.update(_which(user, to, hits, {"app": "call", "via": via}))
+            else:
+                out.update(_call(user, hits[0], via))
+            break
         elif kind == "task":
             brief = str(a.get("brief") or "").strip()
             title = str(a.get("title") or brief[:80]).strip()
@@ -382,6 +475,12 @@ async def _finish(user: User, res: dict) -> dict:
                 out["actions"].append({"type": "hub", "page": page})
         else:
             out["actions"].append(a)
+    opts = res.get("options") or []
+    if len(opts) >= 2 and not out.get("card"):   # the brain asked with choices: they go on the card, as buttons
+        _later(user, {"kind": "choose", "app": "ask", "options": opts})
+        q = next((x.strip() for x in reversed(re.split(r"(?<=[.!])\s+", out["say"])) if x.strip().endswith("?")), "")
+        out.update(listen=True, card={"kind": "choose", "app": "ask", "title": (q or "O que preferes?")[:70],
+                                      "options": [{"name": o} for o in opts]})
     return out
 
 
@@ -401,23 +500,58 @@ async def _first_video(query: str) -> str:
     return results
 
 
-def _fallback(text: str) -> dict:
-    """The brain didn't answer, twice. An order to open or look something up is done anyway; anything else, he repeats.
+def _why(err: str) -> str:
+    """What he hears when the brain is out, in his words: the plan's limit (and when it comes back), no session, slow."""
+    e = (err or "").lower()
+    if re.search(r"limit|usage|quota|rate.?limit|429|overloaded|credit|exceed", e):
+        m = re.search(r"\|(\d{10})\b", err) or None
+        back = datetime.fromtimestamp(int(m.group(1))).strftime("%H:%M") if m else ""
+        if not back:
+            m = re.search(r"resets? (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", e)
+            if m:
+                h = int(m.group(1)) % 12 + (12 if m.group(3) == "pm" else 0) if m.group(3) else int(m.group(1))
+                back = f"{h:02d}:{m.group(2) or '00'}"
+        return ("O Claude chegou ao limite de uso do plano" + (f"; volta às {back.replace(':', ' e ')}" if back else "")
+                + ". Ligar, mandar mensagens, abrir e o resto das ordens rápidas continuam a funcionar.")
+    if re.search(r"not logged|log ?in|/login|authenticat|unauthori|401|403", e):
+        return "O Claude deste Mac está sem sessão iniciada. Abre o Terminal e corre claude uma vez para entrar."
+    if "demorou" in e or "timeout" in e:
+        return "Pensei demasiado tempo e desisti. Repete por outras palavras?"
+    if "não está instalado" in e:
+        return "O Claude não está instalado neste Mac, por isso só faço as ordens rápidas."
+    return "Perdi a ligação por um segundo. Repete?"
+
+
+def _brain_log(text: str, err: str):
+    """The brain's failures, kept where they can be read (the Hub's own log is not always kept)."""
+    try:
+        J.HOME.mkdir(parents=True, exist_ok=True)
+        with (J.HOME / "brain.log").open("a", encoding="utf-8") as f:
+            f.write(f"{datetime.now().isoformat(timespec='seconds')}  {text[:120]!r}  {err[:400]}\n")
+    except OSError:
+        pass
+
+
+def _fallback(text: str, err: str = "") -> dict:
+    """The brain didn't answer, twice. An order to open or look something up is done anyway; anything else, he hears
+    why (the plan's limit, no session) and what still works.
     15 Dec, David: «quando lhe digo para abrir alguma coisa ele diz que tem um erro... eu não quero que isso aconteça».
     Never a search for something on the screen («abre o segundo vídeo», «clica nesse botão»): that one he repeats."""
     t = J.fold(text)
+    why = _why(err)
+    sorry = {"say": why, "listen": why.endswith("?"), "actions": []}
     n = J.video_only(t)
     if n is not None:
         return J._video(n)
     if re.search(r"\b(primeir|segund|terceir|quart|quint|sext|ultim)[oa]s?\b|\b(video|videos|botao|lista|ecra|chamada|camara|"
                  r"microfone|isso|isto|esse|essa|este|esta|aqui|ai|ali)\b", t):
-        return {"say": "Perdi a ligação por um segundo. Repete?", "listen": True, "actions": []}
+        return sorry
     m = re.match(r"^(?:abre|abrir|abra|vai a|vai ao|vai a|entra no|entra na|mostra me|mostra|pesquisa|procura|busca|poe|toca)"
                  r"(?: (?:me|o|a|os|as|um|uma|no|na|ao))*\s+(.{2,80})$", t)
     if m:
         q = J.restore(text, m.group(1))
         return {"say": "", "show": f"Google: «{q}»", "listen": False, "actions": [{"type": "search", "query": q}]}
-    return {"say": "Perdi a ligação por um segundo. Repete?", "listen": True, "actions": []}
+    return sorry
 
 
 async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str, screen: list[dict] | None = None) -> dict:
@@ -439,14 +573,19 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
               + (f"\n\nO QUE ESTÁ NO ECRÃ (janela da frente, o que se pode clicar):\n{seen}" if seen else "")
               + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\nAgora ele diz: {text}")
     system = SYSTEM.format(name=user.display_name, pages=", ".join(PAGES))
+    err = ""
     for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
         try:
             raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=60 if attempt == 1 else 45)
             log.info("jarvis brain %.4f$", cost)
             return J.parse(raw)
         except Exception as e:
+            err = str(e)
             log.warning("jarvis brain (%d): %s", attempt, e)
-    return _fallback(text)
+            _brain_log(text, f"({attempt}) {err}")
+            if re.search(r"limit|usage|quota|not logged|log ?in|não está instalado", err, re.I):
+                break   # a second try would fail the same way, only slower
+    return _fallback(text, err)
 
 
 async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here: str, screen: list[dict] | None = None) -> dict:
@@ -454,19 +593,23 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     if p and time.time() - p["at"] > TTL:
         PENDING.pop(user.id, None)
         p = None
+    heard = ""
     if p:
         r = await _follow(user, p, text, pick)
-        if r is not None:
+        if r is not None and "again" not in r:
             return r
+        if r is not None:   # he chose one of the brain's options: that is what he answers
+            text = heard = r["again"]
     if not text:
         return {"say": ""}
     last = LAST.get(user.id)
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
     quick = J.fast(text, here, last, PAGES, screen)
-    if quick is not None:
-        return await _finish(user, quick)
-    return await _finish(user, await _brain(user, db, text, device, here, screen))
+    out = await _finish(user, quick if quick is not None else await _brain(user, db, text, device, here, screen))
+    if heard:
+        out["said"] = heard
+    return out
 
 
 def _screen(raw) -> list[dict]:
@@ -509,6 +652,13 @@ def _route(out: dict, device: str) -> dict:
     del QUEUE[:-20]
     if sent and not out.get("say"):
         out["say"] = "Feito no Mac."
+    for a in out.get("actions", []):
+        if a.get("type") == "call":
+            out["say"] = f"Toca no botão para ligar a {a.get('name') or 'ele'}."
+            out["listen"] = False
+        elif a.get("type") in ("whatsapp_send", "imessage_send"):   # the phone can't send by itself: one tap
+            out["say"] = f"Está escrita. Toca no botão para mandar a {(a.get('name') or 'ele').split()[0]}."
+            out["listen"] = False
     return out
 
 
@@ -528,7 +678,8 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
         out = await _turn(user, db, text, pick, device, here, screen)
     except Exception as e:   # Jarvis says what failed, the pill never stays «a pensar»
         log.warning("jarvis: %s", e)
-        out = {**_fallback(text), "error": str(e)[:200]}
+        _brain_log(text, f"turn: {e}")
+        out = {**_fallback(text, str(e)), "error": str(e)[:200]}
     out = _route(out, device)
     _clicks(out, screen)
     for a in out.get("actions", []):
@@ -540,7 +691,7 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     out.setdefault("actions", [])
     out["stay"] = J.stay(text, out, here)   # keep listening for the next order, unless a video, music or a call now plays
     out["ms"] = round((time.monotonic() - started) * 1000)
-    said = text or (f"(escolheu o {pick + 1}.º)" if pick is not None else "")
+    said = out.pop("said", "") or text or (f"(escolheu o {pick + 1}.º)" if pick is not None else "")
     remember(user, said, out, device)
     return out
 

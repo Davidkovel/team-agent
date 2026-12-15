@@ -639,4 +639,118 @@ final class JarvisHands {
             }
         }
     }
+
+    // MARK: chamadas e anúncios (15 Dez)
+    // David: «liga ao Marco pelo FaceTime». O macOS pergunta «Ligar?» num aviso antes de cada chamada FaceTime ou pelo
+    // iPhone, e o WhatsApp tem o botão da chamada no topo da conversa. O aviso é do Centro de Notificações (não da janela
+    // da frente), por isso aqui procura-se nas janelas das apps indicadas, também nas ações dos avisos («Name:Ligar»).
+
+    /// O primeiro destes nomes que aparece (a ordem é a preferência): um botão, ou uma ação de um aviso.
+    private func findPress(apps: [String], labels: [String], budget: Double) -> (el: AXUIElement, action: String, label: String, rank: Int)? {
+        let want = labels.map(jfold)
+        func rank(_ text: String) -> Int? {
+            let t = jfold(text)
+            guard !t.isEmpty else { return nil }
+            if let i = want.firstIndex(of: t) { return i * 2 }
+            // nomes compridos também dentro de outro («Iniciar chamada de voz»); os curtos («ligar») só iguais
+            if let i = want.firstIndex(where: { $0.count >= 8 && t.contains($0) && t.count <= $0.count + 14 }) { return i * 2 + 1 }
+            return nil
+        }
+        var best: (el: AXUIElement, action: String, label: String, rank: Int)?
+        let end = Date().addingTimeInterval(budget)
+        for id in apps {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
+                let root = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(root, 0.4)
+                var queue = (ax(root, kAXWindowsAttribute) as? [AXUIElement]) ?? []
+                var i = 0
+                while i < queue.count && i < 5000 && Date() < end {
+                    let el = queue[i]
+                    i += 1
+                    var names: CFArray?
+                    if AXUIElementCopyActionNames(el, &names) == .success, let list = names as? [String] {
+                        for n in list where n.hasPrefix("Name:") {
+                            let shown = String(n.dropFirst(5).split(separator: "\n").first ?? "")
+                            if let r = rank(shown), r < (best?.rank ?? .max) { best = (el, n, shown, r) }
+                        }
+                    }
+                    let role = ax(el, kAXRoleAttribute) as? String ?? ""
+                    if ["AXButton", "AXMenuItem", "AXMenuButton", "AXPopUpButton", "AXRadioButton"].contains(role) {
+                        for attr in [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute] {
+                            if let text = ax(el, attr) as? String, let r = rank(text), r < (best?.rank ?? .max) {
+                                best = (el, kAXPressAction, text, r)
+                            }
+                        }
+                    }
+                    if let kids = ax(el, kAXChildrenAttribute) as? [AXUIElement] { queue.append(contentsOf: kids) }
+                }
+            }
+        }
+        return best
+    }
+
+    /// Espera (até `timeout` s) por um destes botões nas janelas destas apps e carrega nele. `done`: nomes que querem
+    /// dizer que já está feito (a chamada já começou: «Terminar»), sem carregar em nada. Responde no fio principal com
+    /// (conseguiu, o nome do botão, já estava feito).
+    func pressWhenSeen(apps: [String], labels: [String], done: [String] = [], timeout: Double, after: Double = 0.6,
+                       _ then: @escaping (Bool, String, Bool) -> Void) {
+        guard AXIsProcessTrusted() else { then(false, "", false); return }
+        let end = Date().addingTimeInterval(after + timeout)
+        func look() {
+            background {
+                if let f = self.findPress(apps: apps, labels: done + labels, budget: 0.9) {
+                    if f.rank / 2 < done.count { DispatchQueue.main.async { then(true, f.label, true) }; return }
+                    var ok = AXUIElementPerformAction(f.el, f.action as CFString) == .success
+                    let frame = self.frameOf(f.el)
+                    DispatchQueue.main.async {
+                        if !ok, let r = frame, r.width > 0 { self.click(at: CGPoint(x: r.midX, y: r.midY)); ok = true }
+                        then(ok, f.label, false)
+                    }
+                    return
+                }
+                DispatchQueue.main.async {
+                    if Date() < end { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { look() } } else { then(false, "", false) }
+                }
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + after) { look() }
+    }
+
+    /// «Salta o anúncio»: espera até ~10 s pelo «Ignorar» do YouTube (aparece 5 s depois de o anúncio começar), carrega
+    /// nele e confirma que desapareceu.
+    func skipAd(tries: Int = 20) {
+        let names: Set<String> = ["ignorar", "ignoraranuncio", "ignoraranuncios", "skip", "skipad", "skipads", "saltar",
+                                  "saltaranuncio", "pular", "pularanuncio", "pularanuncios", "omitir", "omitiranuncio"]
+        func find() -> Node? {
+            let found = walk(budget: 1.0) { n in Self.clickable.contains(n.role) && names.contains(jfold(n.text)) }
+            let view = found?.window ?? .infinite
+            return (found?.nodes ?? []).first { !$0.frame.isNull && $0.frame.width > 2 && view.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
+        }
+        guard AXIsProcessTrusted() else {
+            report(false, "Para eu saltar anúncios, liga o Agente AMG em Acessibilidade."); return
+        }
+        background {
+            let hit = find()
+            DispatchQueue.main.async {
+                guard let hit else {
+                    if tries > 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.skipAd(tries: tries - 1) } }
+                    else { self.report(false, "Não apareceu o botão «Ignorar». Ou não há anúncio, ou este não deixa saltar.") }
+                    return
+                }
+                let p = CGPoint(x: hit.frame.midX, y: hit.frame.midY)
+                self.moveCursor(to: p) {
+                    if !(hit.role == "AXButton" && AXUIElementPerformAction(hit.el, kAXPressAction as CFString) == .success) { self.click(at: p) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                        background {
+                            let still = find() != nil
+                            DispatchQueue.main.async {
+                                if still { self.click(at: p) }
+                                self.report(true, "⏭ Anúncio saltado.")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

@@ -83,6 +83,8 @@ extension View {
 struct JContact {
     var name = "", sub = ""
     var photo: NSImage?
+    /// Um símbolo em vez da cara (as maneiras de ligar: «video.fill», «phone.fill»…).
+    var icon = ""
     var initials: String {
         name.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined().uppercased()
     }
@@ -124,7 +126,7 @@ struct JCard {
            let data = Data(base64Encoded: String(uri[uri.index(after: comma)...])) {
             img = NSImage(data: data)
         }
-        return JContact(name: d["name"] as? String ?? "", sub: d["sub"] as? String ?? "", photo: img)
+        return JContact(name: d["name"] as? String ?? "", sub: d["sub"] as? String ?? "", photo: img, icon: d["icon"] as? String ?? "")
     }
 }
 
@@ -137,6 +139,8 @@ final class JarvisModel: ObservableObject {
     @Published var levels: [CGFloat] = Array(repeating: 0.15, count: 6)
     @Published var draft = ""
     @Published var sending = false
+    /// O que a chamada está a fazer («a tocar ✓», «carrega em Ligar»): fica no cartão da chamada.
+    @Published var calling = ""
     /// O que as mãos estão a fazer («A descer… diz "para"»), no sítio do «Fale…» enquanto ouve.
     @Published var status = ""
     /// Onde está a pílula dentro da janela (para os cliques fora dela passarem para o que está por baixo).
@@ -253,6 +257,11 @@ struct JAvatar: View {
         Group {
             if let img = c.photo {
                 Image(nsImage: img).resizable().scaledToFill()
+            } else if !c.icon.isEmpty {
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.14))
+                    Image(systemName: c.icon).font(.system(size: size * 0.4, weight: .semibold)).foregroundColor(.white.opacity(0.9))
+                }
             } else {
                 ZStack {
                     Circle().fill(Color.white.opacity(0.14))
@@ -402,6 +411,7 @@ struct JCardView: View {
         default:
             switch c.app {
             case "whatsapp": return "WhatsApp"
+            case "imessage": return "Mensagens"
             case "task": return "Claude"
             case "note": return "Memória"
             default: return c.title
@@ -416,10 +426,12 @@ struct JCardView: View {
         case "sent":
             if !c.ok {
                 Text(c.title).foregroundColor(JC.dim)
-            } else if c.app == "whatsapp" && m.sending {
+            } else if (c.app == "whatsapp" || c.app == "imessage") && m.sending {
                 Text("enviando…").foregroundColor(JC.dim)
-            } else if c.app == "whatsapp" {
+            } else if c.app == "whatsapp" || c.app == "imessage" {
                 Text(c.title == "pronta" ? "pronta · carrega Enter" : "enviada ✓").foregroundColor(JC.green)
+            } else if c.app == "call" {
+                Text(m.calling.isEmpty ? "a ligar…" : m.calling).foregroundColor(JC.green)
             } else {
                 Text(c.app == "task" ? "a trabalhar ✓" : "guardado ✓").foregroundColor(JC.green)
             }
@@ -432,6 +444,9 @@ struct JCardView: View {
         switch c.app {
         case "task": return "sparkle"
         case "note": return "brain"
+        case "call": return "phone.fill"
+        case "imessage": return "message.fill"
+        case "ask": return "questionmark"
         default: return c.kind == "weather" ? "location.fill" : "bubble.left.fill"
         }
     }
@@ -468,7 +483,8 @@ struct JCardView: View {
     @ViewBuilder var content: some View {
         switch c.kind {
         case "choose":
-            VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let p = c.contact { person(p, 30).padding(.bottom, 2) }
                 ForEach(Array(c.options.enumerated()), id: \.offset) { i, p in
                     Button { act(.pick(i)) } label: {
                         HStack(spacing: 10) {
@@ -500,13 +516,13 @@ struct JCardView: View {
             }
         case "confirm":
             VStack(alignment: .leading, spacing: 10) {
-                if c.app == "whatsapp" {
+                if c.app == "whatsapp" || c.app == "imessage" {
                     if let p = c.contact { person(p) }
                     HStack {
                         Spacer(minLength: 40)
                         Text(c.text).font(.system(size: 13)).foregroundColor(.white)
                             .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(JC.waGreen))
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.app == "imessage" ? Color(red: 0.04, green: 0.52, blue: 1) : JC.waGreen))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
@@ -1444,6 +1460,12 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             background { shell("/usr/bin/pmset", ["displaysleepnow"]) }
         case "whatsapp_send":
             whatsapp(a["phone"] as? String ?? "", a["text"] as? String ?? "")
+        case "imessage_send":
+            imessage(a["phone"] as? String ?? "", a["text"] as? String ?? "", a["name"] as? String ?? "")
+        case "call":
+            phoneCall(a["via"] as? String ?? "", a["phone"] as? String ?? "", a["name"] as? String ?? "")
+        case "skip_ad":
+            hands.skipAd()
         default:
             break
         }
@@ -1605,6 +1627,105 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
     }
 
+    // MARK: ligar e iMessage (15 Dez)
+    // David: «liga ao Marco pelo FaceTime» e o Jarvis dizia que não percebia. Agora o Hub percebe a ordem sem IA, pergunta
+    // «Qual Marco?» e «Como ligo?» quando há dúvida, e aqui faz-se a chamada a sério: o macOS pergunta «Ligar?» num aviso
+    // antes de cada chamada FaceTime ou pelo iPhone, e o Jarvis carrega nesse botão sozinho (precisa da Acessibilidade).
+    // No WhatsApp abre a conversa e carrega no botão da chamada. Conta sempre a verdade: se não carregou, diz.
+
+    func phoneCall(_ via: String, _ phone: String, _ name: String) {
+        let digits = phone.filter(\.isNumber)
+        let first = name.split(separator: " ").first.map(String.init) ?? name
+        m.calling = ""
+        guard !digits.isEmpty else { handsReport(false, "Não tenho o número de \(first)."); return }
+        let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        if via.hasPrefix("whatsapp") {
+            guard isInstalled("net.whatsapp.WhatsApp") else {
+                handsReport(false, "O WhatsApp não está instalado neste Mac. Queres que ligue pelo FaceTime?"); return
+            }
+            open("whatsapp://send?phone=\(digits)")
+            guard trusted else {
+                m.calling = "carrega em ligar"
+                handsReport(false, "Abri a conversa com \(first) no WhatsApp. Carrega no botão da chamada; para eu carregar sozinho, liga o Agente AMG em Acessibilidade.")
+                return
+            }
+            let video = via == "whatsapp_video"
+            let exact = video ? ["videochamada", "video call", "chamada de vídeo", "videollamada"]
+                              : ["chamada de voz", "voice call", "chamada de áudio", "audio call", "llamada de voz"]
+            hands.pressWhenSeen(apps: ["net.whatsapp.WhatsApp"], labels: exact + ["ligar", "call", "chamar"], timeout: 9, after: 1.8) { ok, label, _ in
+                guard ok else {
+                    self.m.calling = "carrega em ligar"
+                    self.handsReport(false, "Abri a conversa com \(first) no WhatsApp, mas não encontrei o botão da chamada. Carrega tu nele.")
+                    return
+                }
+                // o botão «Ligar» do WhatsApp às vezes abre um menu (voz ou vídeo): escolhe o que ele pediu
+                if !exact.map(jfold).contains(jfold(label)) {
+                    self.hands.pressWhenSeen(apps: ["net.whatsapp.WhatsApp"], labels: exact, timeout: 2.5, after: 0.5) { _, _, _ in }
+                }
+                self.m.calling = "a chamar ✓"
+                self.handsReport(true, "A ligar a \(first) pelo WhatsApp.")
+            }
+            return
+        }
+        let scheme = via == "facetime_audio" ? "facetime-audio" : via == "phone" ? "tel" : "facetime"
+        open("\(scheme)://+\(digits)")
+        let how = via == "phone" ? "pelo iPhone" : "pelo FaceTime"
+        guard trusted else {
+            m.calling = "carrega em ligar"
+            handsReport(false, "Carrega em «Ligar» no aviso que apareceu. Para eu carregar sozinho, liga o Agente AMG em Acessibilidade.")
+            return
+        }
+        // o aviso «Ligar?» é do Centro de Notificações; com o FaceTime já aberto pode vir na janela dele
+        hands.pressWhenSeen(apps: ["com.apple.notificationcenterui", "com.apple.FaceTime", "com.apple.TelephonyUtilities"],
+                            labels: ["ligar", "call", "chamar", "llamar"],
+                            done: ["terminar", "end", "end call", "terminar chamada", "desligar"], timeout: 10, after: 0.5) { ok, _, already in
+            if ok {
+                self.m.calling = already ? "em chamada ✓" : "a chamar ✓"
+                self.handsReport(true, "A ligar a \(first) \(how).")
+            } else {
+                self.m.calling = "carrega em ligar"
+                self.handsReport(false, "Abri a chamada para \(first), mas não vi o botão «Ligar». Carrega tu nele.")
+            }
+        }
+    }
+
+    /// Manda pela app Mensagens (iMessage). A primeira vez o macOS pergunta se o Agente AMG pode controlar as Mensagens.
+    func imessage(_ phone: String, _ text: String, _ name: String) {
+        let digits = phone.filter(\.isNumber)
+        let first = name.split(separator: " ").first.map(String.init) ?? name
+        guard !digits.isEmpty, !text.isEmpty else { return }
+        m.sending = true
+        background {
+            let out = osa("""
+            on run argv
+                try
+                    tell application "Messages"
+                        set s to 1st account whose service type = iMessage
+                        send (item 2 of argv) to participant (item 1 of argv) of s
+                    end tell
+                    return "ok"
+                on error e
+                    return "ERR:" & e
+                end try
+            end run
+            """, ["+" + digits, text])
+            DispatchQueue.main.async {
+                self.m.sending = false
+                if out == "ok" {
+                    self.handsReport(true, "Mandei a mensagem a \(first) por iMessage.")
+                } else {
+                    jlog("imessage: \(out.prefix(160))")
+                    self.m.card?.ok = false
+                    self.m.card?.title = "não foi"
+                    let why = out.contains("-1743") || out.lowercased().contains("not allowed") || out.lowercased().contains("não tem permissão")
+                        ? "O Mac não me deixa usar as Mensagens. Em Definições, Privacidade e segurança, Automatização, liga as Mensagens para o Agente AMG."
+                        : "Não consegui mandar por iMessage para \(first). Queres que mande pelo WhatsApp?"
+                    self.handsReport(false, why)
+                }
+            }
+        }
+    }
+
     // MARK: contactos do WhatsApp (ficam neste Mac: ~/.team-agent/jarvis, nunca na base de dados nem na nuvem)
 
     func syncContacts() {
@@ -1702,10 +1823,10 @@ func shell(_ path: String, _ args: [String]) -> Int32 {
 
 /// AppleScript pelo osascript (a permissão de «controlar o Spotify/Lembretes» fica em nome do Agente AMG).
 @discardableResult
-func osa(_ source: String) -> String {
+func osa(_ source: String, _ args: [String] = []) -> String {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-    p.arguments = ["-e", source]
+    p.arguments = ["-e", source] + args
     let out = Pipe()
     p.standardOutput = out
     p.standardError = FileHandle.nullDevice

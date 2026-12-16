@@ -29,7 +29,6 @@ from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QImage, QLinea
 from PySide6.QtWidgets import QApplication, QWidget
 
 from . import prefs
-from .claude_windows import working_windows
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
@@ -350,60 +349,9 @@ def _fx(p: QPainter, fx: tuple):
 
 
 # ---------------------------------------------------------------------------------------------- the window
-class _Mark(QWidget):
-    """A Claude window working where the Farol is not: the Mercedes star in its corner, like the widget before the robot
-    (Marco: «um símbolo da Mercedes a destacar onde está a mexer... sempre respeitada a regra do robô principal»: one
-    robot, the others get the star). Painted once; clicks go through it."""
-    S = 34
-    _pix = {}
-
-    def __init__(self):
-        kind = Qt.Window | Qt.WindowDoesNotAcceptFocus if sys.platform == "darwin" else Qt.Tool
-        super().__init__(None, kind | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.NoDropShadowWindowHint
-                         | Qt.WindowTransparentForInput)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setFixedSize(self.S, self.S)
-
-    def place(self, win):
-        _, x, y, w, h = win
-        self.move(x + w - self.S - 70, y - 4)       # on the title bar, at the right
-        if not self.isVisible():
-            self.show()
-        self.raise_()                               # over the central too, when it is open
-
-    def _star(self, dpr: float):
-        if dpr not in self._pix:
-            from PySide6.QtSvg import QSvgRenderer
-            n = round(self.S * dpr)
-            img = QImage(n, n, QImage.Format_ARGB32_Premultiplied)
-            img.fill(0)
-            q = QPainter(img)
-            q.setRenderHint(QPainter.Antialiasing)
-            QSvgRenderer(str(ASSETS / "mercedes-star.svg")).render(q, QRectF(n * 0.12, n * 0.12, n * 0.76, n * 0.76))
-            q.end()
-            img.setDevicePixelRatio(dpr)
-            self._pix[dpr] = img
-        return self._pix[dpr]
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        s = self.S
-        shade = QRadialGradient(QPointF(s / 2, s / 2 + 1), s / 2)
-        shade.setColorAt(0.5, QColor(0, 0, 0, 120))
-        shade.setColorAt(1, QColor(0, 0, 0, 0))
-        p.setPen(Qt.NoPen)
-        p.setBrush(shade)
-        p.drawEllipse(QPointF(s / 2, s / 2 + 1), s / 2, s / 2)
-        p.drawImage(QPointF(0, 0), self._star(self.devicePixelRatioF()))
-        p.end()
-
-
 class Pet(QWidget):
     def __init__(self, on_click, open_page=None):
-        # On the Mac a plain window, like the star: a tool window (NSPanel) does not go over apps in full screen.
+        # On the Mac a plain window, not a tool one: a tool window (NSPanel) does not go over apps in full screen.
         kind = Qt.Window | Qt.WindowDoesNotAcceptFocus if sys.platform == "darwin" else Qt.Tool
         super().__init__(None, kind | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -438,7 +386,7 @@ class Pet(QWidget):
         # rolling about the screen: where to (x), where he is (float x), when the next trip is, clicks going through
         self._roll, self._rx, self._next_roam, self._through = None, 0.0, now + random.uniform(30, 60), False
         self._tp = None                         # a mini teleport through the portal: (to x, when it started)
-        self._spots, self._marks, self._at_work, self._stay = [], [], False, False
+        self._spots, self._at_work, self._stay = [], False, False
         self._grab, self._dwell, self._passing = False, None, False   # out on your windows: clicks go through him
         self._busy = 0.0
         self._last_check, self._away = now, False
@@ -458,9 +406,6 @@ class Pet(QWidget):
         self._check_t = QTimer(self)
         self._check_t.timeout.connect(self._check)
         self._check_t.start(4000)
-        self._claude_t = QTimer(self)
-        self._claude_t.timeout.connect(self._look_for_claude)
-        self._claude_t.start(2000)
         self._mouse_t = QTimer(self)
         self._mouse_t.timeout.connect(self._watch_mouse)
         self._mouse_t.start(120)
@@ -591,7 +536,6 @@ class Pet(QWidget):
 
     def hideEvent(self, e):
         super().hideEvent(e)
-        QTimer.singleShot(0, self._look_for_claude)   # he is away: the stars take over at once
         self._through = False
 
     def showEvent(self, e):
@@ -876,29 +820,6 @@ class Pet(QWidget):
         dx, dy = x + w / 2 - cx, y + h / 2 - cy
         return round(max(-1.0, min(1.0, dx / 160)), 1), round(max(-0.6, min(1.0, dy / 160)), 1)
 
-    def _look_for_claude(self):
-        """Every 2 s: the Claude windows working on this computer. He goes to the front one; the others get the star. With
-        the central open he is away, so every window working gets the star (Marco: «tem de estar sempre a identificar
-        onde é que o Claude está a mexer»)."""
-        if not self._on:
-            for m in self._marks:
-                m.hide()
-            return
-        wins = working_windows()
-        self._spots = wins
-        there = self.isVisible() and not self._enter and self._at_work
-        mine = wins[0] if wins and there else None
-        used = 0
-        for w in wins:
-            if w is mine:                               # the robot is there (or on his way): no star on it
-                continue
-            if used == len(self._marks):
-                self._marks.append(_Mark())
-            self._marks[used].place(w)
-            used += 1
-        for m in self._marks[used:]:
-            m.hide()
-
     def _roam(self, now: float, dt: float):
         """Where he goes: to the Claude window that is working (and works there), back home through the portal when it
         is done or something is for you; free, a short ride sideways now and then (the wheels!)."""
@@ -917,7 +838,7 @@ class Pet(QWidget):
             target = None
             if self.mode != "work":
                 self._stay = False                      # a new piece of work: he may go to its window again
-            # 7 Dec, Marco: «quando estás a trabalhar não mexas no bot»: he works at home, the window gets the beam
+            # 7 Dec, Marco: «quando estás a trabalhar não mexas no bot»: he works at home, nothing on the window
             self._at_work = target is not None
             if target is not None:
                 if (target - self._at).manhattanLength() > 30:

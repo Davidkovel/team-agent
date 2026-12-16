@@ -29,6 +29,10 @@ vazio que apanhava o rato) e o módulo «No robô» (antes «Na estrela») só a
   estrela da Mercedes, parada, no canto da barra de título. Nada de molduras nem feixes animados: gastavam CPU e o Marco
   achou exagerado («quero uma coisa simples, só o símbolo da Mercedes»).
 
+- **16 dez: a estrela da Mercedes nas janelas onde o Claude trabalha foi apagada** (Marco: «apaga-me essa merda», não conseguia
+  escrever no terminal). Não voltar a pô-la, mesmo onde o texto abaixo ainda fala dela. A causa: no Mac o `raise_()` do Qt
+  ativa a app inteira e rouba o teclado, e ela fazia-o de 2 em 2 s. Nunca chamar `raise_()` num temporizador.
+
 - **É o desenho do Marco** (`assets/farol-{idle,think,work}.png`) em **cromado preto AMG**: `farol-*-black.png`, feitas por
   `widget/tools/farol_black.py`. A estrela e a placa AMG ficam em prata. Recusado: pixel art, a versão escura com manchas,
   e cara de bonequinho. Tem de ser **um patrão**: pálpebra de cromado preto descida e inclinada; só arregala os olhos a chamar.

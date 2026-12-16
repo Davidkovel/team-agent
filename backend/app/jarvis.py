@@ -33,7 +33,8 @@ VOICES = HOME / "voz"   # the spoken answers, cached by text (the same «Estou a
 # 14 Dec, David: «um homem, voz suave, calma, como um agente profissional, um bom português de Portugal», not the Mac's
 # robotic Joana. Duarte is Microsoft's neural pt-PT man (the same edge-tts voices as the carousels' voice-overs,
 # library/skills/instagram-carousel/scripts/voice); a little slower and lower than his default reads calm.
-VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "-6%", "-3Hz"
+# 16 Dec, David found -6%/-3Hz still «muito a NPC», not professional enough; of six samples he picked this deeper one.
+VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "-3%", "-9Hz"
 
 
 def fold(text: str) -> str:

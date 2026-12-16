@@ -361,7 +361,7 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   ou arrancar uma tarefa numa janela do Claude), `/api/jarvis/voice` (MP3), `/api/jarvis/queue` (o que o telemóvel pede e só
   o Mac faz), `/api/jarvis/contacts` (contactos do WhatsApp, só deste computador, em `~/.team-agent/jarvis`),
   `/api/jarvis/history` e `/forget`. O sítio para o tempo vem da ligação à internet, com o nome acentuado pelo Open-Meteo.
-- **A voz**: edge-tts `pt-PT-DuarteNeural` (homem, calmo), a `-6%` e `-3Hz`, guardada em `~/.team-agent/jarvis/voz/`
+- **A voz**: edge-tts `pt-PT-DuarteNeural` (homem, calmo), a `-3%` e `-9Hz` (mais grave, escolhida a 16 dez), guardada em `~/.team-agent/jarvis/voz/`
   (200 ficheiros). O texto da resposta vai ao serviço do Microsoft Edge. Sem Hub ou sem internet, o Mac fala com a voz dele.
 - **Telemóvel** (`#/jarvis`, 1.ª entrada de 01 · Comando; `frontend/hub/jarvis.js` + `.css`): botão grande para falar
   (Whisper do Mac via `/api/cerebro/voice`), ou escrever; os mesmos cartões em vidro, a voz do Duarte por Web Audio

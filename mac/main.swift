@@ -229,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // agenteamg://jarvis (o botão do widget): abre o Jarvis a ouvir; agenteamg://jarvis?q=… pergunta-lhe isso logo.
         for url in urls where url.scheme == "agenteamg" && url.host == "jarvis" {
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
-            if q.trimmingCharacters(in: .whitespaces).isEmpty { Jarvis.shared.listen(fresh: true) } else { Jarvis.shared.ask(q) }
+            if q.trimmingCharacters(in: .whitespaces).isEmpty { Jarvis.shared.toggle() } else { Jarvis.shared.ask(q) }
         }
         for url in urls where url.scheme == "agenteamg" && url.host == "claude-code" {
             var text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -242,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
-    @objc func talkToJarvis() { Jarvis.shared.listen(fresh: true) }
+    @objc func talkToJarvis() { Jarvis.shared.toggle() }
     @objc func toggleWake() { JarvisWake.shared.enabled.toggle() }
 
     /// Abre uma página do Hub (#/jarvis, #/emails…) na janela grande.

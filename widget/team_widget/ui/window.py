@@ -2712,7 +2712,7 @@ class WidgetWindow(QWidget):
         row.setContentsMargins(4, 8, 4, 0)
         row.setSpacing(0)
         # 14 Dec, David: the Jarvis (mac/jarvis.swift in the Agente AMG app): one click and he listens, the pill at the top
-        self.ctl_jarvis = Control("jarvis", "Jarvis", "Falar com o Jarvis (⌥J)") if MAC else None
+        self.ctl_jarvis = Control("jarvis", "Jarvis", "Ligar ao Jarvis (⌥J); carrega outra vez para desligar") if MAC else None
         if self.ctl_jarvis:
             self.ctl_jarvis.clicked.connect(self._talk_to_jarvis)
             row.addWidget(self.ctl_jarvis)

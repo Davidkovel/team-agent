@@ -143,6 +143,10 @@ final class JarvisModel: ObservableObject {
     @Published var calling = ""
     /// O que as mãos estão a fazer («A descer… diz "para"»), no sítio do «Fale…» enquanto ouve.
     @Published var status = ""
+    /// A chamada (17 Dez, David: «faz tipo como fosse uma call, a gente liga po Jarvis»): ligada até desligar.
+    @Published var inCall = false
+    @Published var muted = false
+    var callStart = Date()
     /// Onde está a pílula dentro da janela (para os cliques fora dela passarem para o que está por baixo).
     var hit = CGRect.zero
     var shape: String { (card?.kind ?? "pill") + phase.rawValue }
@@ -158,7 +162,7 @@ final class JLight: ObservableObject {
     @Published var visible = false         // a pílula está à vista (escondida não desenha nada)
 }
 
-enum JAct { case close, cancel, expand, pick(Int), send(String) }
+enum JAct { case close, cancel, expand, hangup, mute, pick(Int), send(String) }
 
 /// O ícone do vídeo (um ecrã pequeno com dois olhos) feito como as apps do widget: vidro limpo e o desenho em cromado.
 struct JIcon: View {
@@ -355,6 +359,32 @@ struct JLiveGlow: View {
 
 // MARK: - a pílula (sem cartão): ouvir, pensar, responder
 
+struct JCallTime: View {
+    var start: Date
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { c in
+            let s = max(0, Int(c.date.timeIntervalSince(start)))
+            Text(String(format: "%02d:%02d", s / 60, s % 60)).monospacedDigit()
+                .font(.system(size: 12, weight: .semibold)).foregroundColor(JC.green)
+        }
+    }
+}
+
+struct JCallButton: View {
+    var symbol: String
+    var red = false
+    var act: () -> Void
+    var body: some View {
+        Button(action: act) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                .frame(width: 32, height: 26)
+                .background(Capsule().fill(red ? JC.red : Color.white.opacity(0.16)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(JPress())
+    }
+}
+
 struct JPill: View {
     @ObservedObject var m: JarvisModel
     var act: (JAct) -> Void
@@ -362,9 +392,10 @@ struct JPill: View {
     var body: some View {
         HStack(spacing: 10) {
             JIcon()
+            if m.inCall { JCallTime(start: m.callStart) }
             switch m.phase {
             case .listening:
-                JDot(color: JC.red)
+                JDot(color: m.muted ? JC.dim : JC.red)
                 if m.heard.isEmpty {
                     TextField("", text: $m.draft, prompt: Text(m.status.isEmpty ? "Fale…" : m.status).foregroundColor(JC.dim))
                         .textFieldStyle(.plain).foregroundColor(JC.text)
@@ -383,9 +414,16 @@ struct JPill: View {
                     .lineSpacing(2)
                 Spacer(minLength: 6)
             }
-            HStack(spacing: 6) {
-                JTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
-                JTopButton(symbol: "xmark", circle: true) { act(m.phase == .answer ? .close : .cancel) }
+            if m.inCall {
+                HStack(spacing: 6) {
+                    JCallButton(symbol: m.muted ? "mic.slash.fill" : "mic.fill") { act(.mute) }
+                    JCallButton(symbol: "phone.down.fill", red: true) { act(.hangup) }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    JTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
+                    JTopButton(symbol: "xmark", circle: true) { act(m.phase == .answer ? .close : .cancel) }
+                }
             }
         }
         .font(.system(size: 13.5, weight: .semibold))
@@ -984,10 +1022,55 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     /// ⌥J ou o botão: abre a ouvir; carregar outra vez enquanto ouve manda já o que ouviu.
     func toggle() {
-        if isOpen && m.phase == .listening && ear.running {
-            finishListening()
+        if m.inCall { hangUp() } else { startCall() }
+    }
+
+    var inCall: Bool { m.inCall }
+
+    /// Ligar ao Jarvis: ele atende, e a conversa fica aberta (sempre a ouvir, sem tempo limite) até desligares:
+    /// o botão vermelho, ⌥J, Esc, ou «tchau» / «é tudo» / «podes ir».
+    func startCall() {
+        hideLater?.cancel()
+        stopAll()
+        m.inCall = true
+        m.muted = false
+        m.callStart = Date()
+        m.card = nil
+        m.heard = ""
+        m.status = ""
+        m.draft = ""
+        conversing = true
+        NSSound(named: "Tink")?.play()
+        let hello = ["Diz.", "Estou aqui.", "Sim?", "Estou a ouvir."].randomElement()!
+        m.say = hello
+        m.phase = .answer
+        show()
+        warmUp()
+        refreshPlaying()
+        askedAt = Date()
+        jlog("chamada: ligada")
+        speak(hello, thenListen: true)
+    }
+
+    func hangUp() {
+        guard m.inCall else { close(); return }
+        jlog("chamada: desligada (\(Int(Date().timeIntervalSince(m.callStart))) s)")
+        NSSound(named: "Pop")?.play()
+        close()
+    }
+
+    func toggleMute() {
+        m.muted.toggle()
+        if m.muted {
+            tick?.invalidate()
+            ear.stop()
+            shutUp()
+            m.heard = ""
+            m.status = "Em silêncio"
+            m.phase = .listening
         } else {
-            listen(fresh: true)
+            m.status = ""
+            listen(fresh: false)
         }
     }
 
@@ -995,9 +1078,14 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func act(_ a: JAct) {
         switch a {
+        case .hangup:
+            hangUp()
+        case .mute:
+            toggleMute()
         case .close:
-            close()
+            if m.inCall { hangUp() } else { close() }
         case .cancel:
+            if m.inCall { hangUp(); return }
             if m.phase == .listening && m.card == nil { close() } else { stopAll(); m.phase = .answer; m.say = "Ok."; hide(after: 0.8) }
         case .expand:
             (NSApp.delegate as? AppDelegate)?.openHub("jarvis")
@@ -1025,6 +1113,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         m.phase = .listening
         m.light.energy = 0
         show()
+        if m.muted { m.status = "Em silêncio"; return }
         refreshPlaying()
         warmUp()
         if ear.running { ear.fresh(); watch(); return }   // a conversa segue: o microfone já está aberto
@@ -1222,6 +1311,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         let scrolling = JarvisHands.shared.scrolling
         if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 40) {
             finishListening()
+        } else if m.inCall && m.heard.isEmpty {
+            startedAt = Date()   // numa chamada não há tempo limite: fica a ouvir até desligares
         } else if m.heard.isEmpty && total > (scrolling ? 65 : listenLimit) {
             ear.stop()
             tick?.invalidate()
@@ -1273,6 +1364,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func goodbye() {
         conversing = false
+        m.inCall = false
+        m.muted = false
         m.card = nil
         m.status = ""
         m.heard = ""
@@ -1378,7 +1471,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         // volta a ouvir: quando pergunta alguma coisa, ou em conversa (a não ser que agora toque um vídeo, música, a chamada)
         let stay = res["stay"] as? Bool ?? true
         if !stay { conversing = false }
-        let listenAgain = (res["listen"] as? Bool ?? false) || (conversing && stay)
+        let listenAgain = (res["listen"] as? Bool ?? false) || (conversing && stay) || m.inCall
         // `show`: 2-4 palavras do que as mãos estão a fazer («A abrir o YouTube», «A descer… diz "para"»). Uma ação
         // à vista não precisa de voz: ele vê-a, e é aí que se ganha a rapidez do vídeo.
         let shown = (res["show"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1580,7 +1673,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     func afterSpeech() {
         m.light.speaking = false
         guard isOpen, m.phase == .answer else { return }
-        if listenAfter {
+        if listenAfter || m.inCall {
             listenAfter = false
             listen(fresh: false)
         } else {
@@ -1648,7 +1741,12 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func hide(after s: Double) {
         hideLater?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.close() }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // numa chamada a pílula não se fecha: volta a ouvir (só o botão vermelho desliga)
+            if self.m.inCall { if self.m.phase != .listening && !self.m.muted { self.listen(fresh: false) }; return }
+            self.close()
+        }
         hideLater = w
         DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
     }
@@ -1667,6 +1765,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func close() {
         conversing = false
+        m.inCall = false
+        m.muted = false
         JarvisWake.shared.drop()   // uma frase que a palavra «Jarvis» ainda estava a apanhar: fica por mandar
         stopAll()
         JarvisHands.shared.stop()   // fechar a pílula (Esc, ×) também pára a página que descia sozinha
@@ -1684,6 +1784,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func problem(_ text: String) {
+        m.inCall = false
         m.say = text
         m.card = nil
         m.phase = .answer

@@ -785,6 +785,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         // as mãos contam o que não conseguiram («Não encontrei «X» no ecrã.») na pílula, sem voz
         JarvisHands.shared.say = { [weak self] t in
             guard let self else { return }
+            if JarvisJob.shared.active { self.m.status = t; return }
             self.m.say = t
             self.m.status = ""
             self.m.card = nil
@@ -802,6 +803,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
         // a palavra «Jarvis» (jarvis_wake.swift): começa a vigiar uns segundos depois de a app abrir
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { JarvisWake.shared.resume() }
+        // Skydive (jarvis_sky.swift): os sons com truque e o calendário para o Hub
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.loadTricks() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { JarvisCalendar.shared.start() }
     }
 
     // MARK: botão
@@ -1004,6 +1008,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     func handsReport(_ ok: Bool, _ text: String) {
         jlog("mãos: \(ok ? "ok" : "falhou") \(text.prefix(60))")
         call("api/jarvis/result", ["ok": ok, "text": text], timeout: 8) { _ in }
+        if JarvisJob.shared.active { m.status = (ok ? "✓ " : "✗ ") + text; return }   // a tarefa segue; o passo seguinte já sabe
         if ok {
             if m.phase == .listening { m.status = "✓ " + text; return }
             guard m.card == nil, m.phase == .answer else { return }
@@ -1028,7 +1033,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     // MARK: pensar (o cérebro está no Hub)
 
-    func ask(_ text: String, pick: Int? = nil) {
+    /// `images`: fotos do ecrã ou da câmara (look); `goal`/`step`: o passo seguinte de uma tarefa; `sound`: um truque.
+    func ask(_ text: String, pick: Int? = nil, images: [String] = [], goal: String = "", step: Int = 0, sound: String = "") {
         JarvisWake.shared.drop()
         tick?.invalidate()
         ear.stop()
@@ -1036,7 +1042,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         hideLater?.cancel()
         turn += 1
         let mine = turn
-        m.heard = text.isEmpty ? (pick.map { m.card?.kind == "choose" ? "o \($0 + 1).º" : ($0 == 1 ? "sim" : "não") } ?? "") : text
+        let quiet = !goal.isEmpty || !images.isEmpty || !sound.isEmpty   // o que ele disse continua a ser o mesmo
+        if !quiet { m.heard = text.isEmpty ? (pick.map { m.card?.kind == "choose" ? "o \($0 + 1).º" : ($0 == 1 ? "sim" : "não") } ?? "") : text }
         m.draft = ""
         // uma pergunta nova fecha o cartão antigo (o tempo, a música); só fica o que está à espera de resposta
         if pick == nil, let k = m.card?.kind, !["choose", "compose", "confirm"].contains(k) { m.card = nil }
@@ -1048,6 +1055,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             var body: [String: Any] = ["text": text, "device": "mac", "here": self.here()]
             if let pick { body["pick"] = pick }
             if !screen.isEmpty { body["screen"] = screen }
+            if !images.isEmpty { body["images"] = images }
+            if !goal.isEmpty { body["goal"] = goal; body["step"] = step }
+            if !sound.isEmpty { body["sound"] = sound }
             self.call("api/jarvis/ask", body, timeout: 150) { [weak self] res in
                 guard let self, mine == self.turn else { return }
                 jlog(res == nil ? "ask: sem resposta do Hub" : "ask: ok card=\((res?["card"] as? [String: Any])?["kind"] ?? "-") ações=\((res?["actions"] as? [Any])?.count ?? 0) ecrã=\(screen.count)")
@@ -1058,7 +1068,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 self.answer(res)
             }
         }
-        if pick == nil && !text.isEmpty { JarvisHands.shared.screen(send) } else { send([]) }
+        if !goal.isEmpty || !sound.isEmpty { JarvisHands.shared.screen(fresh: 0, send) }   // o ecrã de agora, não o de há 8 s
+        else if pick == nil && !text.isEmpty { JarvisHands.shared.screen(send) } else { send([]) }
     }
 
     /// O que o cérebro precisa de saber do Mac neste momento.
@@ -1095,8 +1106,22 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in _ = self?.run(a) }
             }
-            wait += ["open", "open_app", "open_url", "search", "hub"].contains(type) ? 1.4 : ["keys", "click", "type"].contains(type) ? 0.4 : 0
+            wait += (["open", "open_app", "open_url", "search", "hub", "mail"].contains(type) ? 1.4 : ["keys", "click", "type"].contains(type) ? 0.4 : type == "shot" ? 0.9 : 0) * JarvisHands.pace
         }
+        let types = (res["actions"] as? [[String: Any]] ?? []).map { $0["type"] as? String ?? "" }
+        let goal = (res["goal"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // "look": a resposta a sério vem depois de ele ver; a pílula fica aberta à espera (e a tarefa segue com a imagem)
+        if types.contains("look") && say.isEmpty {
+            if !goal.isEmpty && !listenAgain { _ = JarvisJob.shared.next(goal) }
+            return
+        }
+        // uma tarefa com vários passos: depois destas ações, olha outra vez e faz o passo seguinte
+        if !goal.isEmpty && !listenAgain && m.card == nil {
+            if !spoken.isEmpty { m.say = spoken }
+            nextStep(goal, after: wait + 1.6 * JarvisHands.pace)
+            return
+        }
+        JarvisJob.shared.end()
         if m.card == nil && spoken.isEmpty && !listenAgain { hide(after: cardComing ? 4 : shown.isEmpty ? 0.6 : 1.4); return }
         if m.card == nil && !spoken.isEmpty { m.say = spoken }
         speak(spoken, thenListen: listenAgain)
@@ -1291,6 +1316,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         JarvisWake.shared.drop()   // uma frase que a palavra «Jarvis» ainda estava a apanhar: fica por mandar
         stopAll()
         JarvisHands.shared.stop()   // fechar a pílula (Esc, ×) também pára a página que descia sozinha
+        JarvisJob.shared.end()      // e a tarefa de vários passos
+        JarvisRing.shared.hide()
         m.status = ""
         hideLater?.cancel()
         grabEsc(false)
@@ -1466,6 +1493,25 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             phoneCall(a["via"] as? String ?? "", a["phone"] as? String ?? "", a["name"] as? String ?? "")
         case "skip_ad":
             hands.skipAd()
+        // Skydive (jarvis_sky.swift)
+        case "look":
+            look(a)
+        case "shot":
+            shot(a)
+        case "mail":
+            mail(a)
+        case "mail_send":
+            guard trusted() else { return handsOff }
+            mailSend()
+        case "event", "move_event", "delete_event":
+            JarvisCalendar.shared.run(a) { [weak self] ok, t in self?.handsReport(ok, t) }
+        case "point":
+            point(a)
+        case "speed":
+            let pace = a["pace"] as? String ?? ""
+            UserDefaults.standard.set(["slow", "fast"].contains(pace) ? pace : "", forKey: "jarvisPace")
+        case "tricks":
+            setSounds(a["sounds"] as? [String] ?? [])
         default:
             break
         }

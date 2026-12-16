@@ -6,8 +6,8 @@ APP="build/Agente AMG.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 
 # jarvis.swift: a pílula do Jarvis (⌥J ou §). jarvis_wake.swift: acorda com a palavra «Jarvis». jarvis_hands.swift: as mãos (rato, scroll, cliques, teclas, abrir apps). Ouve no próprio Mac (Speech), fala (AVFoundation), lê os contactos do WhatsApp (sqlite3).
-swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift jarvis.swift jarvis_wake.swift jarvis_hands.swift -framework Cocoa -framework WebKit \
-  -framework SwiftUI -framework Speech -framework AVFoundation -framework Carbon -lsqlite3
+swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift jarvis.swift jarvis_wake.swift jarvis_hands.swift jarvis_sky.swift -framework Cocoa -framework WebKit \
+  -framework SwiftUI -framework Speech -framework AVFoundation -framework Carbon -framework EventKit -framework SoundAnalysis -lsqlite3
 
 # 17 nov: o ícone é o Farol (a barra de menus desenha-o em traço, main.swift), o pet do widget (já não a estrela da Mercedes)
 FAROL=../widget/team_widget/assets/farol-idle.png
@@ -41,6 +41,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSMicrophoneUsageDescription</key><string>O Jarvis fica à escuta da palavra «Jarvis» e ouve o que lhe dizes quando o chamas (§ ou ⌥J).</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>O Jarvis passa a tua voz a texto aqui no Mac.</string>
+  <key>NSCameraUsageDescription</key><string>O Jarvis olha pela câmara quando lhe pedes («lê esta folha», «o que é isto?»).</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>O Jarvis vê, marca e muda os teus eventos quando lhe pedes.</string>
+  <key>NSCalendarsUsageDescription</key><string>O Jarvis vê, marca e muda os teus eventos quando lhe pedes.</string>
+  <key>NSContactsUsageDescription</key><string>O Jarvis encontra o e-mail de quem lhe dizes para escreveres.</string>
   <key>NSAppleEventsUsageDescription</key><string>O Jarvis controla a música, os lembretes e o WhatsApp quando lhe pedes.</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>pt.amg.agente</string>

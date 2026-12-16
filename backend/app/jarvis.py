@@ -122,7 +122,7 @@ def fast(text: str, here: str = "", last: dict | None = None, pages: dict | None
     just done (for «mais», «para»), `pages` the Hub's pages (for «abre as tarefas»), `screen` what can be clicked in
     the front window (sent by the Mac)."""
     t = fold(text).replace("you tube", "youtube")
-    out = _fast(t, here, last, pages, screen)
+    out = teach(text) or _fast(t, here, last, pages, screen)
     for a in (out or {}).get("actions", []):   # his own words back, with their accents and capitals
         for key in ("query", "text", "to"):
             if a.get(key) and a["type"] in ("search", "youtube", "type", "click", "call", "message"):
@@ -160,6 +160,9 @@ def _fast(t: str, here: str, last: dict | None, pages: dict | None, screen: list
         out = _follow_scroll(t, last)
         if out is not None:
             return out
+    out = skydive(t, here, screen)
+    if out is not None:
+        return out
     parts = re.split(r" e (?:depois |a seguir |logo )?(?=(?:abre|vai|entra|pesquisa|procura|poe|desce|sobe|fecha|minimiza|clica|carrega|escreve)\b)", t)
     if len(parts) > 1:   # «abre o Chrome e vai ao YouTube»: every part a quick order, or the brain takes the lot
         done = [_one(p, here, pages, screen) for p in parts]
@@ -892,7 +895,7 @@ def first_name(c: dict) -> str:
 # ------------------------------------------------------------------------------------------------- the brain's answer
 ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "note",
            "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen",
-           "call", "message", "skip_ad"}
+           "call", "message", "skip_ad", "look", "trick", "event", "move_event", "delete_event", "shot", "mail", "point", "speed"}
 
 
 MEDIA_URL = re.compile(r"youtube\.com/(?:watch|shorts)|youtu\.be/|music\.youtube|open\.spotify|netflix\.com|twitch\.tv")
@@ -934,7 +937,8 @@ def parse(raw: str) -> dict:
     opts = [" ".join(str(o).split())[:48] for o in (out.get("options") or []) if isinstance(o, (str, int, float)) and str(o).strip()]
     # a question waits for the answer, even when the brain forgets to say so
     return {"say": say, "listen": bool(out.get("listen")) or say.endswith("?") or len(opts) >= 2, "actions": acts[:6],
-            "show": str(out.get("show") or "").strip()[:80], "options": opts[:4] if len(opts) >= 2 else []}
+            "show": str(out.get("show") or "").strip()[:80], "options": opts[:4] if len(opts) >= 2 else [],
+            "goal": " ".join(str(out.get("goal") or "").split())[:300]}
 
 
 def option_of(text: str, options: list[str]) -> int | None:
@@ -998,3 +1002,332 @@ async def voice(text: str) -> bytes | None:
     for f in old:
         f.unlink(missing_ok=True)
     return bytes(audio)
+
+
+# ----------------------------------------------------------- Skydive: eyes, tricks, the calendar, the mail, the hands' pace
+# 16 Dec, David, after the reel of OpenAI's Skydive (an agent that sees the screen and a sheet of paper held to the camera,
+# learns «when I snap my fingers, send», moves a meeting, says which e-mails come first, mails a screenshot, shows where a
+# thing is, works step by step watching the screen and stops at Esc): «quero fazer as funcionalidades todas iguais ou
+# melhores». Here the part with no AI: the words that ask for them, the tricks he taught and the calendar the Mac sends
+# (kept in ~/.team-agent/jarvis on this computer, never in the database or the sync).
+EYES = HOME / "brain" / "olhos"   # inside the brain's folder: Claude opens the pictures with its own Read tool
+TRICKS = HOME / "truques.json"
+AGENDA = HOME / "agenda.json"
+SOUNDS = {"snap": "estalares os dedos", "clap": "bateres palmas", "whistle": "assobiares", "knock": "bateres na mesa"}
+SOUND_WORDS = (("snap", re.compile(r"\bestal\w*(?: (?:os|dos|com os))? dedos\b|\bestalo\b|\bestalido\b|\bsnap\b")),
+               ("clap", re.compile(r"\bbat\w*(?: (?:as|duas|umas?))? palmas?\b|\bpalmas\b|\bclap\b")),
+               ("whistle", re.compile(r"\bassobi\w*|\bwhistle\b")),
+               ("knock", re.compile(r"\bbat\w* (?:na|em) (?:mesa|porta|secretaria|madeira)\b|\btoc toc\b|\bknock\b")))
+DO_VERBS = ("carrega clica manda envia abre pausa poe toca fecha para passa liga desliga sobe desce faz mostra diz tira "
+            "bloqueia minimiza muda vai pesquisa procura escreve le olha salta da mete baixa aumenta responde guarda apaga "
+            "continua volta entra sai").split()
+YOU_DO = {"carregas": "carrega", "clicas": "clica", "mandas": "manda", "envias": "envia", "abres": "abre", "pausas": "pausa",
+          "poes": "poe", "tocas": "toca", "fechas": "fecha", "passas": "passa", "ligas": "liga", "desligas": "desliga",
+          "mostras": "mostra", "dizes": "diz", "tiras": "tira", "bloqueias": "bloqueia", "abras": "abre", "carregues": "carrega",
+          "cliques": "clica", "mandes": "manda", "envies": "envia", "ponhas": "poe", "toques": "toca", "feches": "fecha"}
+TEACH = re.compile(r"^(?:a partir de agora |de agora em diante |daqui para a frente |sempre )?(?:quando|sempre que|cada vez que|se) "
+                   r"(?:eu )?(?P<when>.+?)(?: entao| tu| podes| quero que)? (?P<do>(?:" + "|".join(DO_VERBS + list(YOU_DO)) + r")\b.*)$")
+SAY_TRIGGER = re.compile(r"^(?:disser|digo|diga|dizer|falar)(?: (?:a palavra|a frase|as palavras))?\s+(.+)$")
+TRICKS_LIST = re.compile(r"\b(?:que|quais (?:sao )?(?:os )?)(?:truques|atalhos)\b|\b(?:truques|atalhos) (?:que )?(?:sabes|tens|aprendeste|conheces)\b|"
+                         r"^(?:os )?(?:meus )?truques$")
+FORGET_TRICK = re.compile(r"^(?:esquece|apaga|tira|remove|anula|cancela|desliga)(?: (?:o|os|esse|todos os|a|esses))? (?:truques?|atalhos?)\b\s*(.*)$")
+
+
+def tricks() -> list[dict]:
+    try:
+        rows = json.loads(TRICKS.read_text(encoding="utf-8"))
+        return [r for r in rows if isinstance(r, dict) and r.get("do")] if isinstance(rows, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _save_tricks(rows: list[dict]):
+    HOME.mkdir(parents=True, exist_ok=True)
+    TRICKS.write_text(json.dumps(rows[-30:], ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def sounds() -> list[str]:
+    """The sounds the Mac listens for: only those that have a trick."""
+    return sorted({r["when"] for r in tricks() if r.get("when") in SOUNDS})
+
+
+def trick_said(r: dict) -> str:
+    return f"disseres «{r.get('phrase', '')}»" if r.get("when") == "say" else SOUNDS.get(r.get("when", ""), "")
+
+
+def learn(when: str, do: str, phrase: str = "") -> dict:
+    """Keeps a trick (one per sound or phrase: a new one replaces the old) and says it back."""
+    do = " ".join(str(do or "").split()).strip(" ,.")
+    phrase = fold(phrase)
+    if when not in SOUNDS and not (when == "say" and phrase):
+        return {"say": "Esse sinal ainda não sei ouvir. Sei estalos dos dedos, palmas, assobios, bater na mesa ou uma frase.", "actions": []}
+    rows = [r for r in tricks() if not (r.get("when") == when and r.get("phrase", "") == phrase)]
+    if not do:
+        _save_tricks(rows)
+        return {"say": "Esquecido.", "actions": [{"type": "tricks", "sounds": sounds()}]}
+    row = {"when": when, "do": do, "at": round(datetime.now().timestamp())}
+    if phrase:
+        row["phrase"] = phrase
+    _save_tricks(rows + [row])
+    return {"say": f"Combinado. Sempre que {trick_said(row)}, faço: {do}.", "show": "✨ Truque novo",
+            "actions": [{"type": "tricks", "sounds": sounds()}]}
+
+
+def teach(text: str) -> dict | None:
+    """«Quando eu estalar os dedos, carrega em enviar», «sempre que eu disser bom dia, abre o Gmail e a agenda»,
+    «que truques sabes?», «esquece o truque das palmas». None: not about tricks."""
+    t = fold(text)
+    if TRICKS_LIST.search(t) and len(t.split()) <= 8:
+        rows = tricks()
+        if not rows:
+            return {"say": "Ainda não me ensinaste truques. Diz, por exemplo: quando eu estalar os dedos, carrega em enviar.", "actions": []}
+        said = "; ".join(f"quando {trick_said(r)}, {r['do']}" for r in rows[-6:])
+        return {"say": f"Sei {len(rows)}: {said}.", "actions": []}
+    m = FORGET_TRICK.match(t)
+    if m:
+        rest = m.group(1)
+        if not rest or re.search(r"\btodos\b|\btudo\b", t) or t.split()[1:2] == ["os"]:
+            _save_tricks([])
+            return {"say": "Esqueci os truques todos.", "actions": [{"type": "tricks", "sounds": []}]}
+        for key, rx in SOUND_WORDS:
+            if rx.search(rest):
+                return learn(key, "")
+        for key, word in (("snap", r"dedos?"), ("clap", r"palmas?"), ("whistle", r"assobios?"), ("knock", r"mesa|toque")):
+            if re.search(rf"\b(?:{word})\b", rest):   # «esquece o truque dos dedos»
+                return learn(key, "")
+        for r in tricks():
+            if r.get("phrase") and r["phrase"] in rest:
+                return learn("say", "", r["phrase"])
+        return {"say": "Não tenho esse truque. Pergunta-me que truques sei.", "actions": []}
+    m = TEACH.match(t)
+    if not m or len(t.split()) > 30:
+        return None
+    when, do = m.group("when").strip(), m.group("do")
+    first, _, rest = do.partition(" ")
+    do = restore(text, do)
+    if first in YOU_DO:   # «carregas em enviar» is the order «carrega em enviar»
+        do = (YOU_DO[first] + " " + do.partition(" ")[2]).strip()
+    s = SAY_TRIGGER.match(when)
+    if s:
+        return learn("say", do, s.group(1))
+    for key, rx in SOUND_WORDS:
+        if rx.search(when):
+            return learn(key, do)
+    return None   # «quando chegar a casa, lembra-me...» is a reminder: the brain
+
+
+def trick_for(text: str = "", sound: str = "") -> str:
+    """The order a trick stands for: the sound the Mac heard, or the phrase he said (the whole of what he said)."""
+    t = fold(text)
+    for r in reversed(tricks()):
+        if (sound and r.get("when") == sound) or (t and r.get("when") == "say" and r.get("phrase") == t):
+            return r["do"]
+    return ""
+
+
+# the calendar: the Mac reads it (EventKit) and sends it here every few minutes; the Hub answers «o que tenho amanhã?»
+# by itself (on the phone too) and gives it to the brain to move, create or cancel things
+WEEK = ("segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo")
+WEEK_SAY = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
+CAL_WORDS = re.compile(r"\b(agenda|calendario|reunio\w*|reuniao|evento\w*|compromisso\w*|marca\w*|desmarca\w*|consulta\w*|adia\w*|"
+                       r"livre|ocupad\w*|disponive\w*|horario\w*|amanha|hoje|semana|segunda|terca|quarta|quinta|sexta|sabado|domingo|"
+                       r"as \d{1,2}|meeting|call)\b")
+AGENDA_Q = re.compile(r"^(?:e )?(?:o )?(?:que|o que|quais|quantas?|tenho|ha|como|mostra|le|diz|ve)\b")
+AGENDA_EDIT = re.compile(r"\b(marca|marcar|muda|mudar|mexe|passa|passar|adia|adiar|cancela|cancelar|desmarca|desmarcar|apaga|cria|"
+                         r"criar|poe|mete|adiciona|move|mover|manda|envia|lembra)\b")
+
+
+def save_agenda(rows: list) -> int:
+    out = []
+    for r in rows[:400]:
+        if isinstance(r, dict) and r.get("id") and r.get("start"):
+            out.append({"id": str(r["id"])[:200], "title": " ".join(str(r.get("title") or "(sem título)").split())[:120],
+                        "start": str(r["start"])[:16], "end": str(r.get("end") or r["start"])[:16], "all_day": bool(r.get("all_day")),
+                        "cal": str(r.get("cal") or "")[:40], "place": " ".join(str(r.get("place") or "").split())[:80]})
+    HOME.mkdir(parents=True, exist_ok=True)
+    AGENDA.write_text(json.dumps({"at": round(datetime.now().timestamp()), "events": out}, ensure_ascii=False), encoding="utf-8")
+    return len(out)
+
+
+def agenda(days: int = 14, start: datetime | None = None) -> list[dict] | None:
+    """The events from now (or `start`) for `days` days, in order; None when the Mac never sent the calendar."""
+    try:
+        rows = json.loads(AGENDA.read_text(encoding="utf-8")).get("events", [])
+    except (OSError, ValueError, AttributeError):
+        return None
+    now = start or datetime.now()
+    first = now.strftime("%Y-%m-%dT%H:%M") if start is None else now.strftime("%Y-%m-%dT00:00")
+    last = datetime.fromordinal(now.toordinal() + days).strftime("%Y-%m-%dT00:00")
+    return sorted((r for r in rows if r["end"] >= first and r["start"] < last), key=lambda r: r["start"])
+
+
+def _hour(stamp: str) -> str:
+    h, m = int(stamp[11:13]), int(stamp[14:16])
+    return f"{h}" if not m else f"{h} e {m:02d}"
+
+
+def agenda_for_brain() -> str:
+    rows = agenda(14)
+    if rows is None:
+        return "(o Mac ainda não mandou o calendário: o Agente AMG precisa de acesso ao Calendário)"
+    lines = []
+    for n, r in enumerate(rows[:60], 1):
+        d = datetime.fromisoformat(r["start"])
+        when = "o dia todo" if r["all_day"] else f"{r['start'][11:16]}-{r['end'][11:16]}"
+        lines.append(f"[E{n}] {WEEK_SAY[d.weekday()][:3]} {d:%d/%m} {when} {r['title']}" + (f" @ {r['place']}" if r["place"] else "")
+                     + (f" ({r['cal']})" if r["cal"] else ""))
+    return "\n".join(lines) or "(nada marcado nos próximos 14 dias)"
+
+
+def event_ref(n) -> dict | None:
+    """[E3] of the brain's list → that event (the same list, in the same order)."""
+    rows = agenda(14) or []
+    return rows[n - 1] if isinstance(n, int) and 1 <= n <= min(len(rows), 60) else None
+
+
+def agenda_ask(t: str) -> dict | None:
+    """«O que tenho amanhã?», «tenho reuniões hoje?», «o que é que tenho na sexta?», «a minha agenda da semana»."""
+    if not CAL_WORDS.search(t) or AGENDA_EDIT.search(t) or len(t.split()) > 12 or WEATHER.search(t):
+        return None
+    if not (AGENDA_Q.match(t) or re.search(r"\b(agenda|calendario)\b", t)):
+        return None
+    if not re.search(r"\b(agenda|calendario|reunio\w*|reuniao|compromisso\w*|evento\w*|marcad\w*|tenho|ocupad\w*|livre)\b", t):
+        return None
+    today = datetime.now()
+    day, days, label = 0, 1, "Hoje"
+    if "depois de amanha" in t:
+        day, label = 2, "Depois de amanhã"
+    elif "amanha" in t:
+        day, label = 1, "Amanhã"
+    elif "semana" in t:
+        days, label = 7, "Esta semana"
+    else:
+        for i, w in enumerate(WEEK):
+            if re.search(rf"\b{w}\b", t):
+                day = (i - today.weekday()) % 7 or 7
+                label = f"Na {WEEK_SAY[i]}" if i < 5 else f"No {WEEK_SAY[i]}"
+                break
+    start = datetime.fromordinal(today.toordinal() + day)
+    rows = agenda(days, start)
+    if rows is None:
+        return {"say": "Ainda não vejo o teu calendário. No Mac, dá ao Agente AMG acesso ao Calendário e pergunta outra vez.", "actions": []}
+    if day == 0 and days == 1:
+        rows = [r for r in rows if r["end"] >= today.strftime("%Y-%m-%dT%H:%M")]
+    if not rows:
+        return {"say": f"{label} não tens nada marcado.", "show": f"📅 {label} · livre", "actions": []}
+    parts = []
+    for r in rows[:6]:
+        d = datetime.fromisoformat(r["start"])
+        lead = f"{WEEK_SAY[d.weekday()]}, " if days > 1 else ""
+        parts.append(f"{lead}{'o dia todo' if r['all_day'] else 'às ' + _hour(r['start'])}, {r['title']}")
+    n = len(rows)
+    count = {1: "uma coisa", 2: "duas coisas", 3: "três coisas"}.get(n, f"{n} coisas")
+    more = f"; e mais {n - 6}" if n > 6 else ""
+    return {"say": f"{label} tens {count}: " + "; ".join(parts) + more + ".", "show": f"📅 {label} · {n}", "actions": []}
+
+
+# the eyes: the camera (a sheet of paper, a thing in his hand) or the screen as a picture; the Mac takes it and asks again
+LOOK = re.compile(r"^(?:(?:olha|olhar|ve|ver|repara|le|ler|analisa|explica|resume|resumir|traduz|traduzir|corrige|verifica|confere|descreve|"
+                  r"identifica|avalia)(?: me| la| bem)?\b|o que (?:e que )?(?:ves|estas a ver|e isto|e isso|esta (?:aqui|no ecra|escrito)|"
+                  r"diz (?:aqui|isto|esta|este)|achas (?:disto|desta|deste|disso)|tenho (?:na mao|aqui))|que (?:e|achas d\w*) (?:isto|isso))")
+LOOK_THING = re.compile(r"\b(isto|isso|aqui|ecra|pagina|janela|site|folha|papel|caderno|livro|foto|imagem|desenho|grafico|codigo|erro|"
+                        r"texto|documento|artigo|mao|camara|ves|ver|escrito|disto|disso|desta|deste)\b")
+CAM = re.compile(r"\b(folha|papel|caderno|livro|post it|bilhete|desenho|mao|maos|camara|webcam|estou a mostrar|tenho aqui|que tenho)\b")
+MAIL_WORD = re.compile(r"\b(e ?mails?|mails?|correio|caixa de entrada|inbox|gmail)\b")
+MAIL_Q = re.compile(r"\b(priori\w*|importante\w*|urgente\w*|primeiro|responder|novos?|novidades|resume|resumo|chegou|tenho|ha|ve|ver|olha|le)\b")
+MAIL_NOT = re.compile(r"\b(manda|envia|escreve|responde a|responde ao|responde aos|reencaminha|apaga|arquiva|abre o gmail|abre o mail)\b")
+SPEED = re.compile(r"^(?:(?:mexe te|mexe|move te|trabalha|faz as coisas|faz tudo|vai|anda|age|clica|fica|poe te|mete te|passa a|modo)\s+)?"
+                   r"(?:(?:mais|um pouco mais|um bocado mais)\s+)?(devagar|devagarinho|lento|com calma|deliberado|normal|equilibrado|"
+                   r"rapido|depressa|veloz)$")
+SHOT = re.compile(r"^(?:tira|faz|captura|tira me)(?: um| uma)? (?:print|printscreen|screenshot|captura(?: de ecra)?|foto(?:grafia)? (?:ao|do) ecra)"
+                  r"(?: (?:a|ao|da|do|desta|deste|disto|disso|dessa|desse|de))?\s*(?P<what>janela|ecra|pagina|tudo|ecra todo|ecra inteiro|isto)?$")
+WHERE = re.compile(r"^(?:mostra me |diz me |aponta |aponta me |indica me |indica )?onde (?:e que )?(?:esta|fica|e|estao|ficam|carrego|clico|tenho)"
+                   r"(?: (?:o|a|os|as|para|pra|em|no|na|botao|link|opcao|de|do|da))* (.+)$")
+
+
+def look(t: str, here: str = "") -> dict | None:
+    """«Olha para isto», «lê o que está nesta folha», «o que achas deste gráfico?», «resume esta página»."""
+    if len(t.split()) > 16 or not LOOK.match(t) or not LOOK_THING.search(t):
+        return None
+    if re.search(r"\b(tempo|previsao|mensage\w*|whatsapp|notificac\w*|agenda)\b", t):
+        return None
+    src = "camera" if CAM.search(t) else "screen"
+    return {"say": "", "show": "📷 A olhar pela câmara" if src == "camera" else "👀 A olhar para o ecrã", "listen": False,
+            "actions": [{"type": "look", "src": src}]}
+
+
+def mail_triage(t: str, here: str = "") -> dict | None:
+    """«O que devo priorizar no e-mail?», «tenho e-mails importantes?»: o Gmail à frente, um olhar, e o cérebro diz."""
+    if not MAIL_WORD.search(t) or not MAIL_Q.search(t) or MAIL_NOT.search(t) or len(t.split()) > 16:
+        return None
+    ask = ("Olha para a caixa de entrada do Gmail na imagem e diz-me, por ordem, os e-mails que devo tratar primeiro (no "
+           "máximo três) e porquê, com o que sabes da empresa e dos clientes. Se vires spam ou promoções, ignora-os.")
+    acts = [] if re.search(r"gmail|mail\.google|inbox|caixa de entrada", here or "", re.I) else \
+        [{"type": "open_url", "url": "https://mail.google.com/mail/u/0/#inbox"}]
+    acts.append({"type": "look", "src": "screen", "wait": 4.0 if acts else 0.3, "ask": ask})
+    return {"say": "", "show": "📬 A ver o teu e-mail", "listen": False, "actions": acts}
+
+
+def speed(t: str) -> dict | None:
+    """«Mexe-te mais devagar», «modo rápido», «faz as coisas com calma»: o ritmo das mãos (o rato, os passos)."""
+    m = SPEED.match(t)
+    if not m or (len(t.split()) == 1 and t not in ("devagar", "devagarinho", "deliberado")):
+        return None
+    w = m.group(1)
+    pace = "slow" if w in ("devagar", "devagarinho", "lento", "com calma", "deliberado") else "normal" if w in ("normal", "equilibrado") else "fast"
+    say = {"slow": "Ok, devagar: vês cada passo.", "normal": "Ok, ritmo normal.", "fast": "Ok, rápido."}[pace]
+    return {"say": say, "show": {"slow": "🐢 Devagar", "normal": "Ritmo normal", "fast": "⚡ Rápido"}[pace], "actions": [{"type": "speed", "pace": pace}]}
+
+
+def shot(t: str) -> dict | None:
+    m = SHOT.match(t)
+    if not m:
+        return None
+    what = "screen" if m.group("what") in ("ecra", "tudo", "ecra todo", "ecra inteiro") else "window"
+    return {"say": "", "show": "📸 Print", "actions": [{"type": "shot", "what": what}]}
+
+
+def point(t: str, screen: list[dict] | None) -> dict | None:
+    """«Onde é que está o botão de enviar?», «mostra-me onde fica a pesquisa»: um círculo à volta dele no ecrã."""
+    m = WHERE.match(t)
+    if not m:
+        return None
+    e = on_screen(m.group(1), screen)
+    if not e:
+        return None   # the brain reads the screen and points by meaning, or says it isn't there
+    return {"say": "", "show": f"👉 {e.get('t', '')[:40]}", "actions": [{"type": "point", "el": e["i"], "text": e.get("t", "")}]}
+
+
+def skydive(t: str, here: str, screen: list[dict] | None) -> dict | None:
+    return agenda_ask(t) or mail_triage(t, here) or look(t, here) or speed(t) or shot(t) or point(t, screen)
+
+
+def keep_eyes(data: bytes, ext: str = "jpg") -> Path:
+    """A picture from the phone (or the Mac), where the brain can open it; only the last 40 stay."""
+    EYES.mkdir(parents=True, exist_ok=True)
+    f = EYES / f"{datetime.now():%Y%m%d-%H%M%S}-{hashlib.sha1(data).hexdigest()[:6]}.{ext}"
+    f.write_bytes(data)
+    for old in sorted(EYES.glob("*.*"), key=lambda p: p.stat().st_mtime)[:-40]:
+        old.unlink(missing_ok=True)
+    return f
+
+
+def eyes(paths, data_url: str = "") -> list[Path]:
+    """The pictures of this turn: files the Mac took in olhos/ (nothing outside it), or the phone's photo."""
+    out = []
+    for p in paths if isinstance(paths, list) else []:
+        try:
+            f = Path(str(p)).expanduser().resolve()
+        except (OSError, RuntimeError):
+            continue
+        if f.is_file() and EYES.resolve() in f.parents and f.suffix.lower() in (".jpg", ".jpeg", ".png", ".heic"):
+            out.append(f)
+    m = re.match(r"^data:image/(jpeg|jpg|png);base64,(.+)$", data_url or "", re.S)
+    if m:
+        try:
+            raw = base64.b64decode(m.group(2), validate=False)
+        except ValueError:
+            raw = b""
+        if 1000 < len(raw) < 12_000_000:
+            out.append(keep_eyes(raw, "png" if m.group(1) == "png" else "jpg"))
+    return out[:4]

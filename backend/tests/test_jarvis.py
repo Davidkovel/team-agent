@@ -309,3 +309,78 @@ def test_the_brain_out_says_why():
     assert "limite" in out["say"] and "volta às" in out["say"] and not out["listen"]
     assert "sessão" in _fallback("olá", "Invalid API key · Please run /login")["say"]
     assert _fallback("olá", "")["say"].endswith("?")
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """Tricks, the calendar and the pictures of a test live in its own folder, never in this Mac's."""
+    monkeypatch.setattr(J, "TRICKS", tmp_path / "truques.json")
+    monkeypatch.setattr(J, "AGENDA", tmp_path / "agenda.json")
+    monkeypatch.setattr(J, "EYES", tmp_path / "olhos")
+    return tmp_path
+
+
+def test_a_trick_is_taught_used_and_forgotten(home):
+    out = J.fast("Quando eu estalar os dedos, carrega em enviar")
+    assert out["actions"] == [{"type": "tricks", "sounds": ["snap"]}] and "estalares os dedos" in out["say"]
+    J.fast("sempre que eu disser bom dia abre o Gmail")
+    assert J.trick_for(sound="snap") == "carrega em enviar"
+    assert J.trick_for(text="Bom dia!") == "abre o Gmail"
+    assert "Sei 2" in J.fast("que truques sabes")["say"]
+    assert J.fast("esquece o truque dos dedos")["actions"] == [{"type": "tricks", "sounds": []}]
+    assert J.trick_for(sound="snap") == "" and J.sounds() == []
+    assert J.fast("quando chegar a casa lembra-me de ligar ao Marco") is None   # not a trick: the brain's
+
+
+def test_the_agenda_is_said_without_the_brain(home):
+    from datetime import datetime, timedelta
+    day = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    assert J.fast("o que tenho amanhã") is None or "calendário" in J.fast("o que tenho amanhã")["say"].lower()
+    J.save_agenda([{"id": "A", "title": "Reunião com o Marco", "start": f"{day}T10:00", "end": f"{day}T11:00"},
+                   {"id": "B", "title": "Dentista", "start": f"{day}T15:30", "end": f"{day}T16:00"}])
+    out = J.fast("o que tenho amanhã")
+    assert out["say"] == "Amanhã tens duas coisas: às 10, Reunião com o Marco; às 15 e 30, Dentista."
+    assert "[E2]" in J.agenda_for_brain() and J.event_ref(2)["id"] == "B" and J.event_ref(9) is None
+
+
+def test_the_eyes_the_pace_the_print_and_the_pointing():
+    screen = [{"i": 0, "r": "botão", "t": "Enviar"}, {"i": 1, "r": "campo", "t": "Pesquisar"}]
+    assert J.fast("lê o que está escrito nesta folha")["actions"] == [{"type": "look", "src": "camera"}]
+    assert J.fast("o que achas deste gráfico")["actions"] == [{"type": "look", "src": "screen"}]
+    assert J.fast("o que devo priorizar no meu email", "app à frente: Google Chrome; janela: Inbox")["actions"][-1]["type"] == "look"
+    assert J.fast("mexe-te mais devagar")["actions"] == [{"type": "speed", "pace": "slow"}]
+    assert J.fast("tira um print do ecrã todo")["actions"] == [{"type": "shot", "what": "screen"}]
+    assert J.fast("onde está o botão de enviar", screen=screen)["actions"] == [{"type": "point", "el": 0, "text": "Enviar"}]
+
+
+def test_only_its_own_pictures_are_shown_to_the_brain(home):
+    pic = J.keep_eyes(b"\x89PNG fake" * 200, "png")
+    assert J.eyes([str(pic), "/etc/passwd", str(home / "x.png")]) == [pic]
+    assert J.eyes([], "data:image/jpeg;base64," + "/9j/" * 600)[0].suffix == ".jpg"
+
+
+def test_a_mail_is_read_before_it_goes(monkeypatch):
+    from app.routers import jarvis as R
+    R.PENDING.pop(ME.id, None)
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "mail", "to": "ana@x.pt", "subject": "Gráfico", "body": "Olá Ana", "paste": True}]}))
+    assert out["card"]["kind"] == "confirm" and out["listen"] and out["actions"][0]["paste"] is True
+    out = asyncio.run(R._turn(ME, None, "sim", None, "mac", ""))
+    assert out["actions"] == [{"type": "mail_send"}]
+
+
+def test_an_event_is_deleted_only_after_a_yes(home):
+    from app.routers import jarvis as R
+    R.PENDING.pop(ME.id, None)
+    J.save_agenda([{"id": "A", "title": "Dentista", "start": "2026-12-18T15:30", "end": "2026-12-18T16:00"}])
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "delete_event", "ev": 1}]}))
+    assert out["say"] == "Apago «Dentista», 18/12 às 15:30?" and not out["actions"]
+    out = asyncio.run(R._turn(ME, None, "sim", None, "mac", ""))
+    assert out["actions"][0]["type"] == "delete_event" and out["actions"][0]["id"] == "A"
+    out = asyncio.run(R._finish(ME, {"actions": [{"type": "move_event", "ev": 1, "start": "2026-12-19T10:00"}]}))
+    assert out["actions"][0]["id"] == "A"
+
+
+def test_the_phone_looks_with_its_camera():
+    from app.routers.jarvis import _route
+    out = _route({"say": "", "actions": [{"type": "open_url", "url": "x"}, {"type": "look", "src": "screen"}]}, "phone")
+    assert out["actions"] == [{"type": "look", "src": "camera"}] and "📷" in out["say"]

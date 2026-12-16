@@ -436,6 +436,27 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
     Safari não liga nem manda sem um toque, e o Jarvis diz «Toca no botão…».
   - **Quando o cérebro falha** diz porquê (`_why`): limite do plano Claude (e a hora a que volta), sem sessão, demorou; e
     lembra que as ordens rápidas continuam a funcionar. Cada falha fica em `~/.team-agent/jarvis/brain.log`.
+- **Igual ou melhor que o Skydive da OpenAI** (16 dez, David, com um reel: «pesquisa sobre esse tal skydive e faz um sistema
+  igual para o nosso widget... as funcionalidades todas iguais ou melhores»). Mac em `mac/jarvis_sky.swift`, Hub na secção
+  «Skydive» do `backend/app/jarvis.py` (testes em `tests/test_jarvis.py`):
+  - **Olhos** (`look`): «olha para o ecrã», «o que achas disto?», «resume esta página» tira a janela da frente
+    (`screencapture -o -l`, precisa de Gravação do ecrã); «lê esta folha», «pela câmara» tira uma foto (`JarvisEye`,
+    precisa de Câmara). A imagem fica em `~/.team-agent/jarvis/brain/olhos/` (as últimas 40) e volta a `/api/jarvis/ask`
+    em `images`; o cérebro abre-a com o Read. No telemóvel é o 📷 ao lado da caixa de texto (foto reduzida a 1600 px,
+    `image` em base64); acende quando o Jarvis pede para ver.
+  - **Tarefas com vários passos** (`goal`): o cérebro devolve `"goal"`, o Mac faz as ações, lê o ecrã outra vez e pergunta
+    «PASSO N» até estar feito (máx. 12). Pára com Esc ou quando ele mexe no rato (`JarvisJob`: monitor global que ignora
+    os eventos das mãos, marcados com `JarvisHands.mark`, e mexidas < 36 px). Antes de enviar, apagar ou comprar pergunta.
+  - **Truques** (`truques.json`): «quando eu estalar os dedos, carrega em enviar» (sons: estalar, palmas, assobio, bater;
+    ou uma frase). O Mac ouve os sons com o `SoundAnalysis` no microfone da palavra «Jarvis» (mesmo com ela desligada, se
+    houver truques). «Que truques sabes?», «esquece o truque…».
+  - **Calendário**: o Mac manda os próximos 21 dias ao Hub (`agenda.json`, `POST /api/jarvis/calendar`) e faz `event`,
+    `move_event`, `delete_event` pelo EventKit (apagar pergunta antes).
+  - **E-mail**: «o que devo priorizar no e-mail?» abre o Gmail e olha; «escreve um e-mail ao Marco com um print disto»
+    (`shot` + `mail`: o print fica copiado e é colado no corpo; o e-mail do contacto vem dos Contactos). Só envia depois
+    do «sim» (`mail_send`, ⌘↩).
+  - **Apontar e ritmo**: «onde está o botão X?» põe um anel no ecrã (`point`, `JarvisRing`); cada clique das mãos também
+    mostra o anel. «Mexe-te mais devagar / normal / rápido» (`speed`, guardado em `jarvisPace`).
 
 ### Mensagens (21 out, pedido do Marco)
 

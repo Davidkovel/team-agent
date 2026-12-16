@@ -39,7 +39,7 @@ final class JarvisWake {
 
     var enabled: Bool {
         get { UserDefaults.standard.object(forKey: "jarvisWake") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "jarvisWake"); newValue ? resume() : pause() }
+        set { UserDefaults.standard.set(newValue, forKey: "jarvisWake"); pause(); resume() }   // desligado, ainda ouve os sons dos truques
     }
 
     init() {
@@ -56,23 +56,34 @@ final class JarvisWake {
     func resume() {
         dispatchPrecondition(condition: .onQueue(.main))
         restartLater?.cancel()
-        guard enabled, !listening, !Jarvis.shared.isOpen else { jlog("wake: não começo (ligado=\(enabled) já=\(listening) aberto=\(Jarvis.shared.isOpen))"); return }
-        guard SFSpeechRecognizer.authorizationStatus() == .authorized,
-              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+        // a palavra «Jarvis», os sons dos truques (estalar os dedos…), ou os dois
+        let sounds = !JarvisSounds.shared.wanted.isEmpty
+        guard enabled || sounds, !listening, !Jarvis.shared.isOpen else { jlog("wake: não começo (ligado=\(enabled) sons=\(sounds) já=\(listening) aberto=\(Jarvis.shared.isOpen))"); return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+              !enabled || SFSpeechRecognizer.authorizationStatus() == .authorized else {
             // ainda sem autorização: pede-a uma vez (o mesmo pedido do ⌥J) e volta a tentar
-            Jarvis.shared.allowed { [weak self] ok, _ in if ok { self?.resume() } else { jlog("wake: sem autorização") } }
+            if enabled {
+                Jarvis.shared.allowed { [weak self] ok, _ in if ok { self?.resume() } else { jlog("wake: sem autorização") } }
+            } else {
+                AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in DispatchQueue.main.async { if ok { self?.resume() } } }
+            }
             return
         }
-        guard let r = recognizer, r.supportsOnDeviceRecognition else {
+        var wake = enabled
+        if wake, recognizer?.supportsOnDeviceRecognition != true {
             jlog("wake: o reconhecimento pt-PT no Mac não está disponível; a palavra fica desligada")
-            return
+            guard sounds else { return }
+            wake = false
         }
         engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { later(5); return }
+        let feed = JarvisSounds.shared.feeder(format)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in
             guard let self, let copy = buf.jCopy() else { return }
+            feed?(copy)
+            guard wake else { return }
             let rms = buf.jRMS()
             self.q.async { self.hear(copy, rms) }
         }
@@ -81,7 +92,7 @@ final class JarvisWake {
         do {
             try engine.start()
             listening = true
-            jlog("wake: à escuta de «Jarvis» (\(Int(format.sampleRate)) Hz)")
+            jlog("wake: à escuta de \(wake ? "«Jarvis»" : "") \(feed != nil ? "sons \(JarvisSounds.shared.wanted.sorted())" : "") (\(Int(format.sampleRate)) Hz)")
         } catch {
             jlog("wake: microfone \(error.localizedDescription)")
             stopEngine()

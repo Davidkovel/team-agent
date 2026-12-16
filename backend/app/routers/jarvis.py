@@ -40,7 +40,9 @@ WRITER = "haiku"   # turns a dictated message into the text to send, in two or t
 TTL = 240          # seconds an open question (which one, what message, may I) waits for its answer
 KEEP = 24          # turns of the conversation kept on disk; the brain rereads the last 10 of the last three hours
 MAC_ONLY = {"music", "play", "volume", "open_app", "timer", "reminder", "lock",   # asked on the phone, done by the Mac
-            "open", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen", "skip_ad"}
+            "open", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen", "skip_ad",
+            "event", "move_event", "delete_event", "shot", "mail", "mail_send", "point", "speed", "tricks"}
+MAX_STEPS = 12     # a job done step by step watching the screen stops here, whatever happens
 PENDING: dict[int, dict] = {}
 LAST: dict[int, dict] = {}   # the scroll just done, for «mais» and «para» a few seconds later
 QUEUE: list[dict] = []
@@ -69,7 +71,7 @@ COMO PENSAS:
   sobre o que se passa e para dar ideias. Nunca inventes factos: se não sabes, diz e propõe como saber.
 
 RESPONDES SÓ com um objeto JSON, nada antes nem depois:
-{{"say": "o que dizes", "listen": false, "actions": [], "show": "", "options": []}}
+{{"say": "o que dizes", "listen": false, "actions": [], "show": "", "options": [], "goal": ""}}
 "listen": true quando fizeste uma pergunta e ficas à espera da resposta. "options": as respostas possíveis a essa
 pergunta, curtas (1 a 4 palavras cada), só quando perguntas; a escolha dele chega-te como a resposta seguinte.
 
@@ -113,6 +115,33 @@ AS MÃOS NO MAC (ele vê o rato e a página a mexer, como uma pessoa ao computad
 - {{"type":"keys","combo":"cmd+t|cmd+w|cmd+r|cmd+left|ctrl+tab|esc|return|space"}}   atalhos de teclado
 - {{"type":"quit_app","name":"..."}} (sem name: a app da frente)   {{"type":"hide"}}   {{"type":"media"}} (pausa/continua o vídeo)
 - {{"type":"skip_ad"}}   carrega em «Ignorar anúncio» no YouTube quando o botão aparecer
+
+OS OLHOS, A AGENDA, O E-MAIL E OS TRUQUES:
+- {{"type":"look","src":"screen|camera"}}   quando precisas de VER para responder: "screen" é uma imagem do ecrã dele
+  (um gráfico, uma foto, código, um erro, a página inteira), "camera" a câmara do Mac (uma folha, um caderno, uma coisa na
+  mão dele). O Jarvis tira a imagem e volta a perguntar-te com ela; "say" fica vazio.
+- {{"type":"event","title":"...","start":"AAAA-MM-DDTHH:MM","minutes":60,"place":""}}   marca no Calendário do Mac
+- {{"type":"move_event","ev":N,"start":"AAAA-MM-DDTHH:MM","minutes":N}}   muda o evento [EN] da AGENDA (minutes opcional:
+  sem ele, a duração fica igual)
+- {{"type":"delete_event","ev":N}}   apaga o [EN]; o Jarvis pede um «sim» antes
+- {{"type":"shot","what":"window|screen","el":N}}   tira um print da janela da frente, do ecrã todo, ou só do elemento [N]
+  (um gráfico, uma tabela); fica copiado, pronto a colar
+- {{"type":"mail","to":"e-mail, ou o nome como ele o disse","subject":"...","body":"...","paste":true}}   escreve um e-mail
+  no Gmail dele, aberto à frente; "paste": true cola no corpo o print que acabaste de tirar. O Jarvis mostra-lho e pergunta
+  «Posso mandar?» antes de enviar. Para ver os e-mails dele (o que priorizar, resumir): abre o Gmail e usa "look" "screen".
+- {{"type":"point","el":N,"note":"2 a 4 palavras"}}   mostra onde está uma coisa no ecrã, com um círculo, sem clicar
+  («onde está…», «onde carrego para…», «mostra-me como…»)
+- {{"type":"speed","pace":"slow|normal|fast"}}   o ritmo das mãos (devagar para ele ver cada passo, ou rápido)
+- {{"type":"trick","when":"snap|clap|whistle|knock|say","phrase":"a frase (só em say)","do":"a ordem, como ele a diria"}}
+  um truque: quando ele estalar os dedos, bater palmas, assobiar, bater na mesa ou disser a frase, o Jarvis faz "do"
+  (ex.: «quando eu estalar os dedos, manda o e-mail» → when snap, do «carrega em enviar»). "do": "" esquece-o.
+
+TAREFAS COM VÁRIOS PASSOS (como uma pessoa ao computador): quando o pedido precisa de ver o resultado de uma ação antes
+da seguinte (procurar uma coisa num site e abri-la, preencher um formulário, arrumar a agenda, comparar páginas), faz só
+os primeiros passos e põe "goal": "o objetivo inteiro numa frase". O Jarvis faz as ações, volta a ler o ecrã e
+pergunta-te outra vez com «PASSO N»; continuas até estar feito, e aí "goal": "" e "say" com o resultado curto. No máximo
+{steps} passos. Antes de enviar, publicar, comprar ou apagar, pára e pergunta com "listen": true. Ele pára tudo com Esc
+ou mexendo no rato.
 
 O ECRÃ: no Mac recebes a lista do que se pode clicar na janela da frente («[N] tipo: texto», de cima para baixo e da
 esquerda para a direita). Olha para ela como uma pessoa olha para o ecrã e percebe o que ele quer pelo SENTIDO, não pela letra:
@@ -364,6 +393,11 @@ async def _do(user: User, p: dict) -> dict:
                                                                                                 "title": "Claude", "text": "Não arrancou"}}
         return {"say": "Arranquei. Está a trabalhar numa janela do Claude no Mac; os passos aparecem no Cérebro.",
                 "card": {"kind": "sent", "app": "task", "title": "Claude", "text": p.get("title") or "A trabalhar", "sub": pl["label"]}}
+    if p["app"] == "delete_event":
+        return {"say": "", "show": "🗑 A apagar", "actions": [p["action"]]}
+    if p["app"] == "mail":   # Gmail's own «send» (⌘↩) in the message he just read
+        return {"say": "", "show": "📨 A enviar", "actions": [{"type": "mail_send"}],
+                "card": {"kind": "sent", "app": "mail", "title": "Gmail", "text": "A enviar", "sub": p.get("to") or ""}}
     return {"say": "Feito."}
 
 
@@ -417,7 +451,8 @@ async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
 async def _finish(user: User, res: dict) -> dict:
     """The brain's (or a quick command's) actions made real here: the weather looked up, the contact found, the job
     and the message held until a yes, the note kept. What is left goes to the Mac or the phone."""
-    out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": [], "show": res.get("show") or ""}
+    out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": [], "show": res.get("show") or "",
+           "goal": res.get("goal") or ""}
     for a in res.get("actions", []):
         kind = a.get("type")
         if kind == "weather":
@@ -469,6 +504,36 @@ async def _finish(user: User, res: dict) -> dict:
             out.setdefault("card", {"kind": "sent", "app": "note", "title": "Memória", "text": "Guardado"})
         elif kind == "youtube":
             out["actions"].append({"type": "open_url", "url": await _first_video(str(a.get("query") or ""))})
+        elif kind == "trick":
+            r = J.learn(str(a.get("when") or ""), str(a.get("do") or ""), str(a.get("phrase") or ""))
+            out["say"] = r["say"]   # what was really kept, never the brain's own words for it
+            out["actions"] += r["actions"]
+        elif kind in ("move_event", "delete_event"):
+            e = J.event_ref(a.get("ev"))
+            if e is None:
+                out.update(say="Não encontrei esse evento na agenda. Diz-me qual, pela hora ou pelo nome.", listen=True)
+                break
+            a = {**a, "id": e["id"], "title": e["title"], "was": e["start"]}   # «was»: which day of a repeating one
+            if kind == "move_event":
+                out["actions"].append(a)
+                continue
+            when = "o dia todo" if e["all_day"] else f"{e['start'][8:10]}/{e['start'][5:7]} às {e['start'][11:16]}"
+            _later(user, {"kind": "confirm", "app": "delete_event", "action": a})
+            out.update(say=f"Apago «{e['title']}», {when}?", listen=True, goal="",
+                       card={"kind": "confirm", "app": "calendar", "title": "apago?", "sub": e["title"], "text": when,
+                             "yes": "Apaga", "no": "Não"})
+            break
+        elif kind == "mail":
+            to = " ".join(str(a.get("to") or "").split())[:120]
+            subject = " ".join(str(a.get("subject") or "").split())[:200]
+            text = str(a.get("body") or "").strip()[:4000]
+            out["actions"].append({"type": "mail", "to": to, "subject": subject, "body": text, "paste": bool(a.get("paste"))})
+            _later(user, {"kind": "confirm", "app": "mail", "to": to, "subject": subject})
+            out.update(say=out["say"] or "Está escrito no Gmail. Vê se está bem. Posso mandar?", listen=True, goal="",
+                       card={"kind": "confirm", "app": "mail", "title": "posso mandar?", "sub": to or "(sem destinatário)",
+                             "text": (subject + "\n\n" if subject else "") + text[:600] + ("\n\n📎 print colado" if a.get("paste") else ""),
+                             "yes": "Manda", "no": "Não"})
+            break
         elif kind == "hub":
             page = str(a.get("page") or "").strip("#/ ")
             if page in PAGES or page in ("cerebro", "jarvis", "fotos", "emails"):
@@ -554,7 +619,8 @@ def _fallback(text: str, err: str = "") -> dict:
     return sorry
 
 
-async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str, screen: list[dict] | None = None) -> dict:
+async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str, screen: list[dict] | None = None,
+                 images: list | None = None, goal: str = "", step: int = 0) -> dict:
     from ..tradingroom.council import ask_claude
     office = await office_router.office(user=user, db=db)
     state = await company(db, user)
@@ -568,17 +634,31 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
         seen = ""
     elif not seen:
         seen = "(não consigo ler o ecrã agora: para clicar usa \"text\" ou \"what\":\"video\")"
+    cal = J.CAL_WORDS.search(J.fold(f"{text} {goal}")) is not None
+    pics = "\n".join(f"- {p} ({'câmara' if '-cam' in p.name else 'ecrã' if '-ecra' in p.name else 'foto do telemóvel'})"
+                      for p in images or [])
+    now = (f"ESTÁS A MEIO DE UMA TAREFA: «{goal}». PASSO {step} de no máximo {MAX_STEPS}. O ecrã acima já é o de depois do "
+           "passo anterior. Faz o passo seguinte; se já está feito, diz o resultado em \"say\" e \"goal\": \"\". Se não "
+           "consegues avançar, diz porquê e \"goal\": \"\"." + (f" (Ele disse antes: {text})" if text else "")) if goal \
+        else f"Agora ele diz: {text}"
     prompt = (f"{context}\n\nO {user.display_name} está a falar contigo {where}." + (f" {here}" if here else "")
               + f"\nContactos do WhatsApp neste Mac: {n} (encontro-os eu pelo nome; tu só pões o nome como ele o disse)."
+              + (f"\n\nAGENDA (Calendário do Mac, próximos 14 dias):\n{J.agenda_for_brain()}" if cal else "")
               + (f"\n\nO QUE ESTÁ NO ECRÃ (janela da frente, o que se pode clicar):\n{seen}" if seen else "")
-              + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\nAgora ele diz: {text}")
-    system = SYSTEM.format(name=user.display_name, pages=", ".join(PAGES))
+              + (f"\n\nIMAGENS acabadas de tirar (abre cada uma com a ferramenta Read e olha com atenção antes de "
+                 f"responder; é isto que ele te pede para ver):\n{pics}" if pics else "")
+              + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\n{now}")
+    system = SYSTEM.format(name=user.display_name, pages=", ".join(PAGES), steps=MAX_STEPS)
     err = ""
     for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
         try:
-            raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=60 if attempt == 1 else 45)
+            raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=(90 if pics else 60) if attempt == 1 else 45,
+                                         tools="Read" if pics else "")
             log.info("jarvis brain %.4f$", cost)
-            return J.parse(raw)
+            out = J.parse(raw)
+            if pics:   # it has seen: never a second look at the same thing
+                out["actions"] = [a for a in out["actions"] if a.get("type") != "look"]
+            return out
         except Exception as e:
             err = str(e)
             log.warning("jarvis brain (%d): %s", attempt, e)
@@ -588,7 +668,15 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     return _fallback(text, err)
 
 
-async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here: str, screen: list[dict] | None = None) -> dict:
+async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here: str, screen: list[dict] | None = None,
+                images: list | None = None, goal: str = "", step: int = 0) -> dict:
+    if goal:   # the next step of a job he gave a moment ago: the brain looks at the new screen
+        res = await _brain(user, db, text, device, here, screen, images, goal, step)
+        if step >= MAX_STEPS and res.get("goal"):
+            res.update(goal="", say=res.get("say") or f"Parei ao fim de {MAX_STEPS} passos. Vê se está como querias.")
+        return await _finish(user, res)
+    if images:   # he asked to look, the picture is here: the brain answers with it
+        return await _finish(user, await _brain(user, db, text or "O que vês?", device, here, screen, images))
     p = PENDING.get(user.id)
     if p and time.time() - p["at"] > TTL:
         PENDING.pop(user.id, None)
@@ -602,6 +690,9 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
             text = heard = r["again"]
     if not text:
         return {"say": ""}
+    trick = J.trick_for(text=text)   # «bom dia» he taught: what it stands for
+    if trick:
+        heard, text = heard or text, trick
     last = LAST.get(user.id)
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
@@ -643,6 +734,9 @@ def _route(out: dict, device: str) -> dict:
     """On the phone, what only the Mac can do (music, volume, timers, reminders) waits in the queue for the Mac app."""
     if device != "phone":
         return out
+    if any(a.get("type") == "look" for a in out.get("actions", [])):   # the phone's eyes are its camera, one tap away
+        return {"say": "Toca no 📷 e tira uma foto, ou escolhe um print, que eu vejo.", "listen": False, "show": "📷",
+                "actions": [{"type": "look", "src": "camera"}]}
     sent = False
     for a in out.get("actions", []):
         if a.get("type") in MAC_ONLY:
@@ -671,11 +765,21 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     device = "phone" if body.get("device") == "phone" else "mac"
     here = " ".join(str(body.get("here") or "").split())[:300]
     screen = _screen(body.get("screen"))
+    images = J.eyes(body.get("images"), str(body.get("image") or ""))
+    goal = " ".join(str(body.get("goal") or "").split())[:300] if device == "mac" else ""
+    step = body["step"] if isinstance(body.get("step"), int) else 1
+    sound = str(body.get("sound") or "")
+    if sound:   # a trick's sound the Mac heard: the order he taught for it
+        text = J.trick_for(sound=sound)
+        if not text:
+            return {"say": "", "listen": False, "actions": [], "stay": False}
+    if images and not text:
+        text = "O que vês aqui?"
     if isinstance(body.get("lat"), (int, float)) and isinstance(body.get("lon"), (int, float)):
         _save_config(lat=body["lat"], lon=body["lon"], place=str(body.get("place") or "")[:60], auto=False)
     started = time.monotonic()
     try:
-        out = await _turn(user, db, text, pick, device, here, screen)
+        out = await _turn(user, db, text, pick, device, here, screen, images, goal, step)
     except Exception as e:   # Jarvis says what failed, the pill never stays «a pensar»
         log.warning("jarvis: %s", e)
         _brain_log(text, f"turn: {e}")
@@ -691,7 +795,10 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     out.setdefault("actions", [])
     out["stay"] = J.stay(text, out, here)   # keep listening for the next order, unless a video, music or a call now plays
     out["ms"] = round((time.monotonic() - started) * 1000)
-    said = out.pop("said", "") or text or (f"(escolheu o {pick + 1}.º)" if pick is not None else "")
+    if device != "mac":
+        out["goal"] = ""
+    said = out.pop("said", "") or (f"(passo {step} de «{goal[:60]}»)" if goal else "") or (f"✨ {J.SOUNDS.get(sound, sound)}: {text}" if sound else "") \
+        or (f"📷 {text}" if images else text) or (f"(escolheu o {pick + 1}.º)" if pick is not None else "")
     remember(user, said, out, device)
     return out
 
@@ -727,6 +834,23 @@ async def contacts(body: dict = Body(...), user: User = Depends(current_user)):
     if not isinstance(rows, list):
         raise HTTPException(422, "contacts: lista")
     return {"ok": True, "count": J.save_contacts(rows[:5000])}
+
+
+@router.post("/jarvis/calendar", dependencies=[Depends(only_local)])
+async def calendar(body: dict = Body(...), user: User = Depends(current_user)):
+    """The Mac's calendar (EventKit), the next weeks: kept here only, for «o que tenho amanhã?» and to move things."""
+    await _owner(user)
+    rows = body.get("events")
+    if not isinstance(rows, list):
+        raise HTTPException(422, "events: lista")
+    return {"ok": True, "count": J.save_agenda(rows)}
+
+
+@router.get("/jarvis/truques")
+async def get_tricks(user: User = Depends(current_user)):
+    """The tricks he taught («quando eu estalar os dedos…»): the Mac listens only for the sounds that have one."""
+    await _owner(user)
+    return {"tricks": J.tricks(), "sounds": J.sounds()}
 
 
 @router.get("/jarvis/queue", dependencies=[Depends(only_local)])

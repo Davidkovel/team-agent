@@ -26,6 +26,21 @@ final class JarvisHands {
     /// não faz»): ok → «✓» na pílula; falhou → o Jarvis di-lo em voz alta. Os dois ficam na conversa do Hub.
     var report: (Bool, String) -> Void = { _, _ in }
 
+    /// Marca nos eventos do rato que são das mãos: a tarefa de vários passos só pára quando o rato mexe sem ela (ele).
+    static let mark: Int64 = 0x4A4152
+    /// O ritmo das mãos («mais devagar», «mais rápido»; Skydive tem o mesmo): multiplica o tempo do rato e as esperas.
+    static var pace: Double {
+        switch UserDefaults.standard.string(forKey: "jarvisPace") ?? "" {
+        case "slow": return 2.6
+        case "fast": return 0.4
+        default: return 1
+        }
+    }
+    /// Onde as mãos deixaram o rato (para saber se foi ele que mexeu).
+    var lastPos = CGPoint.zero
+    /// Sobe com `stop()`: um rato a meio do caminho pára e não carrega.
+    private var moveRun = 0
+
     // MARK: abrir
 
     private var appList: [(key: String, url: URL)] = []
@@ -139,26 +154,34 @@ final class JarvisHands {
     /// O rato desliza até `p` (como uma pessoa), depois `then`.
     func moveCursor(to p: CGPoint, seconds: Double = 0.32, then: (() -> Void)? = nil) {
         let from = cursor()
-        let frames = Swift.max(1, Int(seconds * 60))
+        let frames = Swift.max(1, Int(seconds * Self.pace * 60))
         var i = 0
-        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { t in
+        let run = moveRun
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] t in
+            guard let self, run == self.moveRun else { t.invalidate(); return }   // Esc ou ele mexeu no rato
             i += 1
             let k = Double(i) / Double(frames)
             let e = k < 0.5 ? 4 * k * k * k : 1 - pow(-2 * k + 2, 3) / 2
             let q = CGPoint(x: from.x + (p.x - from.x) * e, y: from.y + (p.y - from.y) * e)
-            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: q, mouseButton: .left)?.post(tap: .cghidEventTap)
+            self.lastPos = q
+            let ev = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: q, mouseButton: .left)
+            ev?.setIntegerValueField(.eventSourceUserData, value: Self.mark)
+            ev?.post(tap: .cghidEventTap)
             if i >= frames { t.invalidate(); then?() }
         }
         RunLoop.main.add(t, forMode: .common)
     }
 
     func click(at p: CGPoint) {
+        lastPos = p
         let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left)
         down?.setIntegerValueField(.mouseEventClickState, value: 1)
+        down?.setIntegerValueField(.eventSourceUserData, value: Self.mark)
         down?.post(tap: .cghidEventTap)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
             let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)
             up?.setIntegerValueField(.mouseEventClickState, value: 1)
+            up?.setIntegerValueField(.eventSourceUserData, value: Self.mark)
             up?.post(tap: .cghidEventTap)
         }
     }
@@ -194,7 +217,7 @@ final class JarvisHands {
             keepUntil = Date().addingTimeInterval(60)
             return
         }
-        stop()
+        endScroll()
         direction = (a["dir"] as? String) == "up" ? 1 : -1
         aim { [weak self] in
             guard let self else { return }
@@ -218,7 +241,13 @@ final class JarvisHands {
         }
     }
 
+    /// Pára tudo das mãos: o scroll e um rato a meio do caminho.
     func stop() {
+        moveRun += 1
+        endScroll()
+    }
+
+    private func endScroll() {
         scrollTimer?.invalidate()
         scrollTimer = nil
         keepMode = false
@@ -227,7 +256,7 @@ final class JarvisHands {
 
     private func tick(_ step: @escaping () -> Bool) {
         let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            if !step() { self?.stop() }
+            if !step() { self?.endScroll() }
         }
         scrollTimer = t
         RunLoop.main.add(t, forMode: .common)
@@ -545,6 +574,7 @@ final class JarvisHands {
     /// O rato vai lá à vista e carrega. Botões e caixas pela acessibilidade (AXPress: certeiro mesmo com a pílula por
     /// cima); links e o resto com um clique do rato. Se o AXPress não mudou nada, ainda tenta o clique do rato.
     private func press(_ el: AXUIElement, role: String, at p: CGPoint, label: String, before: String) {
+        if let f = frameOf(el) { JarvisRing.shared.show(f, note: label.count > 40 ? String(label.prefix(38)) + "…" : label, seconds: 1.6 * Self.pace) }
         moveCursor(to: p) {
             let semantic = ["AXButton", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXPopUpButton", "AXDisclosureTriangle"].contains(role)
             let pressed = semantic && AXUIElementPerformAction(el, kAXPressAction as CFString) == .success

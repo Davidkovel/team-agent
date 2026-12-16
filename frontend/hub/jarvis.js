@@ -13,6 +13,7 @@
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     stop: '<rect x="7" y="7" width="10" height="10" rx="2.5"/>',
     send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+    camera: '<path d="M4 8.5A1.5 1.5 0 0 1 5.5 7h2.2l1.5-2h5.6l1.5 2h2.2A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><circle cx="12" cy="12.8" r="3.4"/>',
     link: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     place: '<path d="M20 4 4 10.8l7.1 2.1 2.1 7.1z"/>',
     chat: '<path d="M4 19l1.4-3.6A8 8 0 1 1 8.6 19.2z"/>',
@@ -49,6 +50,7 @@
         <button class="jv-talk" id="jv-talk" type="button" aria-label="${esc(t("Falar com o Jarvis"))}">${svg("mic")}</button>
         <form class="jv-type jv-glass" id="jv-type" autocomplete="off">
           <input id="jv-q" type="text" enterkeyhint="send" placeholder="${esc(t("Ou escreve aqui…"))}" aria-label="${esc(t("Pedido ao Jarvis"))}">
+          <label class="jv-cam" id="jv-cam" aria-label="${esc(t("Mostrar uma foto ao Jarvis"))}">${svg("camera")}<input id="jv-photo" type="file" accept="image/*" capture="environment" hidden></label>
           <button type="submit" aria-label="${esc(t("Enviar"))}">${svg("send")}</button>
         </form>
       </section>
@@ -91,17 +93,29 @@
   }
 
   /* ---------- one turn ---------- */
-  async function ask(text, pick) {
+  // Skydive's eyes on the phone: a photo of the paper, the screen, the thing; shrunk to ~1600 px so it travels fast.
+  async function photo(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url; });
+      const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = Object.assign(document.createElement("canvas"), { width: Math.round(img.naturalWidth * k), height: Math.round(img.naturalHeight * k) });
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.82);
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  async function ask(text, pick, image) {
     stopTalking();
     const mine = ++st.turn;
-    st.heard = text || (pick == null ? "" : st.card?.kind === "choose" ? `o ${pick + 1}.º` : pick === 1 ? t("sim") : t("não"));
+    st.heard = text || (image ? "📷" : pick == null ? "" : st.card?.kind === "choose" ? `o ${pick + 1}.º` : pick === 1 ? t("sim") : t("não"));
     paint($j("jv-said"), st.heard ? `“${esc(st.heard)}”` : "");
     if (pick == null && !["choose", "compose", "confirm"].includes(st.card?.kind)) st.card = null;
     st.links = []; paintCard();
     phase("thinking");
     let out;
     try {
-      const r = await post("/api/jarvis/ask", pick == null ? { text, device: "phone" } : { text: "", pick, device: "phone" });
+      const r = await post("/api/jarvis/ask", pick == null ? { text, device: "phone", ...(image ? { image } : {}) } : { text: "", pick, device: "phone" });
       out = await r.json();
       if (!r.ok) throw new Error(out.detail || r.status);
     } catch (e) {
@@ -112,6 +126,7 @@
     if (mine !== st.turn) return;
     st.card = out.card || (["choose", "compose", "confirm"].includes(st.card?.kind) ? null : st.card);
     st.links = phoneActions(out.actions || []);
+    $j("jv-cam")?.classList.toggle("want", (out.actions || []).some((a) => a.type === "look"));   // «mostra-me»: the camera lights up
     paintCard();
     phase("speaking", out.say || t("Feito."));
     loadLog();
@@ -272,6 +287,16 @@
         return;
       }
       if (e.target.closest("[data-retry]")) loadLog();
+    });
+    $j("jv-photo").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0]; e.target.value = "";
+      if (!f) return;
+      audio();
+      const q = $j("jv-q"), text = q.value.trim(); q.value = "";
+      phase("thinking", t("A olhar para a foto…"));
+      let image;
+      try { image = await photo(f); } catch (err) { phase("idle", t("Não consegui abrir essa foto.")); return; }
+      ask(text || t("O que vês nesta foto?"), null, image);
     });
     $j("jv-type").addEventListener("submit", (e) => {
       e.preventDefault();

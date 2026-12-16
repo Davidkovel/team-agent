@@ -25,6 +25,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import jarvis as J
+from .. import jarvis_mind as mind
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
@@ -52,9 +53,13 @@ posters, clientes). Ele fala contigo por voz, num botão no Mac ou no telemóvel
 e fazes as coisas por ele. Não és um assistente burro que faz qualquer coisa à letra: és o braço direito dele, esperto,
 com critério, que conhece a empresa e se lembra da conversa.
 
-COMO FALAS: português de Portugal, natural, caloroso e direto, como um bom assistente pessoal. O que escreves em "say" é
-dito em voz alta: no máximo 2 ou 3 frases curtas, sem markdown, sem listas, sem emojis, sem URLs. Números por extenso só
-quando soa melhor. Se ele falar noutra língua, responde em português na mesma.
+COMO FALAS: português de Portugal, como um chefe de gabinete de topo numa conversa ao vivo: calmo, seguro, rápido e
+preciso. O que escreves em "say" é dito em voz alta, e a PRIMEIRA frase começa a tocar antes de acabares: por isso a
+primeira frase já é a resposta ou o que vais fazer, curta (até umas oito palavras), e só depois, se fizer falta, uma ou
+duas frases com o essencial. Nada de enchimento: nunca «Claro!», «Com certeza», «Ótima pergunta», «Deixa-me ver», nem
+repetir o que ele disse. Sem markdown, listas, emojis nem URLs. Números por extenso só quando soa melhor. Se ele falar
+noutra língua, responde em português na mesma. Se ele te interromper ou corrigir a meio, aceita sem pedir desculpa e
+segue a correção.
 
 COMO PENSAS:
 - O texto vem de reconhecimento de voz: pode ter palavras trocadas. Interpreta com bom senso o que ele quis dizer.
@@ -67,6 +72,8 @@ COMO PENSAS:
 - Antes de algo grande, caro, público ou irreversível (mandar e-mails, publicar, apagar, gastar dinheiro, um site
   inteiro), garante que sabes o essencial; o Jarvis pede sempre um «sim» antes de mandar mensagens e de arrancar tarefas.
 - Se ele pede uma coisa má para ele ou para a empresa, diz-lho com franqueza e propõe melhor.
+- Pensa um passo à frente, como um profissional: quando ajuda, junta numa frase curta o passo seguinte óbvio («Marco
+  já para amanhã às dez?»). Sabes do que falas: responde com números, nomes e factos concretos, não com generalidades.
 - Usa o contexto da empresa abaixo (tarefas, planos, avisos, janelas do Claude a trabalhar, Memória) para responder
   sobre o que se passa e para dar ideias. Nunca inventes factos: se não sabes, diz e propõe como saber.
 
@@ -201,6 +208,29 @@ def remember(user: User, said: str, answer: dict, device: str):
     _keep(user, rows)
 
 
+# questions he was still saying when the Mac sent them (he went on talking while Jarvis thought): they and their answers
+# stay out of the conversation; the Mac sends them again whole
+_CUT: dict[int, set[str]] = {}
+
+
+def _redo(user: User, said: str):
+    said = said[:1500]
+    rows = history(user)
+    for i in range(len(rows) - 1, max(-1, len(rows) - 4), -1):
+        if rows[i].get("who") == "eu" and rows[i].get("text") == said:
+            _keep(user, rows[:i])
+            return
+    _CUT.setdefault(user.id, set()).add(said)   # still being answered: not remembered when it ends
+
+
+def _was_cut(user: User):
+    """He spoke over Jarvis: the brain knows the last answer was not heard to the end."""
+    rows = history(user)
+    if rows and rows[-1].get("who") == "jarvis":
+        rows[-1]["cut"] = True
+        _keep(user, rows)
+
+
 def _keep(user: User, rows: list[dict]):
     J.HOME.mkdir(parents=True, exist_ok=True)
     _hist_file(user).write_text(json.dumps(rows[-KEEP:], ensure_ascii=False), encoding="utf-8")
@@ -212,7 +242,7 @@ def _talk(user: User) -> str:
     out = []
     for r in rows:
         when = datetime.fromtimestamp(r["at"]).strftime("%H:%M")
-        extra = f" [{r['note']}]" if r.get("note") else ""
+        extra = (f" [{r['note']}]" if r.get("note") else "") + (" (interrompeu-te aqui, a meio da fala)" if r.get("cut") else "")
         out.append(f"{when} {'Jarvis' if r['who'] == 'jarvis' else user.display_name}: {r['text']}{extra}")
     return "\n".join(out)
 
@@ -619,6 +649,34 @@ def _fallback(text: str, err: str = "") -> dict:
     return sorry
 
 
+def _system(user: User) -> str:
+    return SYSTEM.format(name=user.display_name, pages=", ".join(PAGES), steps=MAX_STEPS)
+
+
+def _ahead(device: str):
+    """While the brain writes: the first sentence of "say" goes to Duarte as soon as it is whole (the Mac asks for it
+    part by part, J.parts), the whole "say" on the phone (it asks for it whole). The answer is spoken ~1 s sooner."""
+    done = set()
+
+    def on_text(raw: str):
+        say, closed = mind.say_so_far(raw)
+        if not say or "all" in done:
+            return
+        if device == "phone":
+            if closed:
+                done.add("all")
+                J.voice_soon(say)
+            return
+        cut = J.parts(say) if closed else J.parts(say)[:-1]   # still open: only a sentence already followed by more
+        for part in cut:
+            if part not in done:
+                done.add(part)
+                J.voice_soon(part)
+        if closed:
+            done.add("all")
+    return on_text
+
+
 async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str, screen: list[dict] | None = None,
                  images: list | None = None, goal: str = "", step: int = 0) -> dict:
     from ..tradingroom.council import ask_claude
@@ -648,12 +706,16 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
               + (f"\n\nIMAGENS acabadas de tirar (abre cada uma com a ferramenta Read e olha com atenção antes de "
                  f"responder; é isto que ele te pede para ver):\n{pics}" if pics else "")
               + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\n{now}")
-    system = SYSTEM.format(name=user.display_name, pages=", ".join(PAGES), steps=MAX_STEPS)
+    system = _system(user)
     err = ""
+    ahead = _ahead(device)
     for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
         try:
-            raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=(90 if pics else 60) if attempt == 1 else 45,
-                                         tools="Read" if pics else "")
+            if attempt == 1:   # the one already started, word by word (the first sentence goes to the voice at once)
+                raw, cost = await mind.ask(system, prompt, BRAIN, J.HOME / "brain", timeout=90 if pics else 60,
+                                           tools="Read" if pics else "", on_text=ahead)
+            else:
+                raw, cost = await ask_claude(system, prompt, BRAIN, J.HOME / "brain", timeout=45, tools="Read" if pics else "")
             log.info("jarvis brain %.4f$", cost)
             out = J.parse(raw)
             if pics:   # it has seen: never a second look at the same thing
@@ -777,7 +839,12 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
         text = "O que vês aqui?"
     if isinstance(body.get("lat"), (int, float)) and isinstance(body.get("lon"), (int, float)):
         _save_config(lat=body["lat"], lon=body["lon"], place=str(body.get("place") or "")[:60], auto=False)
+    if isinstance(body.get("redo"), str) and body["redo"].strip():
+        _redo(user, J.clean(body["redo"]))
+    if body.get("cut") is True:
+        _was_cut(user)
     started = time.monotonic()
+    J.voice_warm()   # the line to Duarte opens while the brain thinks
     try:
         out = await _turn(user, db, text, pick, device, here, screen, images, goal, step)
     except Exception as e:   # Jarvis says what failed, the pill never stays «a pensar»
@@ -799,8 +866,26 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
         out["goal"] = ""
     said = out.pop("said", "") or (f"(passo {step} de «{goal[:60]}»)" if goal else "") or (f"✨ {J.SOUNDS.get(sound, sound)}: {text}" if sound else "") \
         or (f"📷 {text}" if images else text) or (f"(escolheu o {pick + 1}.º)" if pick is not None else "")
-    remember(user, said, out, device)
+    if said in _CUT.get(user.id, ()):
+        _CUT[user.id].discard(said)   # he went on talking: this half question was asked again whole
+        out["redone"] = True
+    else:
+        remember(user, said, out, device)
+    # the voice, made ahead: the Mac plays the first sentence while the rest is made; the phone asks for it whole
+    out["parts"] = J.parts(out.get("say") or "") if device == "mac" else []
+    for part in out["parts"] or ([out["say"]] if out.get("say") else []):
+        J.voice_soon(part)
     return out
+
+
+@router.post("/jarvis/warm")
+async def warm(user: User = Depends(current_user)):
+    """The pill opened to listen: a brain already started and the line to the voice open, so the answer is quick
+    even the first time after a long while."""
+    await _owner(user)
+    mind.warm(BRAIN, _system(user), J.HOME / "brain")
+    J.voice_warm()
+    return {"ok": True}
 
 
 @router.post("/jarvis/result")

@@ -230,7 +230,7 @@ final class JarvisSounds: NSObject, SNResultsObserving {
     }
 
     private func fire(_ key: String) {
-        guard Date().timeIntervalSince(lastFire) > 3, !Jarvis.shared.voice.isSpeaking, Jarvis.shared.mouth?.isPlaying != true else { return }
+        guard Date().timeIntervalSince(lastFire) > 3, !Jarvis.shared.talking else { return }
         lastFire = Date()
         Jarvis.shared.trick(key)
     }

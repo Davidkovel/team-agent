@@ -18,6 +18,7 @@ import base64
 import hashlib
 import json
 import re
+import time
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -972,7 +973,8 @@ def spoken(text: str) -> str:
 
 
 async def voice(text: str) -> bytes | None:
-    """The answer in Duarte's voice (MP3), or None (no edge-tts, no internet): then the Mac speaks with its own voice."""
+    """The answer in Duarte's voice (MP3), or None (no edge-tts, no internet): then the Mac speaks with its own voice.
+    The same text asked twice at once (the Hub got ahead of the Mac, see voice_soon) is made only once."""
     text = spoken(text)[:1500]
     if not text:
         return None
@@ -980,28 +982,149 @@ async def voice(text: str) -> bytes | None:
     cached = VOICES / f"{key}.mp3"
     if cached.exists():
         return cached.read_bytes()
+    job = _MAKING.get(key)
+    if job is None:
+        job = asyncio.ensure_future(_make(text, cached))
+        _MAKING[key] = job
+        job.add_done_callback(lambda _j: _MAKING.pop(key, None))
+    return await asyncio.shield(job)   # the Mac giving up never stops the voice half-made
+
+
+_MAKING: dict[str, asyncio.Future] = {}
+_LINES: list[tuple] = []   # (session, websocket, opened at): a line to the voice service already open
+
+
+def voice_soon(text: str):
+    """Start making the voice now, while the brain still writes: when the Mac asks for it, it is ready (or nearly)."""
+    try:
+        asyncio.get_running_loop().create_task(voice(text))
+    except RuntimeError:
+        pass
+
+
+def voice_warm():
+    """Opens the line to the voice service ahead (~0,5 s), while the brain thinks: the first words come out faster."""
+    if _LINES and time.monotonic() - _LINES[-1][2] < 40:
+        return
+    try:
+        asyncio.get_running_loop().create_task(_open_line(keep=True))
+    except RuntimeError:
+        pass
+
+
+async def _open_line(keep: bool = False):
+    import aiohttp
+    from edge_tts.constants import SEC_MS_GEC_VERSION, WSS_HEADERS, WSS_URL
+    from edge_tts.drm import DRM
+    from edge_tts.network import SSL_CTX
+    from edge_tts.protocol import connect_id
+    s = aiohttp.ClientSession(trust_env=True, timeout=aiohttp.ClientTimeout(total=None, connect=5, sock_read=10))
+    try:
+        ws = await s.ws_connect(f"{WSS_URL}&ConnectionId={connect_id()}&Sec-MS-GEC={DRM.generate_sec_ms_gec()}"
+                                f"&Sec-MS-GEC-Version={SEC_MS_GEC_VERSION}", compress=15,
+                                headers=DRM.headers_with_muid(WSS_HEADERS), ssl=SSL_CTX)
+    except Exception:
+        await s.close()
+        if keep:
+            return None
+        raise
+    line = (s, ws, time.monotonic())
+    if keep:
+        _LINES.append(line)
+        while len(_LINES) > 2:
+            old = _LINES.pop(0)
+            asyncio.get_running_loop().create_task(_close_line(old))
+    return line
+
+
+async def _close_line(line):
+    try:
+        await line[1].close()
+    finally:
+        await line[0].close()
+
+
+async def _speak_line(text: str) -> bytes:
+    """One answer through a line (a ready one if there is, else a new one): the MP3 bytes."""
+    from xml.sax.saxutils import escape
+    from edge_tts.config import TTSConfig
+    from edge_tts.protocol import connect_id, date_to_string, mkssml, ssml_headers_plus_data
+    from edge_tts.text import remove_incompatible_characters
+    line = None
+    while _LINES:
+        cand = _LINES.pop()
+        if time.monotonic() - cand[2] < 50 and not cand[1].closed:
+            line = cand
+            break
+        asyncio.get_running_loop().create_task(_close_line(cand))
+    line = line or await _open_line()
+    ws = line[1]
+    try:
+        await ws.send_str(f"X-Timestamp:{date_to_string()}\r\nContent-Type:application/json; charset=utf-8\r\n"
+                          "Path:speech.config\r\n\r\n"
+                          '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false",'
+                          '"wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n')
+        cfg = TTSConfig(VOICE, VOICE_RATE, "+0%", VOICE_PITCH, "SentenceBoundary")
+        await ws.send_str(ssml_headers_plus_data(connect_id(), date_to_string(),
+                                                 mkssml(cfg, escape(remove_incompatible_characters(text)))))
+        audio = bytearray()
+        while True:
+            msg = await asyncio.wait_for(ws.receive(), 10)
+            if msg.type == 1:   # TEXT
+                if "Path:turn.end" in msg.data:
+                    break
+            elif msg.type == 2:   # BINARY: 2 bytes with the header's length, the header, the audio
+                h = int.from_bytes(msg.data[:2], "big")
+                head = msg.data[2:h + 2]
+                if b"Path:audio" in head and b"Content-Type:audio/mpeg" in head:
+                    audio.extend(msg.data[h + 2:])
+            else:
+                raise RuntimeError(f"a voz fechou ({msg.type})")
+        return bytes(audio)
+    finally:
+        asyncio.get_running_loop().create_task(_close_line(line))
+
+
+async def _make(text: str, cached: Path) -> bytes | None:
     try:
         import edge_tts
     except ImportError:
         return None
-    audio = bytearray()
-
-    async def fetch():
-        async for chunk in edge_tts.Communicate(text, VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
-            if chunk["type"] == "audio":
-                audio.extend(chunk["data"])
+    audio = b""
     try:
-        await asyncio.wait_for(fetch(), 12)
+        audio = await asyncio.wait_for(_speak_line(text), 8)
     except Exception:
-        return None
+        audio = b""
+    if not audio:   # the line failed: the library's own way, once
+        buf = bytearray()
+
+        async def fetch():
+            async for chunk in edge_tts.Communicate(text, VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
+                if chunk["type"] == "audio":
+                    buf.extend(chunk["data"])
+        try:
+            await asyncio.wait_for(fetch(), 12)
+        except Exception:
+            return None
+        audio = bytes(buf)
     if not audio:
         return None
     VOICES.mkdir(parents=True, exist_ok=True)
-    cached.write_bytes(bytes(audio))
+    cached.write_bytes(audio)
     old = sorted(VOICES.glob("*.mp3"), key=lambda f: f.stat().st_mtime)[:-200]
     for f in old:
         f.unlink(missing_ok=True)
-    return bytes(audio)
+    return audio
+
+
+def parts(text: str) -> list[str]:
+    """The answer cut for the voice: the first sentence alone (it is ready first and starts playing), then the rest
+    together (made while the first plays). The Mac asks for each part; the Hub has them made ahead."""
+    t = spoken(text)
+    m = re.match(r"(.+?[.!?…])\s+(?=\S)", t)
+    if not m or len(t) - m.end() < 2:
+        return [t] if t else []
+    return [m.group(1), t[m.end():]]
 
 
 # ----------------------------------------------------------- Skydive: eyes, tricks, the calendar, the mail, the hands' pace

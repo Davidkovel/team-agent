@@ -205,7 +205,7 @@ struct JWave: View {
             }
         }
         .frame(height: 20)
-        .animation(.easeOut(duration: 0.12), value: levels)
+        .animation(.easeOut(duration: 0.08), value: levels)
     }
 }
 
@@ -214,7 +214,7 @@ struct JDots: View {
     var count = 3
     var color = JC.green
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 24)) { t in
+        TimelineView(.animation(minimumInterval: 1 / 60)) { t in
             let s = t.date.timeIntervalSinceReferenceDate
             HStack(spacing: 3) {
                 ForEach(0..<count, id: \.self) { i in
@@ -303,7 +303,7 @@ struct JLiveGlow: View {
         let lit = light.visible && (on || light.speaking)
         Group {
             if lit {
-                TimelineView(.animation(minimumInterval: 1 / 40)) { t in
+                TimelineView(.animation(minimumInterval: 1 / 60)) { t in
                     glow(t.date)
                 }
                 .transition(.opacity)
@@ -691,58 +691,206 @@ final class JarvisPanel: NSPanel {
 
 // MARK: - os ouvidos: português no próprio Mac
 
+/// 16 Dez, David: «se eu falar por cima para corrigir que ele me ouça e se cale logo». O microfone fica aberto enquanto o
+/// Jarvis pensa e fala, e a voz do Duarte toca pelo mesmo motor: o Mac tira-a do que o microfone ouve (cancelamento de
+/// eco), e o que sobra é ele a falar.
 final class JarvisEar {
     let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pt-PT"))
     let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    let voiceFormat = AVAudioFormat(standardFormatWithSampleRate: 24000, channels: 1)!   // o MP3 do Duarte
     var request: SFSpeechAudioBufferRecognitionRequest?
     var task: SFSpeechRecognitionTask?
-    var session = 0
+    let lock = NSLock()
+    var feed: SFSpeechAudioBufferRecognitionRequest?   // para onde o microfone manda o som (lido no fio do áudio)
+    var session = 0   // o motor
+    var round = 0     // a frase que o reconhecimento está a escrever
     var tapped = false
+    var ready = false
+    var echoFree = false   // o cancelamento de eco ligou
     var onText: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onPitch: ((Float) -> Void)?
+    var onVoice: ((Float) -> Void)?   // o volume do que o Jarvis está a dizer (a onda mexe com ele)
     var running: Bool { request != nil }
+
+    /// Uma vez, já com a autorização do microfone (tocar no inputNode antes disso faz o Mac pedir o microfone).
+    private func setUp() {
+        guard !ready else { return }
+        ready = true
+        let input = engine.inputNode
+        do {
+            // `defaults write pt.amg.agente JarvisSemEco -bool true` desliga-o (testes com o `say`, que ele apagaria)
+            if UserDefaults.standard.bool(forKey: "JarvisSemEco") { throw NSError(domain: "desligado nas definições", code: 0) }
+            try input.setVoiceProcessingEnabled(true)
+            // a música que ele tem a tocar quase não baixa enquanto a pílula ouve
+            if #available(macOS 14.0, *) {
+                input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+            }
+            echoFree = true
+            jlog("ouvido: cancelamento de eco ligado, microfone \(input.outputFormat(forBus: 0))")
+        } catch {
+            jlog("ouvido: sem cancelamento de eco (\(error.localizedDescription))")
+        }
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: voiceFormat)
+        player.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buf, _ in
+            let rms = buf.jRMS()
+            DispatchQueue.main.async { self?.onVoice?(rms) }
+        }
+    }
 
     func start() throws {
         stop()
+        setUp()
         session += 1
         let mine = session
+        tapInput(mine)
+        do {
+            try run()
+        } catch where echoFree {
+            jlog("ouvido: com eco cancelado não arrancou (\(error.localizedDescription)); tento a saída noutro formato")
+            engine.stop()
+            let hw = engine.outputNode.outputFormat(forBus: 0)
+            jlog("ouvido: saída \(hw)")
+            engine.connect(engine.mainMixerNode, to: engine.outputNode,
+                           format: AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate > 0 ? hw.sampleRate : 48000, channels: 1))
+            do {
+                try run()
+                jlog("ouvido: arrancou com a saída em mono")
+            } catch {
+                // sem o cancelamento de eco: ouve na mesma (o eco do Jarvis sai pelas palavras, em interrupts)
+                jlog("ouvido: sem cancelamento de eco (\(error.localizedDescription))")
+                engine.stop()
+                engine.inputNode.removeTap(onBus: 0)
+                try? engine.inputNode.setVoiceProcessingEnabled(false)
+                echoFree = false
+                engine.connect(engine.mainMixerNode, to: engine.outputNode, format: nil)
+                tapInput(mine)
+                try run()
+            }
+        }
+        fresh()
+    }
+
+    private func run() throws {
+        engine.prepare()
+        try engine.start()
+    }
+
+    private func tapInput(_ mine: Int) {
+        let input = engine.inputNode
+        let fmt = input.outputFormat(forBus: 0)
+        // com o cancelamento de eco alguns Macs dão vários canais ao microfone: o reconhecimento quer um
+        let mono = fmt.channelCount > 1 ? AVAudioFormat(standardFormatWithSampleRate: fmt.sampleRate, channels: 1) : nil
+        input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak self] buf, _ in
+            guard let self else { return }
+            let one = mono.flatMap { buf.jFirst($0) } ?? buf
+            self.lock.lock()
+            let r = self.feed
+            self.lock.unlock()
+            r?.append(one)
+            let rms = one.jRMS()
+            // o tom só quando há voz (a luz muda de cor com ele); jPitch está em jarvis_wake.swift
+            let hz = rms > 0.012 ? one.jPitch() : nil
+            DispatchQueue.main.async {
+                guard self.session == mine else { return }
+                self.onLevel?(rms)
+                if let hz { self.onPitch?(hz) }
+            }
+        }
+        tapped = true
+    }
+
+    /// Uma frase nova (o que já ouviu fica para trás) sem largar o microfone nem calar a voz que está a tocar.
+    func fresh() {
+        round += 1
+        let mine = round
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
         r.addsPunctuation = true
         if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true }
+        lock.lock()
+        let old = feed
+        feed = r
+        lock.unlock()
+        old?.endAudio()
+        task?.cancel()
         request = r
-        let input = engine.inputNode
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { [weak self] buf, _ in
-            r.append(buf)
-            let rms = buf.jRMS()
-            // o tom só quando há voz (a luz muda de cor com ele); jPitch está em jarvis_wake.swift
-            let hz = rms > 0.012 ? buf.jPitch() : nil
-            DispatchQueue.main.async {
-                guard self?.session == mine else { return }
-                self?.onLevel?(rms)
-                if let hz { self?.onPitch?(hz) }
+        task = recognizer?.recognitionTask(with: r) { [weak self] res, err in
+            if let err, res == nil {
+                DispatchQueue.main.async { if self?.round == mine { jlog("ouvido: reconhecimento parou (\((err as NSError).code))") } }
             }
-        }
-        tapped = true
-        engine.prepare()
-        try engine.start()
-        task = recognizer?.recognitionTask(with: r) { [weak self] res, _ in
             guard let res else { return }
             let text = res.bestTranscription.formattedString
-            DispatchQueue.main.async { if self?.session == mine { self?.onText?(text) } }
+            DispatchQueue.main.async { if self?.round == mine { self?.onText?(text) } }
         }
+    }
+
+    /// Um pedaço da voz, a seguir ao que já está a tocar; `done` quando se acabou de ouvir. false: o motor não está
+    /// a correr ou o MP3 não se leu (quem chama toca-o de outra maneira).
+    func play(_ data: Data, _ done: @escaping () -> Void) -> Bool {
+        guard ready, engine.isRunning, let buf = Self.pcm(data, voiceFormat) else { return false }
+        player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { _ in DispatchQueue.main.async(execute: done) }
+        if !player.isPlaying { player.play() }
+        return true
+    }
+
+    /// Cala a voz que está a tocar (o microfone continua).
+    func hush() {
+        if ready { player.stop() }
     }
 
     func stop() {
         session += 1
+        round += 1
+        hush()
         if engine.isRunning { engine.stop() }
         // só se o microfone já foi aberto: tocar no inputNode antes disso faz o Mac pedir o microfone (e bloqueia a app)
         if tapped { engine.inputNode.removeTap(onBus: 0); tapped = false }
-        request?.endAudio()
+        lock.lock()
+        let old = feed
+        feed = nil
+        lock.unlock()
+        old?.endAudio()
         task?.cancel()
         request = nil
         task = nil
+    }
+
+    /// O MP3 do Hub em som pronto a tocar, no formato do leitor.
+    static func pcm(_ data: Data, _ fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("jarvis-\(UUID().uuidString).mp3")
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard (try? data.write(to: url)) != nil, let f = try? AVAudioFile(forReading: url), f.length > 0,
+              let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)),
+              (try? f.read(into: b)) != nil else { return nil }
+        if f.processingFormat == fmt { return b }
+        guard let c = AVAudioConverter(from: f.processingFormat, to: fmt),
+              let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity:
+                AVAudioFrameCount(Double(b.frameLength) * fmt.sampleRate / f.processingFormat.sampleRate) + 4096) else { return nil }
+        var given = false
+        var err: NSError?
+        c.convert(to: out, error: &err) { _, st in
+            if given { st.pointee = .endOfStream; return nil }
+            given = true
+            st.pointee = .haveData
+            return b
+        }
+        return err == nil && out.frameLength > 0 ? out : nil
+    }
+}
+
+extension AVAudioPCMBuffer {
+    /// Só o primeiro canal, num buffer à parte com o formato `fmt` (mono, mesma frequência).
+    func jFirst(_ fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard let src = floatChannelData?[0], let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: frameLength),
+              let dst = out.floatChannelData?[0] else { return nil }
+        let stride = format.isInterleaved ? Int(format.channelCount) : 1
+        let n = Int(frameLength)
+        for i in 0..<n { dst[i] = src[i * stride] }
+        out.frameLength = frameLength
+        return out
     }
 }
 
@@ -774,6 +922,26 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     var conversing = false
     /// Quanto espera que ele comece a falar: 12 s ao abrir, 40 s entre ordens de uma conversa.
     var listenLimit = 12.0
+    /// Falar por cima (16 Dez): o microfone fica aberto enquanto pensa e fala. Se ele continua a frase enquanto o Jarvis
+    /// pensa, junta-se ao que já tinha dito (`heardBase`) e a pergunta a meio vai como `redo`; se fala por cima da
+    /// resposta, o Jarvis cala-se e a pergunta seguinte vai com `cut`.
+    var barge = false
+    var heardBase = ""
+    var redoNext = ""
+    var cutNext = false
+    var lastLoud = Date.distantPast
+    var lastWarm = Date.distantPast
+    /// A falar (ou a voz a caminho do Hub). `talkText`: o que está a dizer; o que o microfone ouvir disto é eco.
+    var talking = false
+    var talkText = ""
+    /// A resposta em pedaços: a primeira frase toca enquanto as outras ainda vêm do Hub.
+    var pieces: [String] = []
+    var got: [Int: Data] = [:]
+    var failed: Set<Int> = []
+    var nextPiece = 0
+    var donePieces = 0
+    var viaEar = false
+    var askedAt = Date()
     let home = NSHomeDirectory() + "/.team-agent/jarvis"
 
     override init() {
@@ -782,6 +950,10 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         ear.onText = { [weak self] t in self?.heardText(t) }
         ear.onLevel = { [weak self] rms in self?.level(rms) }
         ear.onPitch = { [weak self] hz in self?.pitch(hz) }
+        ear.onVoice = { [weak self] rms in
+            guard let self, self.talking, self.viaEar else { return }
+            self.wave(rms / 9)
+        }
         // as mãos contam o que não conseguiram («Não encontrei «X» no ecrã.») na pílula, sem voz
         JarvisHands.shared.say = { [weak self] t in
             guard let self else { return }
@@ -847,12 +1019,15 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         listenAfter = false
         if fresh { m.card = nil; m.say = ""; m.status = ""; conversing = true }
         listenLimit = fresh ? 12 : 40
+        heardBase = ""
         m.heard = ""
         m.draft = ""
         m.phase = .listening
         m.light.energy = 0
         show()
         refreshPlaying()
+        warmUp()
+        if ear.running { ear.fresh(); watch(); return }   // a conversa segue: o microfone já está aberto
         allowed { [weak self] ok, why in
             guard let self else { return }
             guard ok else { jlog("sem permissão: \(why.prefix(40))"); self.problem(why); return }
@@ -863,11 +1038,27 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 self.problem("Não consegui abrir o microfone (\(error.localizedDescription)). Podes escrever aqui.")
                 return
             }
-            self.startedAt = Date()
-            self.lastHeard = Date()
-            self.tick?.invalidate()
-            self.tick = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in self?.watchSilence() }
+            self.watch()
         }
+    }
+
+    /// Vê 20 vezes por segundo se ele já acabou de falar.
+    func watch() {
+        startedAt = Date()
+        lastHeard = Date()
+        tick?.invalidate()
+        tick = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.watchSilence() }
+    }
+
+    /// O Hub deixa já um cérebro arrancado e a linha da voz aberta, para a primeira resposta não esperar por eles.
+    func warmUp() {
+        guard Date().timeIntervalSince(lastWarm) > 20 else { return }
+        lastWarm = Date()
+        call("api/jarvis/warm", [:], timeout: 5) { _ in }
+    }
+
+    static var micOK: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
 
     /// Microfone e reconhecimento de fala: pede uma vez; se foram recusados, diz onde se ligam.
@@ -899,6 +1090,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         m.light.energy = 0
         show()
         refreshPlaying()
+        warmUp()
     }
 
     func wakeHeard(_ rest: String) {
@@ -907,13 +1099,65 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func heardText(_ t: String) {
-        guard m.phase == .listening else { return }
         let clean = t.trimmingCharacters(in: .whitespaces)
-        // começou a falar: lê já o ecrã que ele está a ver, para o pedido seguir sem esperar
-        if m.heard.isEmpty && !clean.isEmpty { JarvisHands.shared.screen(fresh: 1.5) { _ in } }
-        if clean != m.heard { m.heard = clean; lastHeard = Date() }
-        // «para!» enquanto a página desce sozinha: pára já, sem esperar pelo silêncio nem pelo Hub
-        if JarvisHands.shared.scrolling && JarvisHands.isStop(clean) { stopScroll() }
+        switch m.phase {
+        case .listening:
+            let full = [heardBase, clean].filter { !$0.isEmpty }.joined(separator: " ")
+            // começou a falar: lê já o ecrã que ele está a ver, para o pedido seguir sem esperar
+            if m.heard.isEmpty && !full.isEmpty { JarvisHands.shared.screen(fresh: 1.5) { _ in } }
+            if full != m.heard { m.heard = full; lastHeard = Date() }
+            // «para!» enquanto a página desce sozinha: pára já, sem esperar pelo silêncio nem pelo Hub
+            if JarvisHands.shared.scrolling && JarvisHands.isStop(clean) { stopScroll() }
+        case .thinking:
+            // ainda não tinha acabado: continuou a falar enquanto o Jarvis pensava. Junta e continua a ouvir; a resposta
+            // que vinha a caminho deixa de contar
+            guard barge, interrupts(clean, echo: "") else { return }
+            jlog("continuou a falar: «\(clean.prefix(30))»")
+            redoNext = m.heard
+            turn += 1
+            backToListening(base: m.heard, heard: clean)
+        case .answer:
+            // falou por cima: cala-se já e ouve-o até ao fim
+            guard barge, talking, interrupts(clean, echo: talkText) else { return }
+            jlog("falou por cima: «\(clean.prefix(30))»")
+            cutNext = true
+            shutUp()
+            turn += 1
+            backToListening(base: "", heard: clean)
+        }
+    }
+
+    func backToListening(base: String, heard: String) {
+        hideLater?.cancel()
+        listenAfter = false
+        listenLimit = 40
+        heardBase = base
+        m.heard = [base, heard].filter { !$0.isEmpty }.joined(separator: " ")
+        m.draft = ""
+        m.phase = .listening
+        show()
+        watch()
+    }
+
+    /// Palavras que, ditas por cima, querem dizer «espera» mesmo sozinhas.
+    static let stops: Set<String> = ["para", "espera", "calma", "nao", "cala", "chega", "stop", "jarvis", "olha", "ouve", "pronto"]
+
+    static func words(_ s: String) -> [String] {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_PT")).lowercased()
+            .split { !$0.isLetter }.map(String.init)
+    }
+
+    /// É ele a falar, e não o eco do Jarvis, a música ou um barulho: a voz soou há pouco e há palavras que o Jarvis não
+    /// está a dizer (duas, ou uma das de «espera»; três com música a tocar). Com o eco cancelado o som que chega já vem
+    /// limpo e mais baixo, por isso aí não se olha ao volume.
+    func interrupts(_ text: String, echo: String) -> Bool {
+        let w = Self.words(text)
+        guard !w.isEmpty, ear.echoFree || Date().timeIntervalSince(lastLoud) < 1.2 else { return false }
+        let said = Set(Self.words(echo))
+        let new = w.filter { !said.contains($0) }
+        if new.contains(where: Self.stops.contains) { return true }
+        if echo.isEmpty && playing.isEmpty && new.count == 1 && new[0].count >= 4 { return true }
+        return new.count >= (playing.isEmpty ? 2 : 3)
     }
 
     func stopScroll() {
@@ -929,9 +1173,22 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         hide(after: 1.0)
     }
 
+    /// O barulho de fundo: desce logo para o mais baixo que ouviu e sobe devagar (~10 s), para «há voz» ser um som bem
+    /// acima dele, alto ou baixo que esteja o microfone (com o eco cancelado chega tudo mais baixo).
+    var hum: Float = 0.01
+    /// O microfone.
     func level(_ rms: Float) {
+        hum = rms < hum ? rms : hum + (rms - hum) * 0.01
+        let voice = rms > Swift.max(0.006, hum * 2.5) && (ear.echoFree || playing.isEmpty)
         // ainda está a falar (o reconhecimento às vezes atrasa-se uma palavra): não acabar a meio
-        if rms > 0.04 && !m.heard.isEmpty && m.phase == .listening { lastHeard = Date() }
+        if voice && !m.heard.isEmpty && m.phase == .listening { lastHeard = Date() }
+        if voice { lastLoud = Date() }
+        guard !talking else { return }   // a falar: a onda mexe com a voz do Jarvis
+        wave(rms)
+    }
+
+    /// A onda da pílula e a luz à volta.
+    func wave(_ rms: Float) {
         let v = CGFloat(Swift.min(1, Double(rms) * 14))
         m.levels = Array(m.levels.dropFirst()) + [Swift.max(0.15, v)]
         // a luz: sobe logo com a voz, desce devagar
@@ -952,17 +1209,18 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         "na", "nos", "nas", "com", "mas", "ou", "se", "em", "um", "uma", "porque", "quando", "tipo", "depois", "também", "ao",
         "à", "aos", "pelo", "pela", "sobre", "entre", "até", "esse", "essa", "este", "esta", "aquele", "aquela", "meu", "minha"]
 
-    /// Acaba sozinho quando ele acaba de falar: 1,8 s calado (3 s se a frase ficou a meio, «abre o…»); 40 s no máximo.
+    /// Acaba sozinho quando ele acaba de falar (`endOfTurn`); 40 s no máximo.
     /// Sem dizer nada: 12 s ao abrir, 40 s entre as ordens de uma conversa, 65 s enquanto a página desce à espera do «para».
-    /// 16 Dez, David: «dá-me muito pouco tempo para falar, às vezes quero dizer alguma coisa e ele pára de me ouvir a meio».
+    /// 16 Dez, David: «dá-me muito pouco tempo para falar, às vezes quero dizer alguma coisa e ele pára de me ouvir a meio»,
+    /// e depois «que responda logo quando eu acabar a frase». As duas coisas: acaba depressa, e se ele afinal continuar,
+    /// o microfone ainda está aberto e junta o resto (heardText, .thinking).
     func watchSilence() {
         guard m.phase == .listening, ear.running else { tick?.invalidate(); return }
         if !m.draft.isEmpty { ear.stop(); tick?.invalidate(); return }   // está a escrever: deixa-o escrever
         let quiet = Date().timeIntervalSince(lastHeard)
         let total = Date().timeIntervalSince(startedAt)
         let scrolling = JarvisHands.shared.scrolling
-        let last = m.heard.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
-        if !m.heard.isEmpty && (quiet > (Self.connectors.contains(last) ? 3.0 : 1.8) || total > 40) {
+        if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 40) {
             finishListening()
         } else if m.heard.isEmpty && total > (scrolling ? 65 : listenLimit) {
             ear.stop()
@@ -971,12 +1229,33 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
     }
 
+    /// Quanto silêncio quer dizer «acabei»: 0,8 s depois de uma frase com ponto final ou ponto de interrogação, 1,1 s
+    /// sem pontuação, 2,2 s se ficou a meio («abre o…»).
+    static func endOfTurn(_ text: String) -> Double {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        let last = t.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
+        if connectors.contains(last) { return 2.2 }
+        if let c = t.last, ".?!…".contains(c) { return 0.8 }
+        return 1.1
+    }
+
+    /// «E», «hum», «ah»: um som solto (ou o fim do eco da voz dele) não é uma pergunta.
+    static let fillers: Set<String> = ["e", "eh", "hum", "hmm", "humm", "ah", "ahn", "ha", "uh", "um", "mm"]
+
     func finishListening() {
-        tick?.invalidate()
-        ear.stop()
         let text = m.heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.isEmpty { if m.card == nil { close() }; return }
-        if Self.isGoodbye(text) && m.card == nil { goodbye(); return }
+        let w = Self.words(text)
+        if !w.isEmpty && w.count <= 2 && w.allSatisfy(Self.fillers.contains) {
+            jlog("ouvi só «\(text)»: continuo a ouvir")
+            m.heard = ""
+            heardBase = ""
+            ear.fresh()
+            return
+        }
+        tick?.invalidate()
+        if text.isEmpty { ear.stop(); if m.card == nil { close() }; return }
+        if Self.isGoodbye(text) && m.card == nil { ear.stop(); goodbye(); return }
+        jlog("ouvi: «\(text.prefix(50))» (\(Int(Date().timeIntervalSince(lastHeard) * 1000)) ms calado)")
         ask(text)
     }
 
@@ -1014,7 +1293,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             guard m.card == nil, m.phase == .answer else { return }
             m.say = "✓ " + text
             show()
-            if !voice.isSpeaking && mouth?.isPlaying != true { hide(after: 2.2) }
+            if !talking { hide(after: 2.2) }
             return
         }
         // falhou: diz-lho, a não ser que ele já esteja a falar ou a pedir outra coisa
@@ -1034,25 +1313,37 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     // MARK: pensar (o cérebro está no Hub)
 
     /// `images`: fotos do ecrã ou da câmara (look); `goal`/`step`: o passo seguinte de uma tarefa; `sound`: um truque.
-    func ask(_ text: String, pick: Int? = nil, images: [String] = [], goal: String = "", step: Int = 0, sound: String = "") {
+    /// `byVoice`: «Jarvis, …» dito de uma vez (o ouvido da pílula ainda não estava aberto).
+    func ask(_ text: String, pick: Int? = nil, images: [String] = [], goal: String = "", step: Int = 0, sound: String = "",
+             byVoice: Bool = false) {
         JarvisWake.shared.drop()
         tick?.invalidate()
-        ear.stop()
         shutUp()
         hideLater?.cancel()
         turn += 1
         let mine = turn
         let quiet = !goal.isEmpty || !images.isEmpty || !sound.isEmpty   // o que ele disse continua a ser o mesmo
+        askedAt = Date()
+        let redo = redoNext, cut = cutNext
+        redoNext = ""
+        cutNext = false
+        heardBase = ""
         if !quiet { m.heard = text.isEmpty ? (pick.map { m.card?.kind == "choose" ? "o \($0 + 1).º" : ($0 == 1 ? "sim" : "não") } ?? "") : text }
         m.draft = ""
         // uma pergunta nova fecha o cartão antigo (o tempo, a música); só fica o que está à espera de resposta
         if pick == nil, let k = m.card?.kind, !["choose", "compose", "confirm"].contains(k) { m.card = nil }
         m.phase = .thinking
         show()
+        // o microfone fica aberto enquanto pensa e fala (falar por cima); nos passos de uma tarefa, não
+        if quiet { ear.stop() } else if ear.running { ear.fresh() } else if byVoice && Self.micOK { try? ear.start() }
+        barge = !quiet && ear.running
         // com o pedido vai o que está no ecrã (o que se pode clicar), para o cérebro escolher pelo sentido
         let send: ([[String: Any]]) -> Void = { [weak self] screen in
             guard let self, mine == self.turn else { return }
             var body: [String: Any] = ["text": text, "device": "mac", "here": self.here()]
+            if !redo.isEmpty { body["redo"] = redo }
+            if cut { body["cut"] = true }
+            jlog("ask: vai \(Int(Date().timeIntervalSince(self.askedAt) * 1000)) ms depois\(redo.isEmpty ? "" : ", junta à anterior")\(cut ? ", cortou a fala" : "")")
             if let pick { body["pick"] = pick }
             if !screen.isEmpty { body["screen"] = screen }
             if !images.isEmpty { body["images"] = images }
@@ -1110,6 +1401,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
         let types = (res["actions"] as? [[String: Any]] ?? []).map { $0["type"] as? String ?? "" }
         let goal = (res["goal"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // falar por cima só enquanto a conversa segue: com um vídeo ou música a começar, o microfone fecha (o som deles
+        // não é ele a falar)
+        if !(listenAgain && goal.isEmpty && !(types.contains("look") && say.isEmpty)) { ear.stop(); barge = false }
         // "look": a resposta a sério vem depois de ele ver; a pílula fica aberta à espera (e a tarefa segue com a imagem)
         if types.contains("look") && say.isEmpty {
             if !goal.isEmpty && !listenAgain { _ = JarvisJob.shared.next(goal) }
@@ -1124,7 +1418,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         JarvisJob.shared.end()
         if m.card == nil && spoken.isEmpty && !listenAgain { hide(after: cardComing ? 4 : shown.isEmpty ? 0.6 : 1.4); return }
         if m.card == nil && !spoken.isEmpty { m.say = spoken }
-        speak(spoken, thenListen: listenAgain)
+        speak(spoken, parts: spoken == say ? res["parts"] as? [String] ?? [] : [], thenListen: listenAgain)
     }
 
     // MARK: falar
@@ -1136,30 +1430,79 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     /// 14 Dez, David: «um homem, voz suave, calma, um agente profissional, bom português de Portugal». A voz é o Duarte
     /// (neural, pt-PT) que o Hub prepara (POST api/jarvis/voice); se o Hub não a tiver em 7 s, fala a voz do Mac.
-    func speak(_ text: String, thenListen: Bool) {
+    /// `parts`: a resposta em frases (o Hub manda a primeira à parte): a primeira começa a tocar enquanto as outras
+    /// ainda se fazem. Com o microfone aberto, toca pelo motor dele (o eco sai do que ouve e ele pode falar por cima).
+    func speak(_ text: String, parts: [String] = [], thenListen: Bool) {
         shutUp()
         listenAfter = thenListen
         guard !text.isEmpty else { afterSpeech(); return }
+        talking = true
+        talkText = text
+        pieces = parts.count > 1 ? parts : [text]
+        got = [:]
+        failed = []
+        nextPiece = 0
+        donePieces = 0
+        viaEar = ear.running
+        if viaEar { ear.fresh() }   // o que ouvir daqui em diante: ele por cima (ou o eco, que interrupts deita fora)
         let mine = speakTurn
         DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
-            guard let self, self.speakTurn == mine else { return }
+            guard let self, self.speakTurn == mine, self.nextPiece == 0 else { return }
             self.speakTurn += 1
             jlog("voz: o Hub tardou, falo com a do Mac")
             self.speakLocal(text)
         }
-        fetchVoice(text) { [weak self] data in
-            guard let self, self.speakTurn == mine else { return }
-            self.speakTurn += 1
-            guard let data, let p = try? AVAudioPlayer(data: data) else { self.speakLocal(text); return }
-            p.delegate = self
-            p.isMeteringEnabled = true
-            self.mouth = p
-            p.play()
-            self.moveMouth()
+        for (i, p) in pieces.enumerated() {
+            fetchVoice(p) { [weak self] data in
+                guard let self, self.speakTurn == mine else { return }
+                if let data { self.got[i] = data } else { self.failed.insert(i) }
+                self.pump(mine)
+            }
         }
     }
 
+    /// Toca os pedaços por ordem, cada um logo que chega.
+    func pump(_ mine: Int) {
+        while speakTurn == mine && nextPiece < pieces.count {
+            let i = nextPiece
+            let busy = viaEar ? donePieces < i : mouth != nil
+            if failed.contains(i) {
+                guard !busy else { return }   // a voz do Mac diz o resto quando o pedaço que toca acabar
+                speakTurn += 1
+                speakLocal(pieces[i...].joined(separator: " "))
+                return
+            }
+            guard let data = got[i] else { return }
+            if viaEar {
+                guard ear.play(data, { [weak self] in self?.pieceDone(mine) }) else { failed.insert(i); continue }
+                m.light.speaking = true
+            } else {
+                guard !busy else { return }
+                guard let p = try? AVAudioPlayer(data: data) else { failed.insert(i); continue }
+                p.delegate = self
+                p.isMeteringEnabled = true
+                mouth = p
+                p.play()
+                moveMouth()
+            }
+            if i == 0 { jlog("voz: a primeira frase toca \(Int(Date().timeIntervalSince(askedAt) * 1000)) ms depois do pedido (\(viaEar ? (ear.echoFree ? "pelo ouvido, com eco cancelado" : "pelo ouvido, sem cancelar o eco") : "leitor"), \(pieces.count) pedaços)") }
+            nextPiece += 1
+        }
+    }
+
+    func pieceDone(_ mine: Int) {
+        guard speakTurn == mine else { return }
+        donePieces += 1
+        if donePieces < pieces.count { pump(mine); return }
+        jlog("voz: acabou de falar \(Int(Date().timeIntervalSince(askedAt) * 1000)) ms depois do pedido")
+        mouthTimer?.invalidate()
+        mouth = nil
+        talking = false
+        afterSpeech()
+    }
+
     func speakLocal(_ text: String) {
+        talking = true
         let u = AVSpeechUtterance(string: text)
         u.voice = bestVoice
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
@@ -1167,9 +1510,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         // a voz do Mac não dá o volume: a luz respira como se falasse
         m.light.speaking = true
         mouthTimer?.invalidate()
-        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] t in
+        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] t in
             guard let self, self.voice.isSpeaking else { t.invalidate(); return }
-            self.level(Float.random(in: 0.01...0.06))
+            self.wave(Float.random(in: 0.01...0.06))
         }
     }
 
@@ -1179,7 +1522,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         mouthTimer?.invalidate()
         mouth?.stop()
         mouth = nil
+        ear.hush()
         voice.stopSpeaking(at: .immediate)
+        talking = false
         m.light.speaking = false
     }
 
@@ -1187,11 +1532,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     func moveMouth() {
         m.light.speaking = true
         mouthTimer?.invalidate()
-        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24, repeats: true) { [weak self] t in
+        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] t in
             guard let self, let p = self.mouth, p.isPlaying else { t.invalidate(); return }
             p.updateMeters()
             let db = p.averagePower(forChannel: 0)
-            self.level(pow(10, db / 20) / 9)
+            self.wave(pow(10, db / 20) / 9)
         }
     }
 
@@ -1200,12 +1545,15 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             guard p === self.mouth else { return }
             self.mouthTimer?.invalidate()
             self.mouth = nil
-            self.afterSpeech()
+            self.pieceDone(self.speakTurn)
         }
     }
 
     func speechSynthesizer(_ s: AVSpeechSynthesizer, didFinish u: AVSpeechUtterance) {
-        DispatchQueue.main.async { self.afterSpeech() }
+        DispatchQueue.main.async {
+            self.talking = false
+            self.afterSpeech()
+        }
     }
 
     /// O MP3 da resposta na voz do Duarte, ou nil (sem internet, sem edge-tts no Hub).
@@ -1236,6 +1584,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             listenAfter = false
             listen(fresh: false)
         } else {
+            ear.stop()
+            barge = false
             let k = m.card?.kind ?? ""
             hide(after: k == "nowplaying" ? 5 : k == "weather" ? 7 : k.isEmpty ? 2.5 : 4)
         }
@@ -1308,6 +1658,10 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         ear.stop()
         shutUp()
         listenAfter = false
+        barge = false
+        heardBase = ""
+        redoNext = ""
+        cutNext = false
         turn += 1
     }
 
@@ -1847,7 +2201,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 /// Diário curto do Jarvis (~/.team-agent/jarvis/jarvis.log), para perceber o que correu mal sem abrir nada.
 func jlog(_ line: String) {
     let path = NSHomeDirectory() + "/.team-agent/jarvis/jarvis.log"
-    let stamp = ISO8601DateFormatter().string(from: Date())
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let stamp = f.string(from: Date())
     guard let data = "\(stamp) \(line)\n".data(using: .utf8) else { return }
     if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(data); h.closeFile() }
     else { try? data.write(to: URL(fileURLWithPath: path)) }

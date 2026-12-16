@@ -411,10 +411,33 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   - **Conversa**: aberto com ⌥J/«Jarvis», volta a ouvir depois de cada ordem (`stay` do Hub, falso quando agora toca um
     vídeo, música ou entra numa chamada). Espera 40 s pela ordem seguinte e acaba com «obrigado», «é tudo», «podes ir»,
     «para de ouvir», «até já» (`isGoodbye`: «Até já.»).
-  - **Tempo para falar**: acaba ao fim de 1,8 s calado, ou 3 s se a frase ficou em «e/o/que/para…». A voz alta também
-    conta como fala. Máximo 40 s. Na palavra «Jarvis», a pílula abre ao ouvir o nome e mostra a frase enquanto ele fala, e
-    a frase só vai quando ele se cala (1,6 s / 2,8 s, máximo 30 s); antes ia logo com o pedaço que tinha («abre o…»).
-    `JarvisWake.drop()` larga-a se a pílula fechar.
+  - **Tempo para falar** (`Jarvis.endOfTurn`, o mesmo na pílula e na palavra «Jarvis»): acaba 0,8 s depois de uma frase
+    com «.?!», 1,1 s sem pontuação, 2,2 s se ficou em «e/o/que/para…». Enquanto há voz acima do barulho de fundo
+    (`hum`, que se ajusta sozinho) ainda está a falar. Máximo 40 s (30 s na palavra «Jarvis»). Na palavra «Jarvis», a
+    pílula abre ao ouvir o nome e mostra a frase enquanto ele fala. `JarvisWake.drop()` larga-a se a pílula fechar.
+    Um «e»/«hum» solto não vai como pergunta (`fillers`). No telemóvel acaba ao fim de 0,9 s calado.
+- **Rápido, e cala-se quando ele fala por cima** (16 dez, David: «quero que seja tudo rápido... como se eu tivesse a ter
+  uma conversa real com um agente profissional... se eu falar por cima para corrigir que ele me ouça e se cale logo, e
+  responda logo quando eu acabar a frase»):
+  - **O cérebro já está arrancado** (`backend/app/jarvis_mind.py`): um `claude -p` em stream-json fica à espera, sem
+    gastar nada até chegar uma pergunta. Cada um responde a uma e sai; o seguinte arranca logo. Trocado ao fim de 25 min
+    (testado: parado 10 min responde em 1,7 s). A pílula pede `POST /api/jarvis/warm` ao abrir (no máximo de 20 em 20 s).
+  - **A voz começa antes de a resposta acabar**: o "say" lê-se enquanto o Sonnet o escreve (`say_so_far`) e a 1.ª frase
+    vai logo para o edge-tts, numa ligação já aberta. A resposta traz `parts` (a 1.ª frase e o resto). O Mac pede todos
+    os pedaços ao mesmo tempo e toca-os por ordem (`pump`).
+  - **Medido no Mac**: o `ask` leva ~1,5 s (antes 3 a 5 s) e a voz começa 0,2 a 0,8 s depois. Cada pedido fica no
+    `jarvis.log` com milissegundos («voz: a primeira frase toca N ms depois do pedido», «acabou de falar»).
+  - **Um só ouvido** (`JarvisEar`): o microfone fica aberto a conversa toda (cada frase nova é só `fresh()`). A voz do
+    Duarte toca no mesmo motor de áudio, com o cancelamento de eco do macOS (`setVoiceProcessingEnabled`). Neste
+    MacBook Air arranca com a saída em mono (com a saída normal dá o erro -10875). O macOS cancela tudo o que sai das
+    colunas, por isso **o `say` não serve para testar com o eco ligado**:
+    `defaults write pt.amg.agente JarvisSemEco -bool true` desliga-o (e `defaults delete pt.amg.agente JarvisSemEco`).
+    Sem ele, a voz toca pelo AVAudioPlayer e o eco sai pelas palavras.
+  - **Fala por cima** (`interrupts`): a falar, duas palavras que o Jarvis não está a dizer (ou uma de «espera, para,
+    calma, olha…»; três com música) e ele cala-se logo (`shutUp`), ouve até ao fim e responde. O Hub marca a resposta
+    cortada na conversa («interrompeu-te aqui», `cut`). A pensar, se ele continua a frase, a pergunta junta-se à
+    anterior (`redo`: a anterior sai do histórico e a resposta dela é deitada fora).
+  - **Fluido**: luz, pontos e onda a 60 fps; a onda mexe com a voz que está a tocar.
 - **Liga, manda mensagens e pergunta quando tem dúvidas** (15 dez, David: «disse liga ao Marco pelo FaceTime e ele disse
   que não percebeu», reel com «Qual Gabriel?» e «posso mandar?»: «quero que me dês opções e me faças perguntas logo que o
   Jarvis tiver alguma dúvida... fazer tudo só por falar com o Jarvis»):

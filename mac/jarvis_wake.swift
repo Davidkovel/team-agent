@@ -135,11 +135,11 @@ final class JarvisWake {
             if voice { lastVoice = Date() }
             let now = Date()
             if named {
-                // 16 Dez, David: «às vezes quero dizer alguma coisa e ele pára de me ouvir a meio». Depois do nome, a frase
-                // vai até ele se calar: 1,6 s (2,8 s se acabou em «e», «o», «que»…), 30 s no máximo.
+                // 16 Dez, David: «às vezes quero dizer alguma coisa e ele pára de me ouvir a meio», e depois «que responda
+                // logo quando eu acabar a frase». Depois do nome, a frase vai até ele se calar (Jarvis.endOfTurn: 0,8 s a
+                // 2,2 s), 30 s no máximo; se afinal continuar, a pílula ainda o ouve enquanto pensa e junta o resto.
                 let quiet = now.timeIntervalSince(Swift.max(lastVoice, lastChange))
-                let last = latest.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
-                if quiet > (Jarvis.connectors.contains(last) ? 2.8 : 1.6) || now.timeIntervalSince(began) > 30 { finish() }
+                if quiet > Jarvis.endOfTurn(latest) || now.timeIntervalSince(began) > 30 { finish() }
             } else if now.timeIntervalSince(lastVoice) > 1.1 || now.timeIntervalSince(began) > 8 {
                 endTask()
             }
@@ -238,7 +238,7 @@ final class JarvisWake {
         // «Jarvis, para» enquanto a página desce sozinha: pára já, sem ir ao Hub
         if JarvisHands.shared.scrolling && JarvisHands.isStop(rest) { Jarvis.shared.stopScroll(); return }
         // «Jarvis, abre o YouTube»: pergunta logo (a partir de 2 palavras); só «Jarvis»: abre a ouvir
-        if rest.split(separator: " ").count >= 2 { Jarvis.shared.ask(rest) } else { Jarvis.shared.listen(fresh: true) }
+        if rest.split(separator: " ").count >= 2 { Jarvis.shared.ask(rest, byVoice: true) } else { Jarvis.shared.listen(fresh: true) }
     }
 
     /// O reconhecimento em português escreve o nome de várias maneiras: Jarvis, Jarves, Jarbas, Djarvis, Charvis…

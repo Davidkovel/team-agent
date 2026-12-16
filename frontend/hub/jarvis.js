@@ -246,7 +246,7 @@
       let sum = 0; for (const v of buf) sum += ((v - 128) / 128) ** 2;
       const loud = Math.sqrt(sum / buf.length) > 0.035, now = performance.now();
       if (loud) { heard++; quietSince = 0; } else if (heard > 6 && !quietSince) quietSince = now;
-      if ((quietSince && now - quietSince > 1300) || now - started > 30000 || (!heard && now - started > 8000)) { stopRec(); return; }
+      if ((quietSince && now - quietSince > 900) || now - started > 30000 || (!heard && now - started > 8000)) { stopRec(); return; }
       setTimeout(watch, 60);
     };
     watch();

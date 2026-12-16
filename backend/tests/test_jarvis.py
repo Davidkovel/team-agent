@@ -384,3 +384,44 @@ def test_the_phone_looks_with_its_camera():
     from app.routers.jarvis import _route
     out = _route({"say": "", "actions": [{"type": "open_url", "url": "x"}, {"type": "look", "src": "screen"}]}, "phone")
     assert out["actions"] == [{"type": "look", "src": "camera"}] and "📷" in out["say"]
+
+
+def test_the_voice_starts_with_the_first_sentence():
+    assert J.parts("Claro. Um ETF é um fundo cotado em bolsa.") == ["Claro.", "Um ETF é um fundo cotado em bolsa."]
+    assert J.parts("Feito!") == ["Feito!"]
+    assert J.parts("Custa 3.5 euros e chega amanhã.") == ["Custa 3.5 euros e chega amanhã."]
+    assert J.parts("") == []
+
+
+def test_the_say_is_read_while_the_brain_writes(monkeypatch):
+    from app import jarvis_mind as mind
+    from app.routers import jarvis as R
+    assert mind.say_so_far('{"say": "Já vejo. O cli') == ("Já vejo. O cli", False)
+    assert mind.say_so_far('{"say": "Diz \\"olá\\".", "listen"') == ('Diz "olá".', True)
+    assert mind.say_so_far('{"say": "Meio \\') == ("Meio ", False)
+    assert mind.say_so_far('{"listen": false') == ("", False)
+    made = []
+    monkeypatch.setattr(J, "voice_soon", made.append)
+    ahead = R._ahead("mac")
+    for raw in ['{"say": "Mar', '{"say": "Marco já. Ama', '{"say": "Marco já. Amanhã às dez?", "li', '{"say": "Marco já. Amanhã às dez?", "listen": true}']:
+        ahead(raw)
+    assert made == ["Marco já.", "Amanhã às dez?"]
+    made.clear()
+    phone = R._ahead("phone")
+    phone('{"say": "Olá. Tudo')
+    phone('{"say": "Olá. Tudo bem.", "x')
+    assert made == ["Olá. Tudo bem."]
+
+
+def test_a_question_he_was_still_saying_leaves_the_history(monkeypatch, tmp_path):
+    from app.routers import jarvis as R
+    monkeypatch.setattr(J, "HOME", tmp_path)
+    R.remember(ME, "abre o", {"say": "Abro o quê?"}, "mac")
+    R._redo(ME, "abre o")   # already answered: out of the history
+    assert R.history(ME) == []
+    R._redo(ME, "marca uma")   # still being answered: not remembered when it ends
+    assert "marca uma" in R._CUT[ME.id]
+    R.remember(ME, "que horas são", {"say": "Dez e meia, já de noite."}, "mac")
+    R._was_cut(ME)
+    assert R.history(ME)[-1]["cut"] is True
+    assert "interrompeu-te aqui" in R._talk(ME)

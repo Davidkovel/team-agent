@@ -1,4 +1,4 @@
-"""O Cérebro (24 Nov, Marco: «o widget é o cérebro principal, tipo um Jarvis... olho para ele e vejo tudo»).
+"""O Cérebro (24 Nov, Marco: «o widget é o cérebro principal, tipo um Farol... olho para ele e vejo tudo»).
 
 One place that shows everything the company's AIs are doing and takes every request:
 - GET  /api/cerebro        every Claude window of the team (the whole request, its trail of steps, the subagents, the

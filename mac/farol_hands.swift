@@ -2,11 +2,11 @@ import Cocoa
 import Carbon
 import ApplicationServices
 
-// As mãos do Jarvis (15 Dez). O David mandou o vídeo de um assistente que mexe no PC ao vivo: «pausa o jogo», «abre o
+// As mãos do Farol (15 Dez). O David mandou o vídeo de um assistente que mexe no PC ao vivo: «pausa o jogo», «abre o
 // Chrome», «vai ao YouTube», «desce um bocado… mais… continua até eu dizer para parar», «abre este vídeo». E disse:
 // «quando lhe digo para abrir alguma coisa ele diz que tem um erro… eu não quero nenhum delay… se eu te mandar fazer
 // alguma tarefa eu quero vê-la tu a fazeres». Aqui está o que o Mac faz no ecrã, à vista: o rato vai até ao sítio, a
-// página desce devagar, o vídeo abre. O Hub (backend/app/jarvis.py, «the hands») percebe estas ordens sem IA num
+// página desce devagar, o vídeo abre. O Hub (backend/app/farol.py, «the hands») percebe estas ordens sem IA num
 // milissegundo; este ficheiro só as faz. Nada aqui diz «erro»: o que não se encontra procura-se de outra maneira.
 //
 // Rato e teclado precisam da Acessibilidade (Definições › Privacidade e segurança › Acessibilidade › Agente AMG).
@@ -17,20 +17,20 @@ func jfold(_ s: String) -> String {
         .lowercased().filter { $0.isLetter || $0.isNumber }
 }
 
-final class JarvisHands {
-    static let shared = JarvisHands()
+final class FarolHands {
+    static let shared = FarolHands()
 
     /// O que as mãos têm para contar na pílula («Não encontrei «Subscrever» no ecrã»).
     var say: (String) -> Void = { _ in }
     /// O que um clique conseguiu mesmo, visto no ecrã depois (16 Dez, David: «há muitas tarefas que ele diz que fez mas
-    /// não faz»): ok → «✓» na pílula; falhou → o Jarvis di-lo em voz alta. Os dois ficam na conversa do Hub.
+    /// não faz»): ok → «✓» na pílula; falhou → o Farol di-lo em voz alta. Os dois ficam na conversa do Hub.
     var report: (Bool, String) -> Void = { _, _ in }
 
     /// Marca nos eventos do rato que são das mãos: a tarefa de vários passos só pára quando o rato mexe sem ela (ele).
     static let mark: Int64 = 0x4A4152
     /// O ritmo das mãos («mais devagar», «mais rápido»; Skydive tem o mesmo): multiplica o tempo do rato e as esperas.
     static var pace: Double {
-        switch UserDefaults.standard.string(forKey: "jarvisPace") ?? "" {
+        switch UserDefaults.standard.string(forKey: "farolPace") ?? "" {
         case "slow": return 2.6
         case "fast": return 0.4
         default: return 1
@@ -106,7 +106,7 @@ final class JarvisHands {
         c.activates = true
         NSWorkspace.shared.openApplication(at: url, configuration: c) { _, err in
             guard let err else { return }
-            jlog("abrir \(name): \(err.localizedDescription)")
+            flog("abrir \(name): \(err.localizedDescription)")
             DispatchQueue.main.async { self.site(name, web) }
         }
     }
@@ -282,7 +282,7 @@ final class JarvisHands {
     static func isStop(_ text: String) -> Bool {
         let w = text.lowercased().split { !$0.isLetter }.map(String.init)
         guard !w.isEmpty, w.count <= 4, !w.contains(where: { ["baixo", "cima", "mais", "rapido", "rápido", "devagar"].contains($0) }) else { return false }
-        return w.allSatisfy { stopWords.contains($0) || ["o", "a", "isso", "isto", "ai", "aí", "jarvis", "de", "com", "descer", "subir", "scroll", "rolar"].contains($0) }
+        return w.allSatisfy { stopWords.contains($0) || ["o", "a", "isso", "isto", "ai", "aí", "farol", "de", "com", "descer", "subir", "scroll", "rolar"].contains($0) }
             && w.contains { ["para", "pára", "pare", "parar", "chega", "stop", "basta", "pronto"].contains($0) }
     }
 
@@ -431,7 +431,7 @@ final class JarvisHands {
     // David: «estava a dizer para ele entrar na chamada no Discord e ele disse que já tinha feito mas não entrou… tive
     // literalmente de dizer a frase "clica no botão, entrar na chamada"». Antes de cada pedido o Mac diz ao Hub o que se
     // pode clicar na janela da frente («[3] botão: Entrar na chamada de voz»); o cérebro escolhe pelo sentido e o clique
-    // vai a esse elemento. Depois vê-se se o ecrã mudou, e o Jarvis conta a verdade.
+    // vai a esse elemento. Depois vê-se se o ecrã mudou, e o Farol conta a verdade.
 
     struct Seen {
         let el: AXUIElement
@@ -469,7 +469,7 @@ final class JarvisHands {
                 self.seenKey = key
                 let out = self.list(), all = self.waiting ?? []
                 self.waiting = nil
-                jlog("ecrã: \(found.count) elementos")
+                flog("ecrã: \(found.count) elementos")
                 all.forEach { $0(out) }
             }
         }
@@ -574,7 +574,7 @@ final class JarvisHands {
     /// O rato vai lá à vista e carrega. Botões e caixas pela acessibilidade (AXPress: certeiro mesmo com a pílula por
     /// cima); links e o resto com um clique do rato. Se o AXPress não mudou nada, ainda tenta o clique do rato.
     private func press(_ el: AXUIElement, role: String, at p: CGPoint, label: String, before: String) {
-        if let f = frameOf(el) { JarvisRing.shared.show(f, note: label.count > 40 ? String(label.prefix(38)) + "…" : label, seconds: 1.6 * Self.pace) }
+        if let f = frameOf(el) { FarolRing.shared.show(f, note: label.count > 40 ? String(label.prefix(38)) + "…" : label, seconds: 1.6 * Self.pace) }
         moveCursor(to: p) {
             let semantic = ["AXButton", "AXMenuButton", "AXCheckBox", "AXRadioButton", "AXMenuItem", "AXPopUpButton", "AXDisclosureTriangle"].contains(role)
             let pressed = semantic && AXUIElementPerformAction(el, kAXPressAction as CFString) == .success

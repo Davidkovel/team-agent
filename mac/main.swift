@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.setActivationPolicy(.accessory)
         startWidget()
         registerCodeShortcut()
-        Jarvis.shared.boot()
+        Farol.shared.boot()
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in
             self?.reallyQuit = true
@@ -171,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // MARK: atalho ⌥⌘C: conversa nova no separador Code do Claude
 
     var codeHotKey: EventHotKeyRef?
-    var jarvisHotKey: EventHotKeyRef?
+    var farolHotKey: EventHotKeyRef?
     var sectionHotKey: EventHotKeyRef?
 
     /// O código da tecla que escreve `ch` sem modificadores no teclado em uso (nil se nenhuma).
@@ -197,15 +197,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     /// RegisterEventHotKey não pede permissões de Acessibilidade (ao contrário de vigiar o teclado todo).
     func registerCodeShortcut() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        // Um tratador para todos os atalhos: 1 = ⌥⌘C (Claude Code), 2 = ⌥J (Jarvis), 3 = Esc (fecha o Jarvis, só com ele aberto).
+        // Um tratador para todos os atalhos: 1 = ⌥⌘C (Claude Code), 2 = ⌥J (Farol), 3 = Esc (fecha o Farol, só com ele aberto).
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var hk = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                               MemoryLayout<EventHotKeyID>.size, nil, &hk)
             switch hk.id {
-            case 2: Jarvis.shared.toggle()
-            case 3: Jarvis.shared.close()
-            case 4: Jarvis.shared.toggle()
+            case 2: Farol.shared.toggle()
+            case 3: Farol.shared.close()
+            case 4: Farol.shared.toggle()
             default: NSWorkspace.shared.open(URL(string: "claude://code/new")!)
             }
             return noErr
@@ -213,23 +213,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let id = EventHotKeyID(signature: OSType(0x414D_4743), id: 1)  // 'AMGC'
         let st = RegisterEventHotKey(UInt32(kVK_ANSI_C), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &codeHotKey)
         let jid = EventHotKeyID(signature: OSType(0x414D_4743), id: 2)
-        let js = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(optionKey), jid, GetApplicationEventTarget(), 0, &jarvisHotKey)
+        let js = RegisterEventHotKey(UInt32(kVK_ANSI_J), UInt32(optionKey), jid, GetApplicationEventTarget(), 0, &farolHotKey)
         // 14 dez, David: «para ativá-lo eu preciso clicar neste botão "§"». Sem modificador: a tecla § deixa de escrever
-        // o § e passa a ser só o botão do Jarvis. A tecla é procurada no teclado em uso (em PT é a de cima à esquerda).
+        // o § e passa a ser só o botão do Farol. A tecla é procurada no teclado em uso (em PT é a de cima à esquerda).
         let sk = keyCode(for: "§") ?? UInt32(kVK_ISO_Section)
         let sid = EventHotKeyID(signature: OSType(0x414D_4743), id: 4)
         let ss = RegisterEventHotKey(sk, 0, sid, GetApplicationEventTarget(), 0, &sectionHotKey)
-        try? "atalho ⌥⌘C: \(st == noErr ? "ok" : "erro \(st)")\natalho ⌥J (Jarvis): \(js == noErr ? "ok" : "erro \(js)")\natalho § (Jarvis, tecla \(sk)): \(ss == noErr ? "ok" : "erro \(ss)")\n"
+        try? "atalho ⌥⌘C: \(st == noErr ? "ok" : "erro \(st)")\natalho ⌥J (Farol): \(js == noErr ? "ok" : "erro \(js)")\natalho § (Farol, tecla \(sk)): \(ss == noErr ? "ok" : "erro \(ss)")\n"
             .write(toFile: NSHomeDirectory() + "/.team-agent/atalho.txt", atomically: true, encoding: .utf8)
     }
 
     /// agenteamg://claude-code?q=… (ou sem q: o texto que está na área de transferência, que é onde o atalho
     /// «Claude» da Siri põe o que ditaste). Abre uma conversa de código no Claude com o pedido já escrito.
     func application(_ application: NSApplication, open urls: [URL]) {
-        // agenteamg://jarvis (o botão do widget): abre o Jarvis a ouvir; agenteamg://jarvis?q=… pergunta-lhe isso logo.
-        for url in urls where url.scheme == "agenteamg" && url.host == "jarvis" {
+        // agenteamg://farol (o botão do widget): abre o Farol a ouvir; agenteamg://farol?q=… pergunta-lhe isso logo.
+        for url in urls where url.scheme == "agenteamg" && url.host == "farol" {
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
-            if q.trimmingCharacters(in: .whitespaces).isEmpty { Jarvis.shared.toggle() } else { Jarvis.shared.ask(q) }
+            if q.trimmingCharacters(in: .whitespaces).isEmpty { Farol.shared.toggle() } else { Farol.shared.ask(q) }
         }
         for url in urls where url.scheme == "agenteamg" && url.host == "claude-code" {
             var text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
@@ -242,10 +242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         }
     }
 
-    @objc func talkToJarvis() { Jarvis.shared.toggle() }
-    @objc func toggleWake() { JarvisWake.shared.enabled.toggle() }
+    @objc func talkToFarol() { Farol.shared.toggle() }
+    @objc func toggleWake() { FarolWake.shared.enabled.toggle() }
 
-    /// Abre uma página do Hub (#/jarvis, #/emails…) na janela grande.
+    /// Abre uma página do Hub (#/farol, #/emails…) na janela grande.
     func openHub(_ page: String) {
         var s = hubURL().absoluteString
         if !s.hasSuffix("/") { s += "/" }
@@ -345,10 +345,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let ev = NSApp.currentEvent
         if ev?.type == .rightMouseUp || ev?.modifierFlags.contains(.control) == true {
             let m = NSMenu()
-            let j = m.addItem(withTitle: "Falar com o Jarvis", action: #selector(talkToJarvis), keyEquivalent: "j")
+            let j = m.addItem(withTitle: "Falar com o Farol", action: #selector(talkToFarol), keyEquivalent: "j")
             j.keyEquivalentModifierMask = [.option]
-            let w = m.addItem(withTitle: "Acordar com a palavra «Jarvis»", action: #selector(toggleWake), keyEquivalent: "")
-            w.state = JarvisWake.shared.enabled ? .on : .off
+            let w = m.addItem(withTitle: "Acordar com a palavra «Farol»", action: #selector(toggleWake), keyEquivalent: "")
+            w.state = FarolWake.shared.enabled ? .on : .off
             m.addItem(withTitle: "Mostrar o widget", action: #selector(showWidget), keyEquivalent: "")
             m.addItem(withTitle: "Ao vivo · Memecoins (GTA 6)", action: #selector(showAoVivo), keyEquivalent: "")
             m.addItem(withTitle: "Abrir o Hub numa janela grande", action: #selector(showWindow), keyEquivalent: "")

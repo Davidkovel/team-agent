@@ -17,4 +17,4 @@ tzdata; sys_platform == "win32"   # zoneinfo finds no time zones on Windows with
 faster-whisper
 av<16
 Pillow>=10
-edge-tts>=7.0   # the Jarvis voice (pt-PT-DuarteNeural)
+edge-tts>=7.0   # the Farol voice (pt-PT-DuarteNeural)

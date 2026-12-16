@@ -1,0 +1,116 @@
+/* O Farol no telemóvel (hub/farol.js). The widget's clear glass (window.py clear_glass): black tint, white gradient,
+   the sheen on the top 42% and a 1 px rim bright on top. Chrome only on the main control (the talk button and «Sim»).
+   Reads the same over the black Hub and the light one; nothing moves unless the mic or the voice is live. */
+.fr-page { max-width: 560px; margin: 0 auto; }
+.fr-glass {
+  position: relative; isolation: isolate;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 42%),
+    linear-gradient(180deg, rgba(255,255,255,.063) 0%, rgba(255,255,255,.02) 50%, rgba(255,255,255,.035) 100%),
+    rgba(0,0,0,.42);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.62), inset 0 0 0 1px rgba(255,255,255,.08), inset 0 -1px 0 rgba(255,255,255,.18),
+              0 10px 28px rgba(0,0,0,.32);
+  border-radius: 24px; color: #f4f5f7;
+}
+.fr-g { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.fr-stage { display: grid; justify-items: center; gap: 12px; padding: 26px 18px 18px; margin-bottom: 22px; --lvl: 0;
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.12) 0%, rgba(255,255,255,0) 42%),
+    linear-gradient(180deg, rgba(255,255,255,.063) 0%, rgba(255,255,255,.02) 50%, rgba(255,255,255,.035) 100%),
+    radial-gradient(120% 80% at 50% 0%, #2a2d33 0%, #111216 70%);
+  border-radius: 30px; position: relative; color: #f4f5f7;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.62), inset 0 0 0 1px rgba(255,255,255,.08), 0 14px 34px rgba(0,0,0,.35); }
+
+/* the face: the widget's Farol key, a glass squircle with two chrome eyes that open with the voice */
+.fr-face { width: 76px; height: 76px; border-radius: 21px; display: flex; align-items: center; justify-content: center; gap: 14px;
+  background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.03) 55%, rgba(255,255,255,.07)), rgba(0,0,0,.35);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.7), inset 0 0 0 1.5px rgba(255,255,255,.12), 0 8px 20px rgba(0,0,0,.35); }
+.fr-face i { width: 9px; height: 22px; border-radius: 6px; background: linear-gradient(180deg, #fff, #e2e5ea 55%, #9299a3);
+  transform: scaleY(calc(.72 + var(--lvl) * .55)); transition: transform .08s linear; }
+.fr-stage[data-phase="thinking"] .fr-face i, .fr-stage[data-phase="writing"] .fr-face i { animation: fr-blink 1.1s ease-in-out infinite; }
+.fr-stage[data-phase="thinking"] .fr-face i + i, .fr-stage[data-phase="writing"] .fr-face i + i { animation-delay: .15s; }
+@keyframes fr-blink { 0%, 100% { transform: scaleY(.72); opacity: 1; } 50% { transform: scaleY(.3); opacity: .7; } }
+
+.fr-said { min-height: 0; font: 500 13px/1.35 var(--ui); color: rgba(244,245,247,.55); text-align: center; max-width: 34ch; }
+.fr-said:empty { display: none; }
+.fr-say { margin: 0; font: 600 19px/1.35 var(--display); letter-spacing: -.015em; text-align: center; max-width: 30ch; white-space: pre-line; }
+.fr-stage[data-phase="idle"] .fr-say { color: rgba(244,245,247,.72); }
+
+/* the big key: polished chrome like the widget's «on» controls, a ring that breathes with the mic */
+.fr-talk { width: 76px; height: 76px; margin-top: 4px; border: 0; border-radius: 50%; cursor: pointer; color: #15171b;
+  display: flex; align-items: center; justify-content: center; position: relative;
+  background: linear-gradient(180deg, #fafafa 0%, #dedede 100%);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgba(0,0,0,.18), 0 0 0 1px rgba(255,255,255,.25), 0 10px 24px rgba(0,0,0,.45);
+  transition: transform .12s ease; -webkit-tap-highlight-color: transparent; }
+.fr-talk:active { transform: scale(.94); }
+.fr-talk .fr-g { width: 28px; height: 28px; stroke-width: 2; }
+.fr-talk::after { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.55);
+  opacity: 0; transform: scale(1); pointer-events: none; }
+.fr-stage[data-phase="listening"] .fr-talk::after { opacity: .9; transform: scale(calc(1 + var(--lvl) * .22)); transition: transform .08s linear; }
+
+.fr-type { width: 100%; display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 16px; border-radius: 999px; margin-top: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.4), inset 0 0 0 1px rgba(255,255,255,.08); }
+.fr-type input { flex: 1; min-width: 0; border: 0; background: none; color: #f4f5f7; font: 500 15px var(--ui); outline: none; padding: 8px 0; }
+.fr-type input::placeholder { color: rgba(244,245,247,.42); }
+.fr-type button { width: 34px; height: 34px; border: 0; border-radius: 50%; color: #15171b; display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(180deg, #fafafa, #dedede); box-shadow: inset 0 1px 0 #fff; cursor: pointer; }
+.fr-type button .fr-g { width: 17px; height: 17px; stroke-width: 2.2; }
+.fr-cam { width: 34px; height: 34px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer;
+  color: rgba(244,245,247,.78); transition: color .2s, background .2s, box-shadow .2s; }
+.fr-cam .fr-g { width: 19px; height: 19px; stroke-width: 1.9; }
+.fr-cam:active { background: rgba(255,255,255,.12); }
+.fr-cam.want { color: #7fe7ff; background: rgba(127,231,255,.14); box-shadow: 0 0 0 1px rgba(127,231,255,.5); animation: fr-cam 1.4s ease-in-out infinite; }
+@keyframes fr-cam { 50% { box-shadow: 0 0 0 5px rgba(127,231,255,.14); } }
+@media (prefers-reduced-motion: reduce) { .fr-cam.want { animation: none; } }
+
+/* the cards: the same as the pill's on the Mac */
+.fr-card { width: 100%; display: grid; gap: 8px; }
+.fr-card:empty { display: none; }
+.fr-box { padding: 14px 14px 12px; border-radius: 22px; display: grid; gap: 10px; }
+.fr-ch { display: flex; align-items: center; gap: 9px; font: 600 14px var(--display); letter-spacing: -.01em; }
+.fr-app { width: 26px; height: 26px; padding: 4px; border-radius: 7px; stroke: #e2e5ea;
+  background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.03)), rgba(0,0,0,.3); box-shadow: inset 0 1px 0 rgba(255,255,255,.6); }
+.fr-wx { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
+.fr-sky { width: 40px; height: 40px; stroke-width: 1.5; }
+.fr-wx b { display: block; font: 650 34px/1 var(--display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.fr-wx small { color: rgba(244,245,247,.55); font: 500 13px var(--ui); }
+.fr-wx-r { text-align: right; display: grid; gap: 4px; font: 600 14px var(--ui); font-variant-numeric: tabular-nums; }
+.fr-wx-r em { font-style: normal; color: rgba(244,245,247,.6); }
+.fr-row { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 6px 12px 6px 8px;
+  border: 0; border-radius: 14px; cursor: pointer; text-align: left;
+  background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.02)), rgba(0,0,0,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.3), inset 0 0 0 1px rgba(255,255,255,.06); }
+.fr-chev { font-size: 22px; color: #c4c8cf; }
+.fr-who { display: flex; align-items: center; gap: 10px; min-width: 0; color: #f4f5f7; }
+.fr-who img, .fr-who > b { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; }
+.fr-who > b { display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.14); font: 600 15px var(--display); }
+.fr-who > b .fr-g { width: 18px; height: 18px; }
+.fr-who strong { display: block; font: 600 15px var(--ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr-who small { display: block; color: rgba(244,245,247,.5); font: 500 12px var(--ui); }
+.fr-sub { font: 600 15px var(--ui); }
+.fr-box blockquote { margin: 0; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.06); font: 500 14px/1.45 var(--ui); white-space: pre-line; }
+.fr-hint { margin: 0; color: rgba(244,245,247,.6); font: 500 13px var(--ui); }
+.fr-yn { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fr-yn button { height: 42px; border: 0; border-radius: 999px; font: 600 15px var(--ui); cursor: pointer; }
+.fr-no { color: #f4f5f7; }
+.fr-yes { color: #15171b; background: linear-gradient(180deg, #fafafa, #dedede); box-shadow: inset 0 1px 0 #fff, 0 4px 12px rgba(0,0,0,.3); }
+.fr-done { margin: 0; font: 600 14px var(--ui); }
+.fr-done.ok::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok, #34c759); margin-right: 8px; vertical-align: 1px; }
+.fr-done.bad::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bad, #ff453a); margin-right: 8px; vertical-align: 1px; }
+.fr-link { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 16px; text-decoration: none; font: 600 14px var(--ui); }
+.fr-link .fr-g { width: 18px; height: 18px; color: #e2e5ea; flex: none; }
+.fr-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.fr-note { font: 500 12px var(--ui); color: var(--muted, #8a8f98); text-transform: none; letter-spacing: 0; }
+.fr-log { display: grid; gap: 8px; }
+.fr-turn { padding: 10px 14px; border-radius: 16px; border: 1px solid var(--line, rgba(255,255,255,.08)); background: var(--panel, rgba(255,255,255,.03)); max-width: 88%; }
+.fr-turn.me { justify-self: end; }
+.fr-turn-h { display: flex; gap: 8px; align-items: baseline; font: 600 12px var(--ui); }
+.fr-turn-h span { color: var(--muted, #8a8f98); font-weight: 500; }
+.fr-turn p { margin: 4px 0 0; font: 500 14px/1.45 var(--ui); white-space: pre-line; overflow-wrap: anywhere; }
+
+html.is-phone .fr-page .ph-actions .btn { padding-inline: 12px; }
+html.is-phone .fr-stage { padding: 22px 14px 14px; border-radius: 28px; }
+html.is-phone .fr-say { font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { .fr-face i, .fr-talk::after { animation: none !important; transition: none !important; } }

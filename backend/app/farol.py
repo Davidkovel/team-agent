@@ -1,15 +1,15 @@
-"""Jarvis: the personal agent behind one button (14 Dec, David: «um botão que nós apertamos e falamos com o Jarvis... uma
+"""Farol: the personal agent behind one button (14 Dec, David: «um botão que nós apertamos e falamos com o Farol... uma
 inteligência artificial esperta... se houver alguma dúvida ela que fale comigo... que eu possa mandá-lo fazer qualquer
 tarefa, responder aos e-mails, fazer um site»).
 
 This module is the part that needs no web server: what is said is cleaned, the quick commands are understood without any
 AI (music, volume, the hour, the weather), the WhatsApp contacts are found by name, and the brain's JSON is read. The
-router (routers/jarvis.py) asks the brain (Claude Sonnet) the rest and keeps the conversation; the Mac app
-(mac/jarvis.swift) listens, shows the pill at the top of the screen, speaks and does what is asked; the phone does the
-same on the Hub's page #/jarvis.
+router (routers/farol.py) asks the brain (Claude Sonnet) the rest and keeps the conversation; the Mac app
+(mac/farol.swift) listens, shows the pill at the top of the screen, speaks and does what is asked; the phone does the
+same on the Hub's page #/farol.
 
 The contacts come from WhatsApp on this Mac (the app reads its database and sends the list here). They stay in
-~/.team-agent/jarvis on this computer: never in the database, never in the sync, never sent to an AI.
+~/.team-agent/farol on this computer: never in the database, never in the sync, never sent to an AI.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote_plus
 
-HOME = Path.home() / ".team-agent" / "jarvis"
+HOME = Path.home() / ".team-agent" / "farol"
 CONTACTS = HOME / "contacts.json"
 PHOTOS = HOME / "photos"
 CONFIG = HOME / "config.json"
@@ -43,7 +43,7 @@ def fold(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9%:]+", " ", t).split())
 
 
-WAKE = re.compile(r"^\s*(?:(?:ok|ei|hey|hei|ola|olá)\s*,?\s*)?(?:jarvis|j[aá]rvis|jarvas|jervis|travis)\b[\s,.!?:;-]*", re.I)
+WAKE = re.compile(r"^\s*(?:(?:ok|ei|hey|hei|ola|olá)\s*,?\s*)?(?:far[oó]l|farou|farole)\b[\s,.!?:;-]*", re.I)
 
 
 def clean(text: str) -> str:
@@ -214,8 +214,8 @@ def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None
 
 # ------------------------------------------------------------------------------- calls and messages, with no AI
 # David, after a reel of an assistant asking «Qual Gabriel?», «o que eu mando?», «posso mandar?»: «disse-lhe "liga ao
-# Marco pelo FaceTime" e ele disse que não percebeu... quero que me dês opções e me faças perguntas logo que o Jarvis
-# tiver alguma dúvida... quero poder fazer tudo só por falar com o Jarvis». A call or a message to someone in the
+# Marco pelo FaceTime" e ele disse que não percebeu... quero que me dês opções e me faças perguntas logo que o Farol
+# tiver alguma dúvida... quero poder fazer tudo só por falar com o Farol». A call or a message to someone in the
 # contacts is understood here; the Hub then finds the person and asks only what is missing (which Marco, FaceTime or
 # the phone, what to say), with the options on the card to tap or to say («o segundo», «FaceTime»).
 CALL_VERB = r"(?:liga me|liga|ligar|ligue|ligas|telefona me|telefona|telefonar|telefone|chama|chamar)"
@@ -321,7 +321,7 @@ SKIP_AD = re.compile(r"^(?:salta|saltar|passa|passar|ignora|ignorar|tira|tirar|f
 # bit... more... keep going until I tell you to stop», open this video): «quando lhe digo para abrir alguma coisa ele diz
 # que tem um erro... eu não quero nenhum delay... se eu te mandar fazer alguma tarefa eu quero vê-la tu a fazeres».
 # Opening, searching, scrolling, clicking and closing are understood here in a millisecond and the Mac does them on the
-# screen, where he sees the mouse go and the page move (mac/jarvis_hands.swift). Only what these rules don't know goes
+# screen, where he sees the mouse go and the page move (mac/farol_hands.swift). Only what these rules don't know goes
 # to the brain. `show` is the line the pill shows while it works; nothing is said out loud.
 GMAIL = "https://mail.google.com"
 SITES = {   # what he says, folded → (the name on the pill, the page)
@@ -430,7 +430,7 @@ VIDEO_WORDS = {"abre", "abrir", "abra", "clica", "clicar", "clique", "carrega", 
                "da", "play", "toca", "liga", "reproduz", "quero", "mostra", "seleciona", "escolhe", "me", "em", "no", "na", "nesse",
                "neste", "nessa", "nesta", "esse", "este", "essa", "esta", "aquele", "aquela", "o", "a", "um", "uma", "do", "ao",
                "de", "desta", "video", "videos", "short", "resultado", "youtube", "lista", "pagina", "ecra", "ai", "ali", "aqui",
-               "cima", "que", "ta", "aparece", "tens", "tenho", "numero", "n", "agora", "por", "favor", "jarvis", "pa", "mano"}
+               "cima", "que", "ta", "aparece", "tens", "tenho", "numero", "n", "agora", "por", "favor", "farol", "pa", "mano"}
 VIDEO_PLACE = re.compile(r"\b(lista|ai|ali|aqui|cima|ecra|pagina|primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo|dois|tres|"
                          r"quatro|cinco|seis|[1-6])\b")
 
@@ -904,7 +904,7 @@ MEDIA_URL = re.compile(r"youtube\.com/(?:watch|shorts)|youtu\.be/|music\.youtube
 
 
 def stay(text: str, out: dict, here: str = "") -> bool:
-    """After this answer, does the Jarvis keep listening for the next order (16 Dec, David: «só pare de me ouvir quando
+    """After this answer, does the Farol keep listening for the next order (16 Dec, David: «só pare de me ouvir quando
     eu disser... às vezes tenho tarefas seguidas»)? Yes, unless what it just did makes sound the microphone would take
     for him: a video, music, a call he just joined."""
     if out.get("listen"):
@@ -1133,7 +1133,7 @@ def parts(text: str) -> list[str]:
 # learns «when I snap my fingers, send», moves a meeting, says which e-mails come first, mails a screenshot, shows where a
 # thing is, works step by step watching the screen and stops at Esc): «quero fazer as funcionalidades todas iguais ou
 # melhores». Here the part with no AI: the words that ask for them, the tricks he taught and the calendar the Mac sends
-# (kept in ~/.team-agent/jarvis on this computer, never in the database or the sync).
+# (kept in ~/.team-agent/farol on this computer, never in the database or the sync).
 EYES = HOME / "brain" / "olhos"   # inside the brain's folder: Claude opens the pictures with its own Read tool
 TRICKS = HOME / "truques.json"
 AGENDA = HOME / "agenda.json"

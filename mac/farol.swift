@@ -1,10 +1,10 @@
-// Jarvis: o agente pessoal de um botão (⌥J, o botão do widget, ou agenteamg://jarvis).
+// Farol: o agente pessoal de um botão (⌥J, o botão do widget, ou agenteamg://farol).
 //
 // A pílula preta no topo do ecrã, como no vídeo que o David mandou (Dynamic Island do Mac): ouve em português no próprio
-// Mac (SFSpeechRecognizer, sem enviar a voz a ninguém), manda o texto ao cérebro no Hub (/api/jarvis/ask: Sonnet com o
+// Mac (SFSpeechRecognizer, sem enviar a voz a ninguém), manda o texto ao cérebro no Hub (/api/farol/ask: Sonnet com o
 // contexto da empresa, que pergunta quando tem dúvidas e pede um «sim» antes de mandar mensagens ou arrancar trabalho),
 // fala a resposta e faz o que lhe pertence aqui no Mac: música, volume, apps, lembretes, temporizadores, WhatsApp.
-// A lógica (o que perguntar, a quem mandar, quando confirmar) está toda no Hub (backend/app/routers/jarvis.py); aqui
+// A lógica (o que perguntar, a quem mandar, quando confirmar) está toda no Hub (backend/app/routers/farol.py); aqui
 // só há ouvidos, voz, mãos e a pílula.
 
 import Cocoa
@@ -16,7 +16,7 @@ import SQLite3
 
 // MARK: - cores e peças da pílula (o desenho do vídeo, no vidro do widget)
 
-enum JC {
+enum FC {
     static let bg = Color(red: 0.035, green: 0.035, blue: 0.045)
     static let row = Color.white.opacity(0.065)
     static let green = Color(red: 0.56, green: 0.93, blue: 0.36)
@@ -33,7 +33,7 @@ enum JC {
 }
 
 /// O ecrã por trás, desfocado e escuro (o vidro do iPhone sobre qualquer fundo: branco, cinzento ou escuro).
-struct JBlur: NSViewRepresentable {
+struct FBlur: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
         let v = NSVisualEffectView()
         v.material = .hudWindow
@@ -48,7 +48,7 @@ struct JBlur: NSViewRepresentable {
 /// 14 Dez, David: «num design mais bonito, tipo o nosso widget, vidro do iPhone». É o clear_glass do widget
 /// (window.py): um véu escuro para as letras, o reflexo no terço de cima e o fio de luz, mais forte na borda de cima.
 /// Por baixo, o ecrã desfocado (`blur`), que o widget não precisa porque tem o carro escuro por trás.
-struct JGlass: ViewModifier {
+struct FGlass: ViewModifier {
     var radius: CGFloat
     var blur = true
     var tint = 0.42
@@ -57,7 +57,7 @@ struct JGlass: ViewModifier {
         return content
             .background(
                 ZStack(alignment: .top) {
-                    if blur { JBlur() }
+                    if blur { FBlur() }
                     Color.black.opacity(blur ? tint : 0.13)
                     LinearGradient(stops: [.init(color: .white.opacity(0.063), location: 0), .init(color: .white.opacity(0.02), location: 0.5),
                                            .init(color: .white.opacity(0.035), location: 1)], startPoint: .top, endPoint: .bottom)
@@ -77,10 +77,10 @@ struct JGlass: ViewModifier {
 }
 
 extension View {
-    func jGlass(_ radius: CGFloat, blur: Bool = true) -> some View { modifier(JGlass(radius: radius, blur: blur)) }
+    func fGlass(_ radius: CGFloat, blur: Bool = true) -> some View { modifier(FGlass(radius: radius, blur: blur)) }
 }
 
-struct JContact {
+struct FContact {
     var name = "", sub = ""
     var photo: NSImage?
     /// Um símbolo em vez da cara (as maneiras de ligar: «video.fill», «phone.fill»…).
@@ -91,11 +91,11 @@ struct JContact {
 }
 
 /// O cartão que o Hub manda (kind: choose, compose, confirm, sent, weather) ou que o Mac faz (nowplaying).
-struct JCard {
+struct FCard {
     var kind = "", app = "", title = "", sub = "", text = "", yes = "Sim", no = "Não", sky = ""
     var ok = true
-    var contact: JContact?
-    var options: [JContact] = []
+    var contact: FContact?
+    var options: [FContact] = []
     var now: Int?, max: Int?, min: Int?, rain: Int?, code = 0
     var art: NSImage?, position = 0.0, duration = 0.0, since = Date()
 
@@ -112,30 +112,30 @@ struct JCard {
         no = d["no"] as? String ?? "Não"
         sky = d["sky"] as? String ?? ""
         ok = d["ok"] as? Bool ?? true
-        contact = (d["contact"] as? [String: Any]).map(JCard.person)
-        options = (d["options"] as? [[String: Any]] ?? []).map(JCard.person)
-        now = JCard.int(d["now"]); max = JCard.int(d["max"]); min = JCard.int(d["min"]); rain = JCard.int(d["rain"])
-        code = JCard.int(d["code"]) ?? 0
+        contact = (d["contact"] as? [String: Any]).map(FCard.person)
+        options = (d["options"] as? [[String: Any]] ?? []).map(FCard.person)
+        now = FCard.int(d["now"]); max = FCard.int(d["max"]); min = FCard.int(d["min"]); rain = FCard.int(d["rain"])
+        code = FCard.int(d["code"]) ?? 0
     }
 
     static func int(_ v: Any?) -> Int? { (v as? NSNumber).map { Int($0.doubleValue.rounded()) } }
 
-    static func person(_ d: [String: Any]) -> JContact {
+    static func person(_ d: [String: Any]) -> FContact {
         var img: NSImage?
         if let uri = d["photo"] as? String, let comma = uri.firstIndex(of: ","),
            let data = Data(base64Encoded: String(uri[uri.index(after: comma)...])) {
             img = NSImage(data: data)
         }
-        return JContact(name: d["name"] as? String ?? "", sub: d["sub"] as? String ?? "", photo: img, icon: d["icon"] as? String ?? "")
+        return FContact(name: d["name"] as? String ?? "", sub: d["sub"] as? String ?? "", photo: img, icon: d["icon"] as? String ?? "")
     }
 }
 
-final class JarvisModel: ObservableObject {
+final class FarolModel: ObservableObject {
     enum Phase: String { case listening, thinking, answer }
     @Published var phase: Phase = .listening
     @Published var heard = ""
     @Published var say = ""
-    @Published var card: JCard?
+    @Published var card: FCard?
     @Published var levels: [CGFloat] = Array(repeating: 0.15, count: 6)
     @Published var draft = ""
     @Published var sending = false
@@ -143,7 +143,7 @@ final class JarvisModel: ObservableObject {
     @Published var calling = ""
     /// O que as mãos estão a fazer («A descer… diz "para"»), no sítio do «Fale…» enquanto ouve.
     @Published var status = ""
-    /// A chamada (17 Dez, David: «faz tipo como fosse uma call, a gente liga po Jarvis»): ligada até desligar.
+    /// A chamada (17 Dez, David: «faz tipo como fosse uma call, a gente liga po Farol»): ligada até desligar.
     @Published var inCall = false
     @Published var muted = false
     var callStart = Date()
@@ -151,55 +151,55 @@ final class JarvisModel: ObservableObject {
     var hit = CGRect.zero
     var shape: String { (card?.kind ?? "pill") + phase.rawValue }
     /// A luz à volta (à parte, para só ela se redesenhar ~45 vezes por segundo, não a pílula toda).
-    let light = JLight()
+    let light = FLight()
 }
 
-/// O que a luz segue: o volume (energy) e o tom (pitch) de quem fala; `speaking` = é o Jarvis a falar.
-final class JLight: ObservableObject {
+/// O que a luz segue: o volume (energy) e o tom (pitch) de quem fala; `speaking` = é o Farol a falar.
+final class FLight: ObservableObject {
     @Published var energy: CGFloat = 0     // 0…1, sobe logo e desce devagar
     @Published var pitch: CGFloat = 0.4    // 0 = grave (~85 Hz) … 1 = agudo (~350 Hz)
     @Published var speaking = false
     @Published var visible = false         // a pílula está à vista (escondida não desenha nada)
 }
 
-enum JAct { case close, cancel, expand, hangup, mute, pick(Int), send(String) }
+enum FAct { case close, cancel, expand, hangup, mute, pick(Int), send(String) }
 
 /// O ícone do vídeo (um ecrã pequeno com dois olhos) feito como as apps do widget: vidro limpo e o desenho em cromado.
-struct JIcon: View {
+struct FIcon: View {
     var size: CGFloat = 28
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
-                .strokeBorder(JC.chrome, lineWidth: 1.6)
+                .strokeBorder(FC.chrome, lineWidth: 1.6)
                 .frame(width: size * 0.62, height: size * 0.47)
             HStack(spacing: size * 0.15) {
-                Capsule().fill(JC.chrome).frame(width: 2.2, height: size * 0.17)
-                Capsule().fill(JC.chrome).frame(width: 2.2, height: size * 0.17)
+                Capsule().fill(FC.chrome).frame(width: 2.2, height: size * 0.17)
+                Capsule().fill(FC.chrome).frame(width: 2.2, height: size * 0.17)
             }
         }
         .frame(width: size, height: size)
-        .jGlass(size * 0.27, blur: false)
+        .fGlass(size * 0.27, blur: false)
     }
 }
 
 /// Um símbolo do Mac num ícone de vidro como os do widget (cabeçalho dos cartões).
-struct JAppIcon: View {
+struct FAppIcon: View {
     var symbol: String
     var size: CGFloat = 22
     var body: some View {
-        Image(systemName: symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(JC.chrome)
+        Image(systemName: symbol).font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(FC.chrome)
             .frame(width: size, height: size)
-            .jGlass(size * 0.27, blur: false)
+            .fGlass(size * 0.27, blur: false)
     }
 }
 
-struct JDot: View {
+struct FDot: View {
     var color: Color
     var body: some View { Circle().fill(color).frame(width: 8, height: 8).shadow(color: color.opacity(0.9), radius: 3) }
 }
 
 /// As barras do som (brancas a ouvir, verdes na música).
-struct JWave: View {
+struct FWave: View {
     var levels: [CGFloat]
     var color = Color.white
     var body: some View {
@@ -214,9 +214,9 @@ struct JWave: View {
 }
 
 /// Os pontinhos verdes «•••» de quando pensa ou ouve dentro de um cartão.
-struct JDots: View {
+struct FDots: View {
     var count = 3
-    var color = JC.green
+    var color = FC.green
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 60)) { t in
             let s = t.date.timeIntervalSinceReferenceDate
@@ -231,7 +231,7 @@ struct JDots: View {
 }
 
 /// Os botões de cima, como as teclas do Controlo do widget: um disco de vidro limpo e o desenho em cromado; afunda ao clicar.
-struct JTopButton: View {
+struct FTopButton: View {
     var symbol: String
     var circle = false
     var act: () -> Void
@@ -239,23 +239,23 @@ struct JTopButton: View {
         Button(action: act) {
             Image(systemName: symbol)
                 .font(.system(size: symbol == "xmark" ? 8.5 : 9.5, weight: .bold))
-                .foregroundStyle(JC.chrome)
+                .foregroundStyle(FC.chrome)
                 .frame(width: 24, height: 24)
-                .jGlass(12, blur: false)
+                .fGlass(12, blur: false)
                 .contentShape(Circle())
         }
-        .buttonStyle(JPress())
+        .buttonStyle(FPress())
     }
 }
 
-struct JPress: ButtonStyle {
+struct FPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.scaleEffect(configuration.isPressed ? 0.92 : 1).brightness(configuration.isPressed ? 0.08 : 0)
     }
 }
 
-struct JAvatar: View {
-    var c: JContact
+struct FAvatar: View {
+    var c: FContact
     var size: CGFloat = 30
     var body: some View {
         Group {
@@ -279,27 +279,27 @@ struct JAvatar: View {
 
 /// O contorno a brilhar. Com `light` é a luz viva (14 dez, David: «uma luz à volta a seguir a minha fala e o meu tom
 /// de voz»): o volume dá a força, a largura e a velocidade a que a luz corre à volta; o tom dá a cor (grave = verde
-/// fundo, agudo = verde-lima a ciano). Quando é o Jarvis a falar, a luz é ciano e segue a voz dele.
+/// fundo, agudo = verde-lima a ciano). Quando é o Farol a falar, a luz é ciano e segue a voz dele.
 /// Sem `light` (a música) é o contorno verde fixo de antes.
-struct JGlow: ViewModifier {
+struct FGlow: ViewModifier {
     var on: Bool
     var radius: CGFloat
-    var light: JLight? = nil
+    var light: FLight? = nil
     func body(content: Content) -> some View {
         content.overlay {
             if let light {
-                JLiveGlow(light: light, on: on, radius: radius).allowsHitTesting(false)
+                FLiveGlow(light: light, on: on, radius: radius).allowsHitTesting(false)
             } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .stroke(JC.green.opacity(on ? 0.95 : 0), lineWidth: 2)
-                    .shadow(color: JC.green.opacity(on ? 0.85 : 0), radius: 7)
+                    .stroke(FC.green.opacity(on ? 0.95 : 0), lineWidth: 2)
+                    .shadow(color: FC.green.opacity(on ? 0.85 : 0), radius: 7)
             }
         }
     }
 }
 
-struct JLiveGlow: View {
-    @ObservedObject var light: JLight
+struct FLiveGlow: View {
+    @ObservedObject var light: FLight
     var on: Bool
     var radius: CGFloat
 
@@ -359,18 +359,18 @@ struct JLiveGlow: View {
 
 // MARK: - a pílula (sem cartão): ouvir, pensar, responder
 
-struct JCallTime: View {
+struct FCallTime: View {
     var start: Date
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { c in
             let s = max(0, Int(c.date.timeIntervalSince(start)))
             Text(String(format: "%02d:%02d", s / 60, s % 60)).monospacedDigit()
-                .font(.system(size: 12, weight: .semibold)).foregroundColor(JC.green)
+                .font(.system(size: 12, weight: .semibold)).foregroundColor(FC.green)
         }
     }
 }
 
-struct JCallButton: View {
+struct FCallButton: View {
     var symbol: String
     var red = false
     var act: () -> Void
@@ -378,51 +378,51 @@ struct JCallButton: View {
         Button(action: act) {
             Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
                 .frame(width: 32, height: 26)
-                .background(Capsule().fill(red ? JC.red : Color.white.opacity(0.16)))
+                .background(Capsule().fill(red ? FC.red : Color.white.opacity(0.16)))
                 .contentShape(Capsule())
         }
-        .buttonStyle(JPress())
+        .buttonStyle(FPress())
     }
 }
 
-struct JPill: View {
-    @ObservedObject var m: JarvisModel
-    var act: (JAct) -> Void
+struct FPill: View {
+    @ObservedObject var m: FarolModel
+    var act: (FAct) -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            JIcon()
-            if m.inCall { JCallTime(start: m.callStart) }
+            FIcon()
+            if m.inCall { FCallTime(start: m.callStart) }
             switch m.phase {
             case .listening:
-                JDot(color: m.muted ? JC.dim : JC.red)
+                FDot(color: m.muted ? FC.dim : FC.red)
                 if m.heard.isEmpty {
-                    TextField("", text: $m.draft, prompt: Text(m.status.isEmpty ? "Fale…" : m.status).foregroundColor(JC.dim))
-                        .textFieldStyle(.plain).foregroundColor(JC.text)
+                    TextField("", text: $m.draft, prompt: Text(m.status.isEmpty ? "Fale…" : m.status).foregroundColor(FC.dim))
+                        .textFieldStyle(.plain).foregroundColor(FC.text)
                         .onSubmit { act(.send(m.draft)) }
                 } else {
-                    Text(m.heard).foregroundColor(JC.text).lineLimit(2)
+                    Text(m.heard).foregroundColor(FC.text).lineLimit(2)
                 }
                 Spacer(minLength: 6)
-                JWave(levels: m.levels)
+                FWave(levels: m.levels)
             case .thinking:
-                Text(m.heard).foregroundColor(JC.text).lineLimit(2)
-                JDots()
+                Text(m.heard).foregroundColor(FC.text).lineLimit(2)
+                FDots()
                 Spacer(minLength: 6)
             case .answer:
-                Text(m.say).foregroundColor(JC.text).lineLimit(8).fixedSize(horizontal: false, vertical: true)
+                Text(m.say).foregroundColor(FC.text).lineLimit(8).fixedSize(horizontal: false, vertical: true)
                     .lineSpacing(2)
                 Spacer(minLength: 6)
             }
             if m.inCall {
                 HStack(spacing: 6) {
-                    JCallButton(symbol: m.muted ? "mic.slash.fill" : "mic.fill") { act(.mute) }
-                    JCallButton(symbol: "phone.down.fill", red: true) { act(.hangup) }
+                    FCallButton(symbol: m.muted ? "mic.slash.fill" : "mic.fill") { act(.mute) }
+                    FCallButton(symbol: "phone.down.fill", red: true) { act(.hangup) }
                 }
             } else {
                 HStack(spacing: 6) {
-                    JTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
-                    JTopButton(symbol: "xmark", circle: true) { act(m.phase == .answer ? .close : .cancel) }
+                    FTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
+                    FTopButton(symbol: "xmark", circle: true) { act(m.phase == .answer ? .close : .cancel) }
                 }
             }
         }
@@ -431,17 +431,17 @@ struct JPill: View {
         .padding(.vertical, m.phase == .answer ? 10 : 0)
         .frame(width: 480)
         .frame(minHeight: 48)
-        .jGlass(m.phase == .answer ? 22 : 24)
-        .modifier(JGlow(on: m.phase == .listening, radius: m.phase == .answer ? 22 : 24, light: m.light))
+        .fGlass(m.phase == .answer ? 22 : 24)
+        .modifier(FGlow(on: m.phase == .listening, radius: m.phase == .answer ? 22 : 24, light: m.light))
     }
 }
 
 // MARK: - os cartões (WhatsApp, «Qual X?», confirmar, tempo)
 
-struct JCardView: View {
-    @ObservedObject var m: JarvisModel
-    var c: JCard
-    var act: (JAct) -> Void
+struct FCardView: View {
+    @ObservedObject var m: FarolModel
+    var c: FCard
+    var act: (FAct) -> Void
 
     var header: String {
         switch c.kind {
@@ -460,18 +460,18 @@ struct JCardView: View {
     @ViewBuilder var status: some View {
         switch c.kind {
         case "compose", "confirm":
-            Text(c.title).foregroundColor(JC.green)
+            Text(c.title).foregroundColor(FC.green)
         case "sent":
             if !c.ok {
-                Text(c.title).foregroundColor(JC.dim)
+                Text(c.title).foregroundColor(FC.dim)
             } else if (c.app == "whatsapp" || c.app == "imessage") && m.sending {
-                Text("enviando…").foregroundColor(JC.dim)
+                Text("enviando…").foregroundColor(FC.dim)
             } else if c.app == "whatsapp" || c.app == "imessage" {
-                Text(c.title == "pronta" ? "pronta · carrega Enter" : "enviada ✓").foregroundColor(JC.green)
+                Text(c.title == "pronta" ? "pronta · carrega Enter" : "enviada ✓").foregroundColor(FC.green)
             } else if c.app == "call" {
-                Text(m.calling.isEmpty ? "a ligar…" : m.calling).foregroundColor(JC.green)
+                Text(m.calling.isEmpty ? "a ligar…" : m.calling).foregroundColor(FC.green)
             } else {
-                Text(c.app == "task" ? "a trabalhar ✓" : "guardado ✓").foregroundColor(JC.green)
+                Text(c.app == "task" ? "a trabalhar ✓" : "guardado ✓").foregroundColor(FC.green)
             }
         default:
             EmptyView()
@@ -492,28 +492,28 @@ struct JCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
-                JAppIcon(symbol: appIcon)
-                Text(header).font(.system(size: 14, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
+                FAppIcon(symbol: appIcon)
+                Text(header).font(.system(size: 14, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
                 Spacer(minLength: 8)
                 status.font(.system(size: 12.5, weight: .semibold))
-                JTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
-                JTopButton(symbol: "xmark", circle: true) { act(.close) }
+                FTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
+                FTopButton(symbol: "xmark", circle: true) { act(.close) }
             }
             content
             footer
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(width: 450)
-        .jGlass(26)
-        .modifier(JGlow(on: m.phase == .listening && c.kind != "weather", radius: 26, light: m.light))
+        .fGlass(26)
+        .modifier(FGlow(on: m.phase == .listening && c.kind != "weather", radius: 26, light: m.light))
     }
 
-    func person(_ p: JContact, _ size: CGFloat = 34) -> some View {
+    func person(_ p: FContact, _ size: CGFloat = 34) -> some View {
         HStack(spacing: 10) {
-            JAvatar(c: p, size: size)
+            FAvatar(c: p, size: size)
             VStack(alignment: .leading, spacing: 1) {
-                Text(p.name).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
-                if !p.sub.isEmpty { Text(p.sub).font(.system(size: 11)).foregroundColor(JC.dim) }
+                Text(p.name).font(.system(size: 13.5, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
+                if !p.sub.isEmpty { Text(p.sub).font(.system(size: 11)).foregroundColor(FC.dim) }
             }
         }
     }
@@ -526,13 +526,13 @@ struct JCardView: View {
                 ForEach(Array(c.options.enumerated()), id: \.offset) { i, p in
                     Button { act(.pick(i)) } label: {
                         HStack(spacing: 10) {
-                            JAvatar(c: p, size: 30)
-                            Text(p.name).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
+                            FAvatar(c: p, size: 30)
+                            Text(p.name).font(.system(size: 13.5, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
                             Spacer()
-                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(JC.chrome)
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold)).foregroundStyle(FC.chrome)
                         }
                         .padding(.horizontal, 10).frame(height: 44)
-                        .jGlass(14, blur: false)
+                        .fGlass(14, blur: false)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -542,14 +542,14 @@ struct JCardView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let p = c.contact { person(p) }
                 HStack(spacing: 7) {
-                    Image(systemName: "mic.fill").font(.system(size: 11)).foregroundColor(JC.green.opacity(0.8))
-                    TextField("", text: $m.draft, prompt: Text("fale ou digite a mensagem…").foregroundColor(JC.green.opacity(0.55)))
-                        .textFieldStyle(.plain).foregroundColor(JC.text).font(.system(size: 12.5, weight: .medium))
+                    Image(systemName: "mic.fill").font(.system(size: 11)).foregroundColor(FC.green.opacity(0.8))
+                    TextField("", text: $m.draft, prompt: Text("fale ou digite a mensagem…").foregroundColor(FC.green.opacity(0.55)))
+                        .textFieldStyle(.plain).foregroundColor(FC.text).font(.system(size: 12.5, weight: .medium))
                         .onSubmit { act(.send(m.draft)) }
                 }
                 .padding(.horizontal, 11).frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(JC.green.opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(JC.green.opacity(0.35), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(FC.green.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).stroke(FC.green.opacity(0.35), lineWidth: 1))
                 .padding(.leading, 44)
             }
         case "confirm":
@@ -560,13 +560,13 @@ struct JCardView: View {
                         Spacer(minLength: 40)
                         Text(c.text).font(.system(size: 13)).foregroundColor(.white)
                             .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.app == "imessage" ? Color(red: 0.04, green: 0.52, blue: 1) : JC.waGreen))
+                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.app == "imessage" ? Color(red: 0.04, green: 0.52, blue: 1) : FC.waGreen))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
-                    Text(c.sub).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text)
+                    Text(c.sub).font(.system(size: 13.5, weight: .bold)).foregroundColor(FC.text)
                     ScrollView {
-                        Text(c.text).font(.system(size: 12)).foregroundColor(JC.dim)
+                        Text(c.text).font(.system(size: 12)).foregroundColor(FC.dim)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(maxHeight: 120)
@@ -574,8 +574,8 @@ struct JCardView: View {
                 HStack(spacing: 8) {
                     Spacer()
                     Button { act(.pick(0)) } label: {
-                        Text(c.no).font(.system(size: 12.5, weight: .bold)).foregroundColor(JC.text)
-                            .padding(.horizontal, 16).frame(height: 30).jGlass(15, blur: false)
+                        Text(c.no).font(.system(size: 12.5, weight: .bold)).foregroundColor(FC.text)
+                            .padding(.horizontal, 16).frame(height: 30).fGlass(15, blur: false)
                     }.buttonStyle(.plain)
                     Button { act(.pick(1)) } label: {
                         // o «sim» aceso como as teclas ligadas do widget: cromado polido e letras escuras
@@ -592,40 +592,40 @@ struct JCardView: View {
             if let p = c.contact { person(p, 30) }
             if c.app == "task" || c.app == "note" {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(c.text).font(.system(size: 13.5, weight: .bold)).foregroundColor(JC.text)
-                    if !c.sub.isEmpty { Text(c.sub).font(.system(size: 11.5)).foregroundColor(JC.dim) }
+                    Text(c.text).font(.system(size: 13.5, weight: .bold)).foregroundColor(FC.text)
+                    if !c.sub.isEmpty { Text(c.sub).font(.system(size: 11.5)).foregroundColor(FC.dim) }
                 }
             }
         case "weather":
             HStack(spacing: 14) {
-                Image(systemName: JCardView.weatherSymbol(c.code)).symbolRenderingMode(.multicolor).font(.system(size: 30))
+                Image(systemName: FCardView.weatherSymbol(c.code)).symbolRenderingMode(.multicolor).font(.system(size: 30))
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(c.now.map { "\($0)°" } ?? "—").font(.system(size: 30, weight: .bold)).foregroundColor(JC.text)
-                    Text(c.sky).font(.system(size: 12, weight: .semibold)).foregroundColor(JC.dim)
+                    Text(c.now.map { "\($0)°" } ?? "—").font(.system(size: 30, weight: .bold)).foregroundColor(FC.text)
+                    Text(c.sky).font(.system(size: 12, weight: .semibold)).foregroundColor(FC.dim)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("↑ \(c.max.map(String.init) ?? "—")°   ↓ \(c.min.map(String.init) ?? "—")°")
-                        .font(.system(size: 13, weight: .bold)).foregroundColor(JC.text)
+                        .font(.system(size: 13, weight: .bold)).foregroundColor(FC.text)
                     Text("chuva \(c.rain ?? 0)%").font(.system(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.62))
                 }
             }
         default:
-            if !m.say.isEmpty { Text(m.say).font(.system(size: 13)).foregroundColor(JC.text) }
+            if !m.say.isEmpty { Text(m.say).font(.system(size: 13)).foregroundColor(FC.text) }
         }
     }
 
     @ViewBuilder var footer: some View {
         if m.phase == .listening {
             HStack(spacing: 8) {
-                JDots(count: 5)
+                FDots(count: 5)
                 Text(m.heard.isEmpty ? "ouvindo… pode falar" : m.heard)
-                    .font(.system(size: 12.5, weight: .semibold)).foregroundColor(JC.green).lineLimit(2)
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundColor(FC.green).lineLimit(2)
             }
         } else if m.phase == .thinking {
             HStack(spacing: 8) {
-                JDots()
-                Text(m.heard).font(.system(size: 12.5, weight: .semibold)).foregroundColor(JC.green).lineLimit(2)
+                FDots()
+                Text(m.heard).font(.system(size: 12.5, weight: .semibold)).foregroundColor(FC.green).lineLimit(2)
             }
         }
     }
@@ -648,9 +648,9 @@ struct JCardView: View {
 
 // MARK: - a música a tocar (o cartão «Highway to Hell» do vídeo)
 
-struct JNowPlaying: View {
-    var c: JCard
-    var act: (JAct) -> Void
+struct FNowPlaying: View {
+    var c: FCard
+    var act: (FAct) -> Void
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { t in
             let pos = c.position + t.date.timeIntervalSince(c.since)
@@ -660,68 +660,68 @@ struct JNowPlaying: View {
                     if let art = c.art {
                         Image(nsImage: art).resizable().scaledToFill()
                     } else {
-                        ZStack { Color.white.opacity(0.1); Image(systemName: "music.note").foregroundColor(JC.dim) }
+                        ZStack { Color.white.opacity(0.1); Image(systemName: "music.note").foregroundColor(FC.dim) }
                     }
                 }
                 .frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(c.title).font(.system(size: 15, weight: .bold)).foregroundColor(JC.text).lineLimit(1)
-                    Text(c.sub).font(.system(size: 12, weight: .medium)).foregroundColor(JC.dim).lineLimit(1)
+                    Text(c.title).font(.system(size: 15, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
+                    Text(c.sub).font(.system(size: 12, weight: .medium)).foregroundColor(FC.dim).lineLimit(1)
                     GeometryReader { g in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.white.opacity(0.13))
-                            Capsule().fill(JC.green)
+                            Capsule().fill(FC.green)
                                 .frame(width: c.duration > 0 ? g.size.width * Swift.min(1, pos / c.duration) : 0)
                         }
                     }
                     .frame(height: 3).padding(.top, 4)
                 }
-                JWave(levels: (0..<4).map { i in 0.3 + 0.6 * abs(sin(s * 3.1 + Double(i) * 1.3)) }, color: JC.green)
+                FWave(levels: (0..<4).map { i in 0.3 + 0.6 * abs(sin(s * 3.1 + Double(i) * 1.3)) }, color: FC.green)
                     .frame(width: 22)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .frame(width: 360)
-        .jGlass(22)
-        .modifier(JGlow(on: true, radius: 22))
+        .fGlass(22)
+        .modifier(FGlow(on: true, radius: 22))
         .onTapGesture { act(.close) }
     }
 }
 
-struct JHitKey: PreferenceKey {
+struct FHitKey: PreferenceKey {
     static let defaultValue = CGRect.zero
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = value.union(nextValue()) }
 }
 
-struct JarvisRoot: View {
-    @ObservedObject var m: JarvisModel
-    var act: (JAct) -> Void
+struct FarolRoot: View {
+    @ObservedObject var m: FarolModel
+    var act: (FAct) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             Group {
                 if let c = m.card, c.kind == "nowplaying" {
-                    JNowPlaying(c: c, act: act)
+                    FNowPlaying(c: c, act: act)
                 } else if let c = m.card {
-                    JCardView(m: m, c: c, act: act)
+                    FCardView(m: m, c: c, act: act)
                 } else {
-                    JPill(m: m, act: act)
+                    FPill(m: m, act: act)
                 }
             }
-            .background(GeometryReader { g in Color.clear.preference(key: JHitKey.self, value: g.frame(in: .global)) })
+            .background(GeometryReader { g in Color.clear.preference(key: FHitKey.self, value: g.frame(in: .global)) })
             .shadow(color: .black.opacity(0.35), radius: 18, y: 9)
             .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
             Spacer(minLength: 0)
         }
         .padding(.top, 14)   // espaço para o halo da luz não ser cortado em cima
-        .frame(width: JarvisPanel.size.width, height: JarvisPanel.size.height, alignment: .top)
+        .frame(width: FarolPanel.size.width, height: FarolPanel.size.height, alignment: .top)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: m.shape)
-        .onPreferenceChange(JHitKey.self) { r in m.hit = r }
+        .onPreferenceChange(FHitKey.self) { r in m.hit = r }
     }
 }
 
-final class JarvisPanel: NSPanel {
+final class FarolPanel: NSPanel {
     static let size = NSSize(width: 640, height: 470)
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -730,9 +730,9 @@ final class JarvisPanel: NSPanel {
 // MARK: - os ouvidos: português no próprio Mac
 
 /// 16 Dez, David: «se eu falar por cima para corrigir que ele me ouça e se cale logo». O microfone fica aberto enquanto o
-/// Jarvis pensa e fala, e a voz do Duarte toca pelo mesmo motor: o Mac tira-a do que o microfone ouve (cancelamento de
+/// Farol pensa e fala, e a voz do Duarte toca pelo mesmo motor: o Mac tira-a do que o microfone ouve (cancelamento de
 /// eco), e o que sobra é ele a falar.
-final class JarvisEar {
+final class FarolEar {
     let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pt-PT"))
     let engine = AVAudioEngine()
     let player = AVAudioPlayerNode()
@@ -749,7 +749,7 @@ final class JarvisEar {
     var onText: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onPitch: ((Float) -> Void)?
-    var onVoice: ((Float) -> Void)?   // o volume do que o Jarvis está a dizer (a onda mexe com ele)
+    var onVoice: ((Float) -> Void)?   // o volume do que o Farol está a dizer (a onda mexe com ele)
     var running: Bool { request != nil }
 
     /// Uma vez, já com a autorização do microfone (tocar no inputNode antes disso faz o Mac pedir o microfone).
@@ -758,17 +758,17 @@ final class JarvisEar {
         ready = true
         let input = engine.inputNode
         do {
-            // `defaults write pt.amg.agente JarvisSemEco -bool true` desliga-o (testes com o `say`, que ele apagaria)
-            if UserDefaults.standard.bool(forKey: "JarvisSemEco") { throw NSError(domain: "desligado nas definições", code: 0) }
+            // `defaults write pt.amg.agente FarolSemEco -bool true` desliga-o (testes com o `say`, que ele apagaria)
+            if UserDefaults.standard.bool(forKey: "FarolSemEco") { throw NSError(domain: "desligado nas definições", code: 0) }
             try input.setVoiceProcessingEnabled(true)
             // a música que ele tem a tocar quase não baixa enquanto a pílula ouve
             if #available(macOS 14.0, *) {
                 input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
             }
             echoFree = true
-            jlog("ouvido: cancelamento de eco ligado, microfone \(input.outputFormat(forBus: 0))")
+            flog("ouvido: cancelamento de eco ligado, microfone \(input.outputFormat(forBus: 0))")
         } catch {
-            jlog("ouvido: sem cancelamento de eco (\(error.localizedDescription))")
+            flog("ouvido: sem cancelamento de eco (\(error.localizedDescription))")
         }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: voiceFormat)
@@ -787,18 +787,18 @@ final class JarvisEar {
         do {
             try run()
         } catch where echoFree {
-            jlog("ouvido: com eco cancelado não arrancou (\(error.localizedDescription)); tento a saída noutro formato")
+            flog("ouvido: com eco cancelado não arrancou (\(error.localizedDescription)); tento a saída noutro formato")
             engine.stop()
             let hw = engine.outputNode.outputFormat(forBus: 0)
-            jlog("ouvido: saída \(hw)")
+            flog("ouvido: saída \(hw)")
             engine.connect(engine.mainMixerNode, to: engine.outputNode,
                            format: AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate > 0 ? hw.sampleRate : 48000, channels: 1))
             do {
                 try run()
-                jlog("ouvido: arrancou com a saída em mono")
+                flog("ouvido: arrancou com a saída em mono")
             } catch {
-                // sem o cancelamento de eco: ouve na mesma (o eco do Jarvis sai pelas palavras, em interrupts)
-                jlog("ouvido: sem cancelamento de eco (\(error.localizedDescription))")
+                // sem o cancelamento de eco: ouve na mesma (o eco do Farol sai pelas palavras, em interrupts)
+                flog("ouvido: sem cancelamento de eco (\(error.localizedDescription))")
                 engine.stop()
                 engine.inputNode.removeTap(onBus: 0)
                 try? engine.inputNode.setVoiceProcessingEnabled(false)
@@ -829,8 +829,8 @@ final class JarvisEar {
             self.lock.unlock()
             r?.append(one)
             let rms = one.jRMS()
-            // o tom só quando há voz (a luz muda de cor com ele); jPitch está em jarvis_wake.swift
-            let hz = rms > 0.012 ? one.jPitch() : nil
+            // o tom só quando há voz (a luz muda de cor com ele); fPitch está em farol_wake.swift
+            let hz = rms > 0.012 ? one.fPitch() : nil
             DispatchQueue.main.async {
                 guard self.session == mine else { return }
                 self.onLevel?(rms)
@@ -857,7 +857,7 @@ final class JarvisEar {
         request = r
         task = recognizer?.recognitionTask(with: r) { [weak self] res, err in
             if let err, res == nil {
-                DispatchQueue.main.async { if self?.round == mine { jlog("ouvido: reconhecimento parou (\((err as NSError).code))") } }
+                DispatchQueue.main.async { if self?.round == mine { flog("ouvido: reconhecimento parou (\((err as NSError).code))") } }
             }
             guard let res else { return }
             let text = res.bestTranscription.formattedString
@@ -898,7 +898,7 @@ final class JarvisEar {
 
     /// O MP3 do Hub em som pronto a tocar, no formato do leitor.
     static func pcm(_ data: Data, _ fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("jarvis-\(UUID().uuidString).mp3")
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("farol-\(UUID().uuidString).mp3")
         defer { try? FileManager.default.removeItem(at: url) }
         guard (try? data.write(to: url)) != nil, let f = try? AVAudioFile(forReading: url), f.length > 0,
               let b = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(f.length)),
@@ -932,18 +932,18 @@ extension AVAudioPCMBuffer {
     }
 }
 
-// MARK: - o Jarvis
+// MARK: - o Farol
 
-final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
-    static let shared = Jarvis()
+final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
+    static let shared = Farol()
 
-    let m = JarvisModel()
-    let ear = JarvisEar()
+    let m = FarolModel()
+    let ear = FarolEar()
     let voice = AVSpeechSynthesizer()
     var mouth: AVAudioPlayer?       // a voz do Duarte a tocar
     var speakTurn = 0          // cada fala nova invalida a que ainda vinha a caminho do Hub
     var mouthTimer: Timer?
-    var panel: JarvisPanel?
+    var panel: FarolPanel?
     var token: String?
     var listenAfter = false
     var hideLater: DispatchWorkItem?
@@ -960,9 +960,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     var conversing = false
     /// Quanto espera que ele comece a falar: 12 s ao abrir, 40 s entre ordens de uma conversa.
     var listenLimit = 12.0
-    /// Falar por cima (16 Dez): o microfone fica aberto enquanto pensa e fala. Se ele continua a frase enquanto o Jarvis
+    /// Falar por cima (16 Dez): o microfone fica aberto enquanto pensa e fala. Se ele continua a frase enquanto o Farol
     /// pensa, junta-se ao que já tinha dito (`heardBase`) e a pergunta a meio vai como `redo`; se fala por cima da
-    /// resposta, o Jarvis cala-se e a pergunta seguinte vai com `cut`.
+    /// resposta, o Farol cala-se e a pergunta seguinte vai com `cut`.
     var barge = false
     var heardBase = ""
     var redoNext = ""
@@ -980,7 +980,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     var donePieces = 0
     var viaEar = false
     var askedAt = Date()
-    let home = NSHomeDirectory() + "/.team-agent/jarvis"
+    let home = NSHomeDirectory() + "/.team-agent/farol"
 
     override init() {
         super.init()
@@ -993,9 +993,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             self.wave(rms / 9)
         }
         // as mãos contam o que não conseguiram («Não encontrei «X» no ecrã.») na pílula, sem voz
-        JarvisHands.shared.say = { [weak self] t in
+        FarolHands.shared.say = { [weak self] t in
             guard let self else { return }
-            if JarvisJob.shared.active { self.m.status = t; return }
+            if FarolJob.shared.active { self.m.status = t; return }
             self.m.say = t
             self.m.status = ""
             self.m.card = nil
@@ -1003,7 +1003,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             self.show()
             self.hide(after: 3)
         }
-        JarvisHands.shared.report = { [weak self] ok, t in self?.handsReport(ok, t) }
+        FarolHands.shared.report = { [weak self] ok, t in self?.handsReport(ok, t) }
     }
 
     /// Arranca com a app: contactos do WhatsApp para o Hub e o correio do telemóvel (o que o telemóvel manda fazer no Mac).
@@ -1011,11 +1011,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
-        // a palavra «Jarvis» (jarvis_wake.swift): começa a vigiar uns segundos depois de a app abrir
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { JarvisWake.shared.resume() }
-        // Skydive (jarvis_sky.swift): os sons com truque e o calendário para o Hub
+        // a palavra «Farol» (farol_wake.swift): começa a vigiar uns segundos depois de a app abrir
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { FarolWake.shared.resume() }
+        // Skydive (farol_sky.swift): os sons com truque e o calendário para o Hub
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in self?.loadTricks() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { JarvisCalendar.shared.start() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { FarolCalendar.shared.start() }
     }
 
     // MARK: botão
@@ -1027,7 +1027,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     var inCall: Bool { m.inCall }
 
-    /// Ligar ao Jarvis: ele atende, e a conversa fica aberta (sempre a ouvir, sem tempo limite) até desligares:
+    /// Ligar ao Farol: ele atende, e a conversa fica aberta (sempre a ouvir, sem tempo limite) até desligares:
     /// o botão vermelho, ⌥J, Esc, ou «tchau» / «é tudo» / «podes ir».
     func startCall() {
         hideLater?.cancel()
@@ -1048,13 +1048,13 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         warmUp()
         refreshPlaying()
         askedAt = Date()
-        jlog("chamada: ligada")
+        flog("chamada: ligada")
         speak(hello, thenListen: true)
     }
 
     func hangUp() {
         guard m.inCall else { close(); return }
-        jlog("chamada: desligada (\(Int(Date().timeIntervalSince(m.callStart))) s)")
+        flog("chamada: desligada (\(Int(Date().timeIntervalSince(m.callStart))) s)")
         NSSound(named: "Pop")?.play()
         close()
     }
@@ -1076,7 +1076,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     var isOpen: Bool { panel?.isVisible == true && (panel?.alphaValue ?? 0) > 0.01 }
 
-    func act(_ a: JAct) {
+    func act(_ a: FAct) {
         switch a {
         case .hangup:
             hangUp()
@@ -1088,7 +1088,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             if m.inCall { hangUp(); return }
             if m.phase == .listening && m.card == nil { close() } else { stopAll(); m.phase = .answer; m.say = "Ok."; hide(after: 0.8) }
         case .expand:
-            (NSApp.delegate as? AppDelegate)?.openHub("jarvis")
+            (NSApp.delegate as? AppDelegate)?.openHub("farol")
             close()
         case .pick(let i):
             ask("", pick: i)
@@ -1101,7 +1101,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     // MARK: ouvir
 
     func listen(fresh: Bool) {
-        JarvisWake.shared.drop()   // ⌥J enquanto a palavra «Jarvis» apanhava a frase: fica o ⌥J
+        FarolWake.shared.drop()   // ⌥J enquanto a palavra «Farol» apanhava a frase: fica o ⌥J
         hideLater?.cancel()
         shutUp()
         listenAfter = false
@@ -1119,11 +1119,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         if ear.running { ear.fresh(); watch(); return }   // a conversa segue: o microfone já está aberto
         allowed { [weak self] ok, why in
             guard let self else { return }
-            guard ok else { jlog("sem permissão: \(why.prefix(40))"); self.problem(why); return }
+            guard ok else { flog("sem permissão: \(why.prefix(40))"); self.problem(why); return }
             do {
                 try self.ear.start()
             } catch {
-                jlog("microfone: \(error)")
+                flog("microfone: \(error)")
                 self.problem("Não consegui abrir o microfone (\(error.localizedDescription)). Podes escrever aqui.")
                 return
             }
@@ -1143,7 +1143,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     func warmUp() {
         guard Date().timeIntervalSince(lastWarm) > 20 else { return }
         lastWarm = Date()
-        call("api/jarvis/warm", [:], timeout: 5) { _ in }
+        call("api/farol/warm", [:], timeout: 5) { _ in }
     }
 
     static var micOK: Bool {
@@ -1164,7 +1164,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
     }
 
-    /// «Jarvis…»: a pílula abre a ouvir, mas quem ouve a frase é ainda a palavra (jarvis_wake.swift), para não a cortar.
+    /// «Farol…»: a pílula abre a ouvir, mas quem ouve a frase é ainda a palavra (farol_wake.swift), para não a cortar.
     func wakeOpened() {
         hideLater?.cancel()
         shutUp()
@@ -1193,22 +1193,22 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         case .listening:
             let full = [heardBase, clean].filter { !$0.isEmpty }.joined(separator: " ")
             // começou a falar: lê já o ecrã que ele está a ver, para o pedido seguir sem esperar
-            if m.heard.isEmpty && !full.isEmpty { JarvisHands.shared.screen(fresh: 1.5) { _ in } }
+            if m.heard.isEmpty && !full.isEmpty { FarolHands.shared.screen(fresh: 1.5) { _ in } }
             if full != m.heard { m.heard = full; lastHeard = Date() }
             // «para!» enquanto a página desce sozinha: pára já, sem esperar pelo silêncio nem pelo Hub
-            if JarvisHands.shared.scrolling && JarvisHands.isStop(clean) { stopScroll() }
+            if FarolHands.shared.scrolling && FarolHands.isStop(clean) { stopScroll() }
         case .thinking:
-            // ainda não tinha acabado: continuou a falar enquanto o Jarvis pensava. Junta e continua a ouvir; a resposta
+            // ainda não tinha acabado: continuou a falar enquanto o Farol pensava. Junta e continua a ouvir; a resposta
             // que vinha a caminho deixa de contar
             guard barge, interrupts(clean, echo: "") else { return }
-            jlog("continuou a falar: «\(clean.prefix(30))»")
+            flog("continuou a falar: «\(clean.prefix(30))»")
             redoNext = m.heard
             turn += 1
             backToListening(base: m.heard, heard: clean)
         case .answer:
             // falou por cima: cala-se já e ouve-o até ao fim
             guard barge, talking, interrupts(clean, echo: talkText) else { return }
-            jlog("falou por cima: «\(clean.prefix(30))»")
+            flog("falou por cima: «\(clean.prefix(30))»")
             cutNext = true
             shutUp()
             turn += 1
@@ -1229,14 +1229,14 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     /// Palavras que, ditas por cima, querem dizer «espera» mesmo sozinhas.
-    static let stops: Set<String> = ["para", "espera", "calma", "nao", "cala", "chega", "stop", "jarvis", "olha", "ouve", "pronto"]
+    static let stops: Set<String> = ["para", "espera", "calma", "nao", "cala", "chega", "stop", "farol", "olha", "ouve", "pronto"]
 
     static func words(_ s: String) -> [String] {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_PT")).lowercased()
             .split { !$0.isLetter }.map(String.init)
     }
 
-    /// É ele a falar, e não o eco do Jarvis, a música ou um barulho: a voz soou há pouco e há palavras que o Jarvis não
+    /// É ele a falar, e não o eco do Farol, a música ou um barulho: a voz soou há pouco e há palavras que o Farol não
     /// está a dizer (duas, ou uma das de «espera»; três com música a tocar). Com o eco cancelado o som que chega já vem
     /// limpo e mais baixo, por isso aí não se olha ao volume.
     func interrupts(_ text: String, echo: String) -> Bool {
@@ -1250,7 +1250,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func stopScroll() {
-        JarvisHands.shared.stop()
+        FarolHands.shared.stop()
         tick?.invalidate()
         ear.stop()
         turn += 1
@@ -1272,7 +1272,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         // ainda está a falar (o reconhecimento às vezes atrasa-se uma palavra): não acabar a meio
         if voice && !m.heard.isEmpty && m.phase == .listening { lastHeard = Date() }
         if voice { lastLoud = Date() }
-        guard !talking else { return }   // a falar: a onda mexe com a voz do Jarvis
+        guard !talking else { return }   // a falar: a onda mexe com a voz do Farol
         wave(rms)
     }
 
@@ -1308,7 +1308,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         if !m.draft.isEmpty { ear.stop(); tick?.invalidate(); return }   // está a escrever: deixa-o escrever
         let quiet = Date().timeIntervalSince(lastHeard)
         let total = Date().timeIntervalSince(startedAt)
-        let scrolling = JarvisHands.shared.scrolling
+        let scrolling = FarolHands.shared.scrolling
         if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 40) {
             finishListening()
         } else if m.inCall && m.heard.isEmpty {
@@ -1337,7 +1337,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         let text = m.heard.trimmingCharacters(in: .whitespacesAndNewlines)
         let w = Self.words(text)
         if !w.isEmpty && w.count <= 2 && w.allSatisfy(Self.fillers.contains) {
-            jlog("ouvi só «\(text)»: continuo a ouvir")
+            flog("ouvi só «\(text)»: continuo a ouvir")
             m.heard = ""
             heardBase = ""
             ear.fresh()
@@ -1346,7 +1346,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         tick?.invalidate()
         if text.isEmpty { ear.stop(); if m.card == nil { close() }; return }
         if Self.isGoodbye(text) && m.card == nil { ear.stop(); goodbye(); return }
-        jlog("ouvi: «\(text.prefix(50))» (\(Int(Date().timeIntervalSince(lastHeard) * 1000)) ms calado)")
+        flog("ouvi: «\(text.prefix(50))» (\(Int(Date().timeIntervalSince(lastHeard) * 1000)) ms calado)")
         ask(text)
     }
 
@@ -1354,11 +1354,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     static func isGoodbye(_ text: String) -> Bool {
         let t = text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_PT")).lowercased()
             .split { !$0.isLetter }.joined(separator: " ")
-        let stop = JarvisHands.shared.scrolling ? "" : "|para|chega|basta|pronto"
-        let re = "^(?:(?:jarvis|ok|pronto|esta bem|ta bem|ta|fixe|boa|perfeito|isso|era so isso|e) )*(?:obrigad[oa]|obrigadao|valeu|"
+        let stop = FarolHands.shared.scrolling ? "" : "|para|chega|basta|pronto"
+        let re = "^(?:(?:farol|ok|pronto|esta bem|ta bem|ta|fixe|boa|perfeito|isso|era so isso|e) )*(?:obrigad[oa]|obrigadao|valeu|"
             + "e tudo|era tudo|e so isso|so isso|mais nada|nada mais|podes ir|podes parar|podes fechar|para de ouvir|deixa de ouvir|"
             + "ja chega|ate ja|ate logo|ate amanha|adeus|tchau|xau|fecha te|vai dormir|esquece|desliga te|cala te|sai" + stop + ")"
-            + "(?: (?:jarvis|obrigad[oa]|mano|pa|por agora|entao|ai|la|de ouvir|isso))*$"
+            + "(?: (?:farol|obrigad[oa]|mano|pa|por agora|entao|ai|la|de ouvir|isso))*$"
         return t.range(of: re, options: .regularExpression) != nil
     }
 
@@ -1378,9 +1378,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     /// O que as mãos conseguiram mesmo, 1-2 s depois da resposta. Fica na conversa do Hub (o cérebro nunca diz «feito»
     /// por uma coisa que não foi); o que correu bem vê-se na pílula, o que falhou diz-se em voz alta.
     func handsReport(_ ok: Bool, _ text: String) {
-        jlog("mãos: \(ok ? "ok" : "falhou") \(text.prefix(60))")
-        call("api/jarvis/result", ["ok": ok, "text": text], timeout: 8) { _ in }
-        if JarvisJob.shared.active { m.status = (ok ? "✓ " : "✗ ") + text; return }   // a tarefa segue; o passo seguinte já sabe
+        flog("mãos: \(ok ? "ok" : "falhou") \(text.prefix(60))")
+        call("api/farol/result", ["ok": ok, "text": text], timeout: 8) { _ in }
+        if FarolJob.shared.active { m.status = (ok ? "✓ " : "✗ ") + text; return }   // a tarefa segue; o passo seguinte já sabe
         if ok {
             if m.phase == .listening { m.status = "✓ " + text; return }
             guard m.card == nil, m.phase == .answer else { return }
@@ -1406,10 +1406,10 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     // MARK: pensar (o cérebro está no Hub)
 
     /// `images`: fotos do ecrã ou da câmara (look); `goal`/`step`: o passo seguinte de uma tarefa; `sound`: um truque.
-    /// `byVoice`: «Jarvis, …» dito de uma vez (o ouvido da pílula ainda não estava aberto).
+    /// `byVoice`: «Farol, …» dito de uma vez (o ouvido da pílula ainda não estava aberto).
     func ask(_ text: String, pick: Int? = nil, images: [String] = [], goal: String = "", step: Int = 0, sound: String = "",
              byVoice: Bool = false) {
-        JarvisWake.shared.drop()
+        FarolWake.shared.drop()
         tick?.invalidate()
         shutUp()
         hideLater?.cancel()
@@ -1436,15 +1436,15 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             var body: [String: Any] = ["text": text, "device": "mac", "here": self.here()]
             if !redo.isEmpty { body["redo"] = redo }
             if cut { body["cut"] = true }
-            jlog("ask: vai \(Int(Date().timeIntervalSince(self.askedAt) * 1000)) ms depois\(redo.isEmpty ? "" : ", junta à anterior")\(cut ? ", cortou a fala" : "")")
+            flog("ask: vai \(Int(Date().timeIntervalSince(self.askedAt) * 1000)) ms depois\(redo.isEmpty ? "" : ", junta à anterior")\(cut ? ", cortou a fala" : "")")
             if let pick { body["pick"] = pick }
             if !screen.isEmpty { body["screen"] = screen }
             if !images.isEmpty { body["images"] = images }
             if !goal.isEmpty { body["goal"] = goal; body["step"] = step }
             if !sound.isEmpty { body["sound"] = sound }
-            self.call("api/jarvis/ask", body, timeout: 150) { [weak self] res in
+            self.call("api/farol/ask", body, timeout: 150) { [weak self] res in
                 guard let self, mine == self.turn else { return }
-                jlog(res == nil ? "ask: sem resposta do Hub" : "ask: ok card=\((res?["card"] as? [String: Any])?["kind"] ?? "-") ações=\((res?["actions"] as? [Any])?.count ?? 0) ecrã=\(screen.count)")
+                flog(res == nil ? "ask: sem resposta do Hub" : "ask: ok card=\((res?["card"] as? [String: Any])?["kind"] ?? "-") ações=\((res?["actions"] as? [Any])?.count ?? 0) ecrã=\(screen.count)")
                 guard let res else {
                     self.answer(["say": "Não chego ao Hub. Ele está ligado? Abre o widget e tenta outra vez."])
                     return
@@ -1452,8 +1452,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 self.answer(res)
             }
         }
-        if !goal.isEmpty || !sound.isEmpty { JarvisHands.shared.screen(fresh: 0, send) }   // o ecrã de agora, não o de há 8 s
-        else if pick == nil && !text.isEmpty { JarvisHands.shared.screen(send) } else { send([]) }
+        if !goal.isEmpty || !sound.isEmpty { FarolHands.shared.screen(fresh: 0, send) }   // o ecrã de agora, não o de há 8 s
+        else if pick == nil && !text.isEmpty { FarolHands.shared.screen(send) } else { send([]) }
     }
 
     /// O que o cérebro precisa de saber do Mac neste momento.
@@ -1461,7 +1461,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         var parts: [String] = []
         if let app = NSWorkspace.shared.frontmostApplication?.localizedName { parts.append("app à frente: \(app)") }
         if !playing.isEmpty { parts.append("a tocar: \(playing)") }
-        let title = JarvisHands.shared.frontTitle()
+        let title = FarolHands.shared.frontTitle()
         if !title.isEmpty { parts.append("janela: \(title.prefix(120))") }
         return parts.joined(separator: "; ")
     }
@@ -1477,7 +1477,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         let shown = (res["show"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         m.say = say.isEmpty ? shown : say
         m.status = shown
-        m.card = JCard(res["card"] as? [String: Any])
+        m.card = FCard(res["card"] as? [String: Any])
         m.phase = .answer
         var spoken = say
         cardComing = false
@@ -1490,7 +1490,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in _ = self?.run(a) }
             }
-            wait += (["open", "open_app", "open_url", "search", "hub", "mail"].contains(type) ? 1.4 : ["keys", "click", "type"].contains(type) ? 0.4 : type == "shot" ? 0.9 : 0) * JarvisHands.pace
+            wait += (["open", "open_app", "open_url", "search", "hub", "mail"].contains(type) ? 1.4 : ["keys", "click", "type"].contains(type) ? 0.4 : type == "shot" ? 0.9 : 0) * FarolHands.pace
         }
         let types = (res["actions"] as? [[String: Any]] ?? []).map { $0["type"] as? String ?? "" }
         let goal = (res["goal"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1499,16 +1499,16 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         if !(listenAgain && goal.isEmpty && !(types.contains("look") && say.isEmpty)) { ear.stop(); barge = false }
         // "look": a resposta a sério vem depois de ele ver; a pílula fica aberta à espera (e a tarefa segue com a imagem)
         if types.contains("look") && say.isEmpty {
-            if !goal.isEmpty && !listenAgain { _ = JarvisJob.shared.next(goal) }
+            if !goal.isEmpty && !listenAgain { _ = FarolJob.shared.next(goal) }
             return
         }
         // uma tarefa com vários passos: depois destas ações, olha outra vez e faz o passo seguinte
         if !goal.isEmpty && !listenAgain && m.card == nil {
             if !spoken.isEmpty { m.say = spoken }
-            nextStep(goal, after: wait + 1.6 * JarvisHands.pace)
+            nextStep(goal, after: wait + 1.6 * FarolHands.pace)
             return
         }
-        JarvisJob.shared.end()
+        FarolJob.shared.end()
         if m.card == nil && spoken.isEmpty && !listenAgain { hide(after: cardComing ? 4 : shown.isEmpty ? 0.6 : 1.4); return }
         if m.card == nil && !spoken.isEmpty { m.say = spoken }
         speak(spoken, parts: spoken == say ? res["parts"] as? [String] ?? [] : [], thenListen: listenAgain)
@@ -1522,7 +1522,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }()
 
     /// 14 Dez, David: «um homem, voz suave, calma, um agente profissional, bom português de Portugal». A voz é o Duarte
-    /// (neural, pt-PT) que o Hub prepara (POST api/jarvis/voice); se o Hub não a tiver em 7 s, fala a voz do Mac.
+    /// (neural, pt-PT) que o Hub prepara (POST api/farol/voice); se o Hub não a tiver em 7 s, fala a voz do Mac.
     /// `parts`: a resposta em frases (o Hub manda a primeira à parte): a primeira começa a tocar enquanto as outras
     /// ainda se fazem. Com o microfone aberto, toca pelo motor dele (o eco sai do que ouve e ele pode falar por cima).
     func speak(_ text: String, parts: [String] = [], thenListen: Bool) {
@@ -1542,7 +1542,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
             guard let self, self.speakTurn == mine, self.nextPiece == 0 else { return }
             self.speakTurn += 1
-            jlog("voz: o Hub tardou, falo com a do Mac")
+            flog("voz: o Hub tardou, falo com a do Mac")
             self.speakLocal(text)
         }
         for (i, p) in pieces.enumerated() {
@@ -1578,7 +1578,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 p.play()
                 moveMouth()
             }
-            if i == 0 { jlog("voz: a primeira frase toca \(Int(Date().timeIntervalSince(askedAt) * 1000)) ms depois do pedido (\(viaEar ? (ear.echoFree ? "pelo ouvido, com eco cancelado" : "pelo ouvido, sem cancelar o eco") : "leitor"), \(pieces.count) pedaços)") }
+            if i == 0 { flog("voz: a primeira frase toca \(Int(Date().timeIntervalSince(askedAt) * 1000)) ms depois do pedido (\(viaEar ? (ear.echoFree ? "pelo ouvido, com eco cancelado" : "pelo ouvido, sem cancelar o eco") : "leitor"), \(pieces.count) pedaços)") }
             nextPiece += 1
         }
     }
@@ -1587,7 +1587,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         guard speakTurn == mine else { return }
         donePieces += 1
         if donePieces < pieces.count { pump(mine); return }
-        jlog("voz: acabou de falar \(Int(Date().timeIntervalSince(askedAt) * 1000)) ms depois do pedido")
+        flog("voz: acabou de falar \(Int(Date().timeIntervalSince(askedAt) * 1000)) ms depois do pedido")
         mouthTimer?.invalidate()
         mouth = nil
         talking = false
@@ -1655,7 +1655,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             login { ok in ok && again ? self.fetchVoice(text, again: false, done) : done(nil) }
             return
         }
-        guard let u = URL(string: base() + "api/jarvis/voice") else { done(nil); return }
+        guard let u = URL(string: base() + "api/farol/voice") else { done(nil); return }
         var r = URLRequest(url: u, timeoutInterval: 8)
         r.httpMethod = "POST"
         r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1688,8 +1688,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func show() {
         m.light.visible = true
-        // larga o microfone da palavra «Jarvis» antes de o ouvido abrir o dele (menos enquanto ela apanha a frase)
-        if !JarvisWake.shared.capturing { JarvisWake.shared.pause() }
+        // larga o microfone da palavra «Farol» antes de o ouvido abrir o dele (menos enquanto ela apanha a frase)
+        if !FarolWake.shared.capturing { FarolWake.shared.pause() }
         if panel == nil { build() }
         guard let panel else { return }
         place(panel)
@@ -1704,7 +1704,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     func build() {
-        let p = JarvisPanel(contentRect: NSRect(origin: .zero, size: JarvisPanel.size),
+        let p = FarolPanel(contentRect: NSRect(origin: .zero, size: FarolPanel.size),
                             styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView], backing: .buffered, defer: false)
         p.isFloatingPanel = true
         p.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
@@ -1715,8 +1715,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         p.hidesOnDeactivate = false
         p.isMovable = false
         p.becomesKeyOnlyIfNeeded = true
-        let host = NSHostingView(rootView: JarvisRoot(m: m, act: { [weak self] a in self?.act(a) }))
-        host.frame = NSRect(origin: .zero, size: JarvisPanel.size)
+        let host = NSHostingView(rootView: FarolRoot(m: m, act: { [weak self] a in self?.act(a) }))
+        host.frame = NSRect(origin: .zero, size: FarolPanel.size)
         p.contentView = host
         panel = p
     }
@@ -1727,8 +1727,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
         let f = screen.frame
         let notch = screen.safeAreaInsets.top
-        let top = notch > 0 ? f.maxY - notch + 6 : f.maxY + 4   // +10: o padding de cima do JarvisRoot (halo)
-        p.setFrameOrigin(NSPoint(x: f.midX - JarvisPanel.size.width / 2, y: top - JarvisPanel.size.height))
+        let top = notch > 0 ? f.maxY - notch + 6 : f.maxY + 4   // +10: o padding de cima do FarolRoot (halo)
+        p.setFrameOrigin(NSPoint(x: f.midX - FarolPanel.size.width / 2, y: top - FarolPanel.size.height))
     }
 
     /// Fora da pílula os cliques passam para o que está por baixo.
@@ -1767,11 +1767,11 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         conversing = false
         m.inCall = false
         m.muted = false
-        JarvisWake.shared.drop()   // uma frase que a palavra «Jarvis» ainda estava a apanhar: fica por mandar
+        FarolWake.shared.drop()   // uma frase que a palavra «Farol» ainda estava a apanhar: fica por mandar
         stopAll()
-        JarvisHands.shared.stop()   // fechar a pílula (Esc, ×) também pára a página que descia sozinha
-        JarvisJob.shared.end()      // e a tarefa de vários passos
-        JarvisRing.shared.hide()
+        FarolHands.shared.stop()   // fechar a pílula (Esc, ×) também pára a página que descia sozinha
+        FarolJob.shared.end()      // e a tarefa de vários passos
+        FarolRing.shared.hide()
         m.status = ""
         hideLater?.cancel()
         grabEsc(false)
@@ -1779,7 +1779,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         guard let p = panel, p.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; p.animator().alphaValue = 0 }, completionHandler: {
             if p.alphaValue < 0.01 { p.orderOut(nil); self.m.card = nil; self.m.say = ""; self.m.light.visible = false }
-            JarvisWake.shared.resume()
+            FarolWake.shared.resume()
         })
     }
 
@@ -1851,7 +1851,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     /// O que ele pediu no telemóvel para fazer aqui (música, volume, apps…).
     func pollQueue() {
         guard token != nil else { return }
-        call("api/jarvis/queue", nil, timeout: 5, again: false) { [weak self] res in
+        call("api/farol/queue", nil, timeout: 5, again: false) { [weak self] res in
             for a in res?["actions"] as? [[String: Any]] ?? [] { _ = self?.run(a) }
         }
     }
@@ -1948,7 +1948,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             phoneCall(a["via"] as? String ?? "", a["phone"] as? String ?? "", a["name"] as? String ?? "")
         case "skip_ad":
             hands.skipAd()
-        // Skydive (jarvis_sky.swift)
+        // Skydive (farol_sky.swift)
         case "look":
             look(a)
         case "shot":
@@ -1959,12 +1959,12 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             guard trusted() else { return handsOff }
             mailSend()
         case "event", "move_event", "delete_event":
-            JarvisCalendar.shared.run(a) { [weak self] ok, t in self?.handsReport(ok, t) }
+            FarolCalendar.shared.run(a) { [weak self] ok, t in self?.handsReport(ok, t) }
         case "point":
             point(a)
         case "speed":
             let pace = a["pace"] as? String ?? ""
-            UserDefaults.standard.set(["slow", "fast"].contains(pace) ? pace : "", forKey: "jarvisPace")
+            UserDefaults.standard.set(["slow", "fast"].contains(pace) ? pace : "", forKey: "farolPace")
         case "tricks":
             setSounds(a["sounds"] as? [String] ?? [])
         default:
@@ -1975,9 +1975,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
     func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
 
-    var hands: JarvisHands { JarvisHands.shared }
+    var hands: FarolHands { FarolHands.shared }
 
-    /// Rato, teclado e ler o ecrã precisam da Acessibilidade. Sem ela, o macOS mostra o pedido uma vez (e o Jarvis diz onde se liga).
+    /// Rato, teclado e ler o ecrã precisam da Acessibilidade. Sem ela, o macOS mostra o pedido uma vez (e o Farol diz onde se liga).
     var askedTrust = false
     func trusted() -> Bool {
         if AXIsProcessTrusted() { return true }
@@ -1985,7 +1985,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             askedTrust = true
             let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
             _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-            jlog("mãos: sem Acessibilidade, pedi")
+            flog("mãos: sem Acessibilidade, pedi")
         }
         return false
     }
@@ -2049,7 +2049,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             if f.count > 4, let u = URL(string: f[4]), let d = try? Data(contentsOf: u) { img = NSImage(data: d) }
             DispatchQueue.main.async {
                 self.playing = "\(f[0]) — \(f[1])"
-                var c = JCard(kind: "nowplaying")
+                var c = FCard(kind: "nowplaying")
                 c.title = f[0]; c.sub = f[1]; c.position = num(f[2]); c.duration = dur; c.art = img
                 self.m.card = c
                 self.m.phase = .answer
@@ -2129,9 +2129,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
     }
 
     // MARK: ligar e iMessage (15 Dez)
-    // David: «liga ao Marco pelo FaceTime» e o Jarvis dizia que não percebia. Agora o Hub percebe a ordem sem IA, pergunta
+    // David: «liga ao Marco pelo FaceTime» e o Farol dizia que não percebia. Agora o Hub percebe a ordem sem IA, pergunta
     // «Qual Marco?» e «Como ligo?» quando há dúvida, e aqui faz-se a chamada a sério: o macOS pergunta «Ligar?» num aviso
-    // antes de cada chamada FaceTime ou pelo iPhone, e o Jarvis carrega nesse botão sozinho (precisa da Acessibilidade).
+    // antes de cada chamada FaceTime ou pelo iPhone, e o Farol carrega nesse botão sozinho (precisa da Acessibilidade).
     // No WhatsApp abre a conversa e carrega no botão da chamada. Conta sempre a verdade: se não carregou, diz.
 
     func phoneCall(_ via: String, _ phone: String, _ name: String) {
@@ -2215,7 +2215,7 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
                 if out == "ok" {
                     self.handsReport(true, "Mandei a mensagem a \(first) por iMessage.")
                 } else {
-                    jlog("imessage: \(out.prefix(160))")
+                    flog("imessage: \(out.prefix(160))")
                     self.m.card?.ok = false
                     self.m.card?.title = "não foi"
                     let why = out.contains("-1743") || out.lowercased().contains("not allowed") || out.lowercased().contains("não tem permissão")
@@ -2227,19 +2227,19 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
         }
     }
 
-    // MARK: contactos do WhatsApp (ficam neste Mac: ~/.team-agent/jarvis, nunca na base de dados nem na nuvem)
+    // MARK: contactos do WhatsApp (ficam neste Mac: ~/.team-agent/farol, nunca na base de dados nem na nuvem)
 
     func syncContacts() {
         background {
             guard let rows = self.readWhatsApp(), !rows.isEmpty else { return }
-            DispatchQueue.main.async { self.call("api/jarvis/contacts", ["contacts": rows], timeout: 30) { _ in } }
+            DispatchQueue.main.async { self.call("api/farol/contacts", ["contacts": rows], timeout: 30) { _ in } }
         }
     }
 
     func readWhatsApp() -> [[String: Any]]? {
         let fm = FileManager.default
         let wa = NSHomeDirectory() + "/Library/Group Containers/group.net.whatsapp.WhatsApp.shared"
-        let tmp = NSTemporaryDirectory() + "jarvis-wa-\(UUID().uuidString)"
+        let tmp = NSTemporaryDirectory() + "farol-wa-\(UUID().uuidString)"
         guard (try? fm.createDirectory(atPath: tmp, withIntermediateDirectories: true)) != nil else { return nil }
         defer { try? fm.removeItem(atPath: tmp) }
         for db in ["ContactsV2.sqlite", "ChatStorage.sqlite"] {      // cópia: nunca mexer na base do WhatsApp
@@ -2299,9 +2299,9 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
 
 // MARK: - ajudantes
 
-/// Diário curto do Jarvis (~/.team-agent/jarvis/jarvis.log), para perceber o que correu mal sem abrir nada.
-func jlog(_ line: String) {
-    let path = NSHomeDirectory() + "/.team-agent/jarvis/jarvis.log"
+/// Diário curto do Farol (~/.team-agent/farol/farol.log), para perceber o que correu mal sem abrir nada.
+func flog(_ line: String) {
+    let path = NSHomeDirectory() + "/.team-agent/farol/farol.log"
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     let stamp = f.string(from: Date())

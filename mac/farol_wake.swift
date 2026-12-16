@@ -2,21 +2,21 @@ import AVFoundation
 import Cocoa
 import Speech
 
-// MARK: - «Jarvis»: a palavra que o acorda (14 dez, David: «para ativá-lo... ou dizer a palavra Jarvis»)
+// MARK: - «Farol»: a palavra que o acorda (14 dez, David: «para ativá-lo... ou dizer a palavra Farol»)
 //
-// O microfone fica sempre aberto enquanto o Jarvis está fechado (por isso o ponto laranja do macOS fica aceso).
+// O microfone fica sempre aberto enquanto o Farol está fechado (por isso o ponto laranja do macOS fica aceso).
 // Para gastar pouco, o reconhecimento de fala só corre quando há voz: o tap mede o volume e, acima do ruído de fundo,
 // abre um pedido ao SFSpeechRecognizer **no próprio Mac** (nunca no servidor da Apple), com o meio segundo de antes.
-// Ao ouvir «Jarvis» abre a pílula a ouvir. Com a pílula aberta (o Jarvis a ouvir ou a falar) isto está parado,
-// para ele não se ouvir a si próprio: o `Jarvis.show()` chama `pause()` e o `close()` chama `resume()`.
-// Ligar/desligar: menu da estrela, «Acordar com a palavra Jarvis» (UserDefaults `jarvisWake`, ligado por omissão).
+// Ao ouvir «Farol» abre a pílula a ouvir. Com a pílula aberta (o Farol a ouvir ou a falar) isto está parado,
+// para ele não se ouvir a si próprio: o `Farol.show()` chama `pause()` e o `close()` chama `resume()`.
+// Ligar/desligar: menu da estrela, «Acordar com a palavra Farol» (UserDefaults `farolWake`, ligado por omissão).
 
-final class JarvisWake {
-    static let shared = JarvisWake()
+final class FarolWake {
+    static let shared = FarolWake()
 
     let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "pt-PT"))
     private var engine = AVAudioEngine()
-    private let q = DispatchQueue(label: "pt.amg.jarvis.wake")
+    private let q = DispatchQueue(label: "pt.amg.farol.wake")
     private var tapped = false
     private var listening = false          // o motor está a correr
 
@@ -38,15 +38,15 @@ final class JarvisWake {
     private var restartLater: DispatchWorkItem?
 
     var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: "jarvisWake") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "jarvisWake"); pause(); resume() }   // desligado, ainda ouve os sons dos truques
+        get { UserDefaults.standard.object(forKey: "farolWake") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "farolWake"); pause(); resume() }   // desligado, ainda ouve os sons dos truques
     }
 
     init() {
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] n in
             // mudou o microfone (AirPods, outro ecrã): volta a abrir com o formato novo
             guard let self, (n.object as? AVAudioEngine) === self.engine, self.listening else { return }
-            jlog("wake: o microfone mudou, recomeço")
+            flog("wake: o microfone mudou, recomeço")
             self.pause()
             self.later(1.0)
         }
@@ -56,14 +56,14 @@ final class JarvisWake {
     func resume() {
         dispatchPrecondition(condition: .onQueue(.main))
         restartLater?.cancel()
-        // a palavra «Jarvis», os sons dos truques (estalar os dedos…), ou os dois
-        let sounds = !JarvisSounds.shared.wanted.isEmpty
-        guard enabled || sounds, !listening, !Jarvis.shared.isOpen else { jlog("wake: não começo (ligado=\(enabled) sons=\(sounds) já=\(listening) aberto=\(Jarvis.shared.isOpen))"); return }
+        // a palavra «Farol», os sons dos truques (estalar os dedos…), ou os dois
+        let sounds = !FarolSounds.shared.wanted.isEmpty
+        guard enabled || sounds, !listening, !Farol.shared.isOpen else { flog("wake: não começo (ligado=\(enabled) sons=\(sounds) já=\(listening) aberto=\(Farol.shared.isOpen))"); return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
               !enabled || SFSpeechRecognizer.authorizationStatus() == .authorized else {
             // ainda sem autorização: pede-a uma vez (o mesmo pedido do ⌥J) e volta a tentar
             if enabled {
-                Jarvis.shared.allowed { [weak self] ok, _ in if ok { self?.resume() } else { jlog("wake: sem autorização") } }
+                Farol.shared.allowed { [weak self] ok, _ in if ok { self?.resume() } else { flog("wake: sem autorização") } }
             } else {
                 AVCaptureDevice.requestAccess(for: .audio) { [weak self] ok in DispatchQueue.main.async { if ok { self?.resume() } } }
             }
@@ -71,7 +71,7 @@ final class JarvisWake {
         }
         var wake = enabled
         if wake, recognizer?.supportsOnDeviceRecognition != true {
-            jlog("wake: o reconhecimento pt-PT no Mac não está disponível; a palavra fica desligada")
+            flog("wake: o reconhecimento pt-PT no Mac não está disponível; a palavra fica desligada")
             guard sounds else { return }
             wake = false
         }
@@ -79,9 +79,9 @@ final class JarvisWake {
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { later(5); return }
-        let feed = JarvisSounds.shared.feeder(format)
+        let feed = FarolSounds.shared.feeder(format)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buf, _ in
-            guard let self, let copy = buf.jCopy() else { return }
+            guard let self, let copy = buf.fCopy() else { return }
             feed?(copy)
             guard wake else { return }
             let rms = buf.jRMS()
@@ -92,9 +92,9 @@ final class JarvisWake {
         do {
             try engine.start()
             listening = true
-            jlog("wake: à escuta de \(wake ? "«Jarvis»" : "") \(feed != nil ? "sons \(JarvisSounds.shared.wanted.sorted())" : "") (\(Int(format.sampleRate)) Hz)")
+            flog("wake: à escuta de \(wake ? "«Farol»" : "") \(feed != nil ? "sons \(FarolSounds.shared.wanted.sorted())" : "") (\(Int(format.sampleRate)) Hz)")
         } catch {
-            jlog("wake: microfone \(error.localizedDescription)")
+            flog("wake: microfone \(error.localizedDescription)")
             stopEngine()
             later(10)
         }
@@ -106,7 +106,7 @@ final class JarvisWake {
         restartLater?.cancel()
         if capturing {   // o microfone foi-se a meio da frase: o ouvido da pílula continua a ouvir
             capturing = false
-            DispatchQueue.main.async { Jarvis.shared.listen(fresh: true) }
+            DispatchQueue.main.async { Farol.shared.listen(fresh: true) }
         }
         guard listening || tapped else { return }
         stopEngine()
@@ -136,10 +136,10 @@ final class JarvisWake {
             let now = Date()
             if named {
                 // 16 Dez, David: «às vezes quero dizer alguma coisa e ele pára de me ouvir a meio», e depois «que responda
-                // logo quando eu acabar a frase». Depois do nome, a frase vai até ele se calar (Jarvis.endOfTurn: 0,8 s a
+                // logo quando eu acabar a frase». Depois do nome, a frase vai até ele se calar (Farol.endOfTurn: 0,8 s a
                 // 2,2 s), 30 s no máximo; se afinal continuar, a pílula ainda o ouve enquanto pensa e junta o resto.
                 let quiet = now.timeIntervalSince(Swift.max(lastVoice, lastChange))
-                if quiet > Jarvis.endOfTurn(latest) || now.timeIntervalSince(began) > 30 { finish() }
+                if quiet > Farol.endOfTurn(latest) || now.timeIntervalSince(began) > 30 { finish() }
             } else if now.timeIntervalSince(lastVoice) > 1.1 || now.timeIntervalSince(began) > 8 {
                 endTask()
             }
@@ -156,7 +156,7 @@ final class JarvisWake {
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
         r.requiresOnDeviceRecognition = true
-        r.contextualStrings = ["Jarvis"]
+        r.contextualStrings = ["Farol"]
         r.taskHint = .search
         ring.forEach { r.append($0) }
         ring.removeAll()
@@ -172,16 +172,16 @@ final class JarvisWake {
             self.q.async {
                 guard self.request === r, !self.fired else { return }
                 if !self.named {
-                    guard JarvisWake.heardName(text) else { return }
+                    guard FarolWake.heardName(text) else { return }
                     self.named = true
                     DispatchQueue.main.async { self.wake() }
                 }
                 if text != self.latest { self.latest = text; self.lastChange = Date() }
-                let rest = JarvisWake.afterName(text)
+                let rest = FarolWake.afterName(text)
                 DispatchQueue.main.async {
-                    // «Jarvis, para» enquanto a página desce sozinha: pára já
-                    if JarvisHands.shared.scrolling && JarvisHands.isStop(rest) { self.q.async { self.finish() }; return }
-                    if self.capturing { Jarvis.shared.wakeHeard(rest) }
+                    // «Farol, para» enquanto a página desce sozinha: pára já
+                    if FarolHands.shared.scrolling && FarolHands.isStop(rest) { self.q.async { self.finish() }; return }
+                    if self.capturing { Farol.shared.wakeHeard(rest) }
                 }
             }
         }
@@ -209,14 +209,14 @@ final class JarvisWake {
     /// O nome acabou de se ouvir: a pílula abre a ouvir e mostra a frase enquanto ele a diz (o microfone continua aqui,
     /// sem cortes); o ecrã começa a ler-se para o pedido.
     private func wake() {
-        guard enabled, !Jarvis.shared.isOpen, Date().timeIntervalSince(lastFire) > 2 else {
+        guard enabled, !Farol.shared.isOpen, Date().timeIntervalSince(lastFire) > 2 else {
             q.async { self.fired = true; self.endTask() }
             return
         }
         capturing = true
         NSSound(named: "Tink")?.play()
-        Jarvis.shared.wakeOpened()
-        JarvisHands.shared.screen(fresh: 1.5) { _ in }
+        Farol.shared.wakeOpened()
+        FarolHands.shared.screen(fresh: 1.5) { _ in }
     }
 
     /// A pílula fechou (×, Esc) ou ele carregou em ⌥J enquanto a frase se apanhava: esquece-a, não a manda.
@@ -232,17 +232,17 @@ final class JarvisWake {
         capturing = false
         guard enabled else { return }
         lastFire = Date()
-        jlog("wake: ouvi «\(text.prefix(40))»")
-        // «Jarvis, que tempo faz?» dito de uma vez: pergunta logo; só «Jarvis»: abre a ouvir
-        let rest = JarvisWake.afterName(text)
-        // «Jarvis, para» enquanto a página desce sozinha: pára já, sem ir ao Hub
-        if JarvisHands.shared.scrolling && JarvisHands.isStop(rest) { Jarvis.shared.stopScroll(); return }
-        // «Jarvis, abre o YouTube»: pergunta logo (a partir de 2 palavras); só «Jarvis»: abre a ouvir
-        if rest.split(separator: " ").count >= 2 { Jarvis.shared.ask(rest, byVoice: true) } else { Jarvis.shared.listen(fresh: true) }
+        flog("wake: ouvi «\(text.prefix(40))»")
+        // «Farol, que tempo faz?» dito de uma vez: pergunta logo; só «Farol»: abre a ouvir
+        let rest = FarolWake.afterName(text)
+        // «Farol, para» enquanto a página desce sozinha: pára já, sem ir ao Hub
+        if FarolHands.shared.scrolling && FarolHands.isStop(rest) { Farol.shared.stopScroll(); return }
+        // «Farol, abre o YouTube»: pergunta logo (a partir de 2 palavras); só «Farol»: abre a ouvir
+        if rest.split(separator: " ").count >= 2 { Farol.shared.ask(rest, byVoice: true) } else { Farol.shared.listen(fresh: true) }
     }
 
-    /// O reconhecimento em português escreve o nome de várias maneiras: Jarvis, Jarves, Jarbas, Djarvis, Charvis…
-    static let name = try! NSRegularExpression(pattern: "(^|[^a-z])(d?j|ch|g|y)[aeo]r[vb][aeiy]s([^a-z]|$)")
+    /// O reconhecimento em português escreve o nome de várias maneiras: Farol, Faról, Farou, Farole… (sem «Faro», que é a cidade)
+    static let name = try! NSRegularExpression(pattern: "(^|[^a-z])far(ol|olh?e|ou|oll)([^a-z]|$)")
 
     static func fold(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_PT")).lowercased()
@@ -266,7 +266,7 @@ final class JarvisWake {
 
 extension AVAudioPCMBuffer {
     /// Cópia do bloco (o tap reutiliza o buffer depois de devolver).
-    func jCopy() -> AVAudioPCMBuffer? {
+    func fCopy() -> AVAudioPCMBuffer? {
         guard let c = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frameLength) else { return nil }
         c.frameLength = frameLength
         let n = Int(frameLength)
@@ -289,7 +289,7 @@ extension AVAudioPCMBuffer {
     }
 
     /// O tom da voz em Hz (autocorrelação normalizada, 75–400 Hz), ou nil se não for voz clara.
-    func jPitch() -> Float? {
+    func fPitch() -> Float? {
         guard let ch = floatChannelData?[0] else { return nil }
         let n = Int(frameLength)
         let sr = Float(format.sampleRate)

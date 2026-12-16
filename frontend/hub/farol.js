@@ -1,7 +1,7 @@
-// O Jarvis no telemóvel (14 dez 2026, David: «tudo interligado: o meu PC, o meu telemóvel e tudo o que eu pedir ao Jarvis»).
-// The same Jarvis as the pill on the Mac (mac/jarvis.swift, routers/jarvis.py), the same brain and the same history: the
-// big button records, Whisper on the Mac writes it down (/api/cerebro/voice), the brain answers (/api/jarvis/ask with
-// device "phone") and Duarte reads it (/api/jarvis/voice). What only the Mac can do (music, volume, timers, reminders) waits
+// O Farol no telemóvel (14 dez 2026, David: «tudo interligado: o meu PC, o meu telemóvel e tudo o que eu pedir ao Farol»).
+// The same Farol as the pill on the Mac (mac/farol.swift, routers/farol.py), the same brain and the same history: the
+// big button records, Whisper on the Mac writes it down (/api/cerebro/voice), the brain answers (/api/farol/ask with
+// device "phone") and Duarte reads it (/api/farol/voice). What only the Mac can do (music, volume, timers, reminders) waits
 // in the Mac's queue; a link, a search, a page of the Hub or a WhatsApp ready to send become a button here, one tap away.
 // The glass is the widget's (window.py clear_glass): dark tint, white gradient, the top sheen and the bright top rim.
 (function () {
@@ -28,7 +28,7 @@
   };
   // the Mac's SF Symbols on the cards (the ways to call), as the page's own glyphs
   const SYMBOL = { "video.fill": "video", "phone.fill": "phone", "iphone": "iphone", "bubble.left.fill": "chat" };
-  const svg = (name, cls = "") => `<svg class="jv-g ${cls}" viewBox="0 0 24 24">${GLYPH[name] || ""}</svg>`;
+  const svg = (name, cls = "") => `<svg class="fr-g ${cls}" viewBox="0 0 24 24">${GLYPH[name] || ""}</svg>`;
 
   /* ---------- talking to the Hub: never through the offline outbox (a «sim» replayed later would send a message) ---------- */
   async function post(path, body, raw = false, again = true) {
@@ -40,56 +40,56 @@
 
   /* ---------- the page ---------- */
   function shell() {
-    return `${ui.head("", t("Jarvis"), t("Carrega e fala. Ele faz o que pedes e pergunta quando tiver dúvidas."),
-      `<button class="btn quiet sm" data-jv-forget>${esc(t("Nova conversa"))}</button>`)}
-      <section class="jv-stage jv-glass" id="jv-stage" data-phase="idle">
-        <div class="jv-face"><i></i><i></i></div>
-        <div class="jv-said" id="jv-said"></div>
-        <p class="jv-say" id="jv-say" aria-live="polite">${esc(t(PHASE.idle))}</p>
-        <div class="jv-card" id="jv-card"></div>
-        <button class="jv-talk" id="jv-talk" type="button" aria-label="${esc(t("Falar com o Jarvis"))}">${svg("mic")}</button>
-        <form class="jv-type jv-glass" id="jv-type" autocomplete="off">
-          <input id="jv-q" type="text" enterkeyhint="send" placeholder="${esc(t("Ou escreve aqui…"))}" aria-label="${esc(t("Pedido ao Jarvis"))}">
-          <label class="jv-cam" id="jv-cam" aria-label="${esc(t("Mostrar uma foto ao Jarvis"))}">${svg("camera")}<input id="jv-photo" type="file" accept="image/*" capture="environment" hidden></label>
+    return `${ui.head("", t("Farol"), t("Carrega e fala. Ele faz o que pedes e pergunta quando tiver dúvidas."),
+      `<button class="btn quiet sm" data-fr-forget>${esc(t("Nova conversa"))}</button>`)}
+      <section class="fr-stage fr-glass" id="fr-stage" data-phase="idle">
+        <div class="fr-face"><i></i><i></i></div>
+        <div class="fr-said" id="fr-said"></div>
+        <p class="fr-say" id="fr-say" aria-live="polite">${esc(t(PHASE.idle))}</p>
+        <div class="fr-card" id="fr-card"></div>
+        <button class="fr-talk" id="fr-talk" type="button" aria-label="${esc(t("Falar com o Farol"))}">${svg("mic")}</button>
+        <form class="fr-type fr-glass" id="fr-type" autocomplete="off">
+          <input id="fr-q" type="text" enterkeyhint="send" placeholder="${esc(t("Ou escreve aqui…"))}" aria-label="${esc(t("Pedido ao Farol"))}">
+          <label class="fr-cam" id="fr-cam" aria-label="${esc(t("Mostrar uma foto ao Farol"))}">${svg("camera")}<input id="fr-photo" type="file" accept="image/*" capture="environment" hidden></label>
           <button type="submit" aria-label="${esc(t("Enviar"))}">${svg("send")}</button>
         </form>
       </section>
-      ${ui.sec("Conversa", `<span class="jv-note">${esc(t("Mac e telemóvel, a mesma"))}</span>`)}
-      <div class="jv-log" id="jv-log">${ui.skeleton(3)}</div>`;
+      ${ui.sec("Conversa", `<span class="fr-note">${esc(t("Mac e telemóvel, a mesma"))}</span>`)}
+      <div class="fr-log" id="fr-log">${ui.skeleton(3)}</div>`;
   }
 
   function phase(p, text) {
     st.phase = p;
-    const stage = $j("jv-stage"); if (!stage) return;
+    const stage = $j("fr-stage"); if (!stage) return;
     stage.dataset.phase = p;
-    $j("jv-talk").innerHTML = svg(p === "listening" || p === "speaking" ? "stop" : "mic");
-    if (text != null || PHASE[p]) paint($j("jv-say"), esc(text != null ? text : t(PHASE[p])));
+    $j("fr-talk").innerHTML = svg(p === "listening" || p === "speaking" ? "stop" : "mic");
+    if (text != null || PHASE[p]) paint($j("fr-say"), esc(text != null ? text : t(PHASE[p])));
   }
 
   function paintCard() {
-    const c = st.card, el = $j("jv-card"); if (!el) return;
-    const links = st.links.map((l) => `<a class="jv-link jv-glass" href="${esc(l.href)}" ${/^https?:/.test(l.href) ? 'target="_blank" rel="noopener"' : ""}>${svg(l.icon || "link")}<span>${esc(l.label)}</span></a>`).join("");
+    const c = st.card, el = $j("fr-card"); if (!el) return;
+    const links = st.links.map((l) => `<a class="fr-link fr-glass" href="${esc(l.href)}" ${/^https?:/.test(l.href) ? 'target="_blank" rel="noopener"' : ""}>${svg(l.icon || "link")}<span>${esc(l.label)}</span></a>`).join("");
     if (!c) { paint(el, links); return; }
     const face = (p) => p.photo ? `<img src="${esc(p.photo)}" alt="">` : p.icon ? `<b>${svg(SYMBOL[p.icon] || "chat")}</b>` : `<b>${esc((p.name || "?").slice(0, 1))}</b>`;
-    const who = (p) => `<span class="jv-who">${face(p)}<span><strong>${esc(p.name || "")}</strong>${p.sub ? `<small>${esc(p.sub)}</small>` : ""}</span></span>`;
-    const head = (title) => `<div class="jv-ch">${svg(c.kind === "weather" ? "place" : c.app === "call" ? "phone" : c.app === "ask" ? "ask" : "chat", "jv-app")}<span>${esc(title || "")}</span></div>`;
+    const who = (p) => `<span class="fr-who">${face(p)}<span><strong>${esc(p.name || "")}</strong>${p.sub ? `<small>${esc(p.sub)}</small>` : ""}</span></span>`;
+    const head = (title) => `<div class="fr-ch">${svg(c.kind === "weather" ? "place" : c.app === "call" ? "phone" : c.app === "ask" ? "ask" : "chat", "fr-app")}<span>${esc(title || "")}</span></div>`;
     let html = "";
     if (c.kind === "weather") {
       const sky = c.code >= 51 ? "rain" : SKY[c.code] || "cloud";
-      html = `${head(c.title)}<div class="jv-wx">${svg(sky, "jv-sky")}<div><b>${esc(c.now ?? "–")}°</b><small>${esc(c.sky || "")}</small></div>
-        <div class="jv-wx-r"><span>↑ ${esc(c.max)}°  ↓ ${esc(c.min)}°</span><em>${esc(t("chuva"))} ${esc(c.rain)}%</em></div></div>`;
+      html = `${head(c.title)}<div class="fr-wx">${svg(sky, "fr-sky")}<div><b>${esc(c.now ?? "–")}°</b><small>${esc(c.sky || "")}</small></div>
+        <div class="fr-wx-r"><span>↑ ${esc(c.max)}°  ↓ ${esc(c.min)}°</span><em>${esc(t("chuva"))} ${esc(c.rain)}%</em></div></div>`;
     } else if (c.kind === "choose") {
-      html = `${head(c.title)}${c.contact ? who(c.contact) : ""}${(c.options || []).map((o, i) => `<button class="jv-row jv-glass" data-pick="${i}">${who(o)}<span class="jv-chev">›</span></button>`).join("")}`;
+      html = `${head(c.title)}${c.contact ? who(c.contact) : ""}${(c.options || []).map((o, i) => `<button class="fr-row fr-glass" data-pick="${i}">${who(o)}<span class="fr-chev">›</span></button>`).join("")}`;
     } else if (c.kind === "compose") {
-      html = `${head(c.title)}${c.contact ? who(c.contact) : ""}<p class="jv-hint">${esc(t("Diz a mensagem e eu escrevo-a bem."))}</p>`;
+      html = `${head(c.title)}${c.contact ? who(c.contact) : ""}<p class="fr-hint">${esc(t("Diz a mensagem e eu escrevo-a bem."))}</p>`;
     } else if (c.kind === "confirm") {
-      html = `${head(c.title)}${c.contact ? who(c.contact) : c.sub ? `<strong class="jv-sub">${esc(c.sub)}</strong>` : ""}
+      html = `${head(c.title)}${c.contact ? who(c.contact) : c.sub ? `<strong class="fr-sub">${esc(c.sub)}</strong>` : ""}
         ${c.text ? `<blockquote>${esc(c.text)}</blockquote>` : ""}
-        <div class="jv-yn"><button class="jv-no jv-glass" data-pick="0">${esc(t("Não"))}</button><button class="jv-yes" data-pick="1">${esc(t("Sim"))}</button></div>`;
+        <div class="fr-yn"><button class="fr-no fr-glass" data-pick="0">${esc(t("Não"))}</button><button class="fr-yes" data-pick="1">${esc(t("Sim"))}</button></div>`;
     } else if (c.kind === "sent") {
-      html = `${head(c.title)}<p class="jv-done ${c.ok === false ? "bad" : "ok"}">${esc(c.text || "")}${c.sub ? ` · ${esc(c.sub)}` : ""}</p>`;
+      html = `${head(c.title)}<p class="fr-done ${c.ok === false ? "bad" : "ok"}">${esc(c.text || "")}${c.sub ? ` · ${esc(c.sub)}` : ""}</p>`;
     }
-    paint(el, html ? `<div class="jv-box jv-glass">${html}</div>${links}` : links);
+    paint(el, html ? `<div class="fr-box fr-glass">${html}</div>${links}` : links);
   }
 
   /* ---------- one turn ---------- */
@@ -109,13 +109,13 @@
     stopTalking();
     const mine = ++st.turn;
     st.heard = text || (image ? "📷" : pick == null ? "" : st.card?.kind === "choose" ? `o ${pick + 1}.º` : pick === 1 ? t("sim") : t("não"));
-    paint($j("jv-said"), st.heard ? `“${esc(st.heard)}”` : "");
+    paint($j("fr-said"), st.heard ? `“${esc(st.heard)}”` : "");
     if (pick == null && !["choose", "compose", "confirm"].includes(st.card?.kind)) st.card = null;
     st.links = []; paintCard();
     phase("thinking");
     let out;
     try {
-      const r = await post("/api/jarvis/ask", pick == null ? { text, device: "phone", ...(image ? { image } : {}) } : { text: "", pick, device: "phone" });
+      const r = await post("/api/farol/ask", pick == null ? { text, device: "phone", ...(image ? { image } : {}) } : { text: "", pick, device: "phone" });
       out = await r.json();
       if (!r.ok) throw new Error(out.detail || r.status);
     } catch (e) {
@@ -126,7 +126,7 @@
     if (mine !== st.turn) return;
     st.card = out.card || (["choose", "compose", "confirm"].includes(st.card?.kind) ? null : st.card);
     st.links = phoneActions(out.actions || []);
-    $j("jv-cam")?.classList.toggle("want", (out.actions || []).some((a) => a.type === "look"));   // «mostra-me»: the camera lights up
+    $j("fr-cam")?.classList.toggle("want", (out.actions || []).some((a) => a.type === "look"));   // «mostra-me»: the camera lights up
     paintCard();
     phase("speaking", out.say || t("Feito."));
     loadLog();
@@ -165,7 +165,7 @@
   async function speak(text, mine) {
     if (!text) return;
     try {
-      const r = await post("/api/jarvis/voice", { text });
+      const r = await post("/api/farol/voice", { text });
       if (!r.ok) throw new Error(r.status);
       const ctx = audio(), buf = await ctx.decodeAudioData(await r.arrayBuffer());
       if (mine !== st.turn) return;
@@ -193,7 +193,7 @@
   // the eyes follow the voice or the mic, only while one of them is live (nothing moves on a quiet page)
   function eyes(an, alive) {
     cancelAnimationFrame(st.raf);
-    const buf = new Uint8Array(an.fftSize), stage = $j("jv-stage");
+    const buf = new Uint8Array(an.fftSize), stage = $j("fr-stage");
     const tick = () => {
       if (!alive() || !stage?.isConnected) { stage?.style.setProperty("--lvl", 0); return; }
       an.getByteTimeDomainData(buf);
@@ -238,7 +238,7 @@
     };
     rec.start(250);
     phase("listening");
-    paint($j("jv-said"), "");
+    paint($j("fr-said"), "");
     eyes(an, () => st.rec === rec);
     const watch = () => {
       if (st.rec !== rec) return;
@@ -255,23 +255,23 @@
 
   /* ---------- the thread, the same on the Mac and here ---------- */
   async function loadLog() {
-    const el = $j("jv-log"); if (!el) return;
+    const el = $j("fr-log"); if (!el) return;
     try {
-      const d = await api("/api/jarvis/history");
+      const d = await api("/api/farol/history");
       const rows = (d.turns || []).slice(-16).reverse();   // the newest right under the button
-      paint(el, rows.length ? rows.map((r) => `<div class="jv-turn ${r.who === "eu" ? "me" : "him"}">
-          <div class="jv-turn-h"><b>${esc(r.who === "eu" ? t("Tu") : "Jarvis")}</b><span>${esc(r.device === "phone" ? t("telemóvel") : "Mac")} · ${esc(new Date((r.at || 0) * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }))}</span></div>
+      paint(el, rows.length ? rows.map((r) => `<div class="fr-turn ${r.who === "eu" ? "me" : "him"}">
+          <div class="fr-turn-h"><b>${esc(r.who === "eu" ? t("Tu") : "Farol")}</b><span>${esc(r.device === "phone" ? t("telemóvel") : "Mac")} · ${esc(new Date((r.at || 0) * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }))}</span></div>
           <p>${esc(r.text || "")}</p></div>`).join("")
-        : ui.empty("jarvis", "Ainda sem conversa", "O que disseres ao Jarvis aqui ou no Mac (⌥J) aparece nesta lista."));
+        : ui.empty("farol", "Ainda sem conversa", "O que disseres ao Farol aqui ou no Mac (⌥J) aparece nesta lista."));
     } catch (e) { paint(el, ui.error(e.message)); }
   }
 
-  HUB_VIEWS.jarvis = async function () {
-    $("view").innerHTML = `<div class="page jv-page">${shell()}</div>`;
+  HUB_VIEWS.farol = async function () {
+    $("view").innerHTML = `<div class="page fr-page">${shell()}</div>`;
     st.card = null; st.links = []; st.turn++;
-    const root = $("view").querySelector(".jv-page");
+    const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {
-      if (e.target.closest("#jv-talk")) {
+      if (e.target.closest("#fr-talk")) {
         audio();   // the tap unlocks the sound on iOS for the answer that comes later
         if (st.rec) { stopRec(); return; }
         if (st.phase === "speaking") { st.turn++; stopTalking(); phase("idle"); return; }
@@ -280,27 +280,27 @@
       }
       const p = e.target.closest("[data-pick]");
       if (p) { audio(); ask("", Number(p.dataset.pick)); return; }
-      if (e.target.closest("[data-jv-forget]")) {
-        st.turn++; stopRec(); stopTalking(); st.card = null; st.links = []; paintCard(); paint($j("jv-said"), ""); phase("idle");
-        try { await post("/api/jarvis/forget", {}); } catch (err) { /* the list says what is left */ }
+      if (e.target.closest("[data-fr-forget]")) {
+        st.turn++; stopRec(); stopTalking(); st.card = null; st.links = []; paintCard(); paint($j("fr-said"), ""); phase("idle");
+        try { await post("/api/farol/forget", {}); } catch (err) { /* the list says what is left */ }
         loadLog();
         return;
       }
       if (e.target.closest("[data-retry]")) loadLog();
     });
-    $j("jv-photo").addEventListener("change", async (e) => {
+    $j("fr-photo").addEventListener("change", async (e) => {
       const f = e.target.files?.[0]; e.target.value = "";
       if (!f) return;
       audio();
-      const q = $j("jv-q"), text = q.value.trim(); q.value = "";
+      const q = $j("fr-q"), text = q.value.trim(); q.value = "";
       phase("thinking", t("A olhar para a foto…"));
       let image;
       try { image = await photo(f); } catch (err) { phase("idle", t("Não consegui abrir essa foto.")); return; }
       ask(text || t("O que vês nesta foto?"), null, image);
     });
-    $j("jv-type").addEventListener("submit", (e) => {
+    $j("fr-type").addEventListener("submit", (e) => {
       e.preventDefault();
-      const q = $j("jv-q"), text = q.value.trim();
+      const q = $j("fr-q"), text = q.value.trim();
       if (!text) return;
       audio(); q.value = ""; q.blur(); ask(text);
     });

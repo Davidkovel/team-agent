@@ -1,4 +1,4 @@
-"""O cérebro do Jarvis sempre quente.
+"""O cérebro do Farol sempre quente.
 
 16 Dez, David: «quero que seja tudo rápido... como se eu tivesse a ter uma conversa real com um agente profissional,
 com respostas rápidas e o pensamento dele rápido também».
@@ -68,7 +68,7 @@ async def _refill(key: tuple):
             _kill(old[0])
         _READY[key] = (p, time.monotonic())
     except Exception as e:
-        log.warning("jarvis mind: não arrancou o próximo: %s", e)
+        log.warning("farol mind: não arrancou o próximo: %s", e)
     finally:
         _SPAWNING.discard(key)
 
@@ -123,7 +123,7 @@ async def ask(system: str, prompt: str, model: str, workdir: Path, timeout: floa
                         try:
                             on_text(text)
                         except Exception as x:   # a voz adiantada nunca estraga a resposta
-                            log.warning("jarvis mind on_text: %s", x)
+                            log.warning("farol mind on_text: %s", x)
                 elif ev.get("type") == "message_start":
                     text = ""   # depois de uma ferramenta (Read das imagens) vem uma mensagem nova
             elif kind == "result":

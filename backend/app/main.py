@@ -141,7 +141,11 @@ async def lifespan(app: FastAPI):
     anunciando = asyncio.create_task(anuncios.loop()) if settings.sync else None  # Radar de Anúncios: volta a ligar o coletor se estava ligado
     angariando = asyncio.create_task(angariacao.loop()) if settings.sync else None  # Angariação: closes page visits, warms the CRM, alerts
     memeing = asyncio.create_task(memes_loop()) if settings.sync or os.environ.get("MEMES") == "1" else None  # Memecoins: os agentes que vigiam DEX e redes
+    # Farol: warns when a Claude session on this PC finishes, fails or needs its person
+    farol_watch = asyncio.create_task(farol.watch()) if settings.sync or os.environ.get("FAROL_WATCH") == "1" else None
     yield
+    if farol_watch:
+        farol_watch.cancel()
     if angariando:
         angariando.cancel()
     if memeing:

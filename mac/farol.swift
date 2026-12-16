@@ -1862,6 +1862,16 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     func run(_ a: [String: Any]) -> String? {
         let type = a["type"] as? String ?? ""
         switch type {
+        case "announce":   // uma sessão do Claude acabou, falhou ou precisa dele: a pílula (que não tira o teclado) diz
+            let text = a["text"] as? String ?? ""
+            if !text.isEmpty {
+                show()
+                m.card = nil
+                m.say = text
+                m.phase = .answer
+                speak(text, thenListen: m.inCall)
+                if !m.inCall { hide(after: 9) }
+            }
         case "music":
             return music(a["cmd"] as? String ?? "")
         case "play":

@@ -20,17 +20,19 @@ from datetime import datetime
 from urllib.parse import quote_plus
 
 import httpx
+from sqlalchemy import func, select
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import farol as F
+from .. import farol_claude as FC
 from .. import farol_mind as mind
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
 from . import office as office_router
-from .cerebro import PAGES, _context, _owner_login, brain_prompt, company, open_claude, plan, recall
+from .cerebro import PAGES, _context, _owner_login, brain_prompt, company, plan, recall
 from .local import only_local
 
 router = APIRouter(prefix="/api")
@@ -100,14 +102,18 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
   ligar a alguém: facetime é videochamada FaceTime, facetime_audio FaceTime só voz, phone chamada normal pelo iPhone,
   whatsapp chamada de voz do WhatsApp. Se ele não disse como, "via": "" e o Farol pergunta com opções. Encontrar o
   contacto e ligar é do Farol: nunca digas que não consegues ligar.
-- {{"type":"task","title":"frase curta do que vai ser feito","brief":"..."}}   trabalho a sério, feito por uma janela do
-  Claude Code no Mac dele (modelo Opus, com acesso ao Gmail, ao Chrome, ao Canva, ao Higgsfield, à loja Etsy, aos
-  ficheiros e às skills da empresa): responder a e-mails, fazer ou mudar um site, pesquisar a fundo, escrever, criar
-  imagens ou vídeos, programar, tratar da loja. O "brief" é completo e autossuficiente (a janela não ouve esta conversa):
-  o objetivo, para quem, o que já sabes, o estilo, onde guardar e como saber que está feito. E-mails: a janela prepara as
-  respostas e mostra-lhas antes de enviar, a menos que ele tenha dito claramente para enviar. Ponha em "say" o resumo do
-  que a janela vai fazer, terminado em pergunta para ele confirmar (ex.: «Ponho o Claude a responder aos três e-mails de
-  clientes de hoje, mostra-te antes de enviar. Arranco?»).
+- {{"type":"task","title":"frase curta","brief":"...","folder":"nome da pasta"}}   trabalho a sério, numa sessão NOVA do Claude
+  Code em segundo plano (sem janela). O "brief" é completo e autossuficiente (a sessão não ouve esta conversa): o que ele
+  quer, bem escrito, o que já sabes e como saber que está feito. "folder": uma das PASTAS da lista (o widget, o Hub e o
+  Farol são a team-agent). "say" fica vazio: o Farol diz o que aconteceu depois de ver a sessão arrancar.
+- {{"type":"tell","session":"o id entre parênteses retos","text":"o recado, bem escrito, na primeira pessoa dele"}}   leva um
+  recado ou uma resposta a uma sessão que já existe: «diz ao Claude que…», «continua», «responde-lhe que sim», «o outro».
+  Se o trabalho de que ele fala já tem uma sessão na lista, é "tell", não "task". "say" fica vazio.
+AS SESSÕES: a lista «SESSÕES DO CLAUDE CODE» é a única verdade sobre o que o Claude está a fazer. «Como é que isso vai?»,
+«como vai o widget?», «o que está à minha espera?» respondem-se só com "say", sem ações: uma ou duas frases sobre o estado
+e o resumo dessa sessão, sem código, sem caminhos, sem ler logs. Nunca digas que acabou se a lista diz que está a
+trabalhar. Se não há sessão sobre isso, di-lo. Se há duas possíveis, pergunta qual, com "options". Nunca aproves uma
+permissão nem escrevas uma palavra-passe por ele: diz-lhe que tem de ser ele.
 - {{"type":"note","title":"...","text":"..."}}   guardar na Memória pessoal dele no Hub («lembra-te que...», «toma nota»)
 - {{"type":"weather","day":0|1|2}}   previsão do tempo onde ele está (0 hoje, 1 amanhã); o Farol diz os números
 - {{"type":"lock"}}   bloquear o Mac
@@ -415,14 +421,9 @@ async def _do(user: User, p: dict) -> dict:
                 "actions": [{"type": kind, "phone": c["phone"], "text": p["text"], "name": c["name"]}],
                 "card": {"kind": "sent", "app": p["app"], "title": APP_NAME[p["app"]], "text": "A enviar", "contact": F.card_contact(c)}}
     if p["app"] == "task":
-        pl = plan(p["brief"])
-        job = time.strftime("%Y%m%d-%H%M%S-farol")
-        r = await asyncio.to_thread(open_claude, brain_prompt(p["brief"], pl), pl["folder"], job)
-        if not r.get("ok"):
-            return {"say": r.get("error") or "Não consegui abrir a janela do Claude.", "card": {"kind": "sent", "app": "task", "ok": False,
-                                                                                                "title": "Claude", "text": "Não arrancou"}}
-        return {"say": "Arranquei. Está a trabalhar numa janela do Claude no Mac; os passos aparecem no Cérebro.",
-                "card": {"kind": "sent", "app": "task", "title": "Claude", "text": p.get("title") or "A trabalhar", "sub": pl["label"]}}
+        return await _start(p.get("title") or p["brief"][:60], p["brief"], p.get("folder") or "")
+    if p["app"] == "tell":
+        return await _tell(p["session"], p["text"])
     if p["app"] == "delete_event":
         return {"say": "", "show": "🗑 A apagar", "actions": [p["action"]]}
     if p["app"] == "mail":   # Gmail's own «send» (⌘↩) in the message he just read
@@ -478,6 +479,48 @@ async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
     return None
 
 
+async def _start(title: str, brief: str, folder: str) -> dict:
+    """A new session in the background; what he hears is what was seen to happen."""
+    pl = plan(brief)
+    r = await asyncio.to_thread(FC.start, folder, title, brain_prompt(brief, pl))
+    if not r.get("ok"):
+        return {"say": r["error"], "card": {"kind": "sent", "app": "task", "ok": False, "title": "Claude", "text": "Não arrancou"}}
+    return {"say": f"O Claude já está nisso, na pasta {r['folder']}. Aviso-te quando acabar.",
+            "card": {"kind": "sent", "app": "task", "title": "Claude", "text": r["name"], "sub": r["folder"]}}
+
+
+async def _tell(key: str, text: str) -> dict:
+    r = await asyncio.to_thread(FC.send, key, text)
+    if r.get("ok"):
+        return {"say": f"Passei o recado a «{r['name']}».",
+                "card": {"kind": "sent", "app": "task", "title": "Claude", "text": text[:200], "sub": r["name"]}}
+    say = r.get("error") or "Não consegui entregar o recado."
+    if r.get("which"):
+        return {"say": f"Qual delas: {', '.join(r['which'])}?", "listen": True}
+    return {"say": say, "card": {"kind": "sent", "app": "task", "ok": False, "title": "Claude", "text": "Recado não entregue"}}
+
+
+async def watch():
+    """Every few seconds: a session that finished, failed or needs him is said by the Mac and kept in the conversation."""
+    while True:
+        await asyncio.sleep(5)
+        try:
+            lines = await asyncio.to_thread(FC.news)
+            if not lines:
+                continue
+            login = await _owner_login()
+            async with SessionLocal() as db:
+                user = (await db.execute(select(User).where(func.lower(User.username) == login))).scalar_one_or_none()
+            for line in lines:
+                QUEUE.append({"type": "announce", "text": line, "at": time.time()})
+                if user:
+                    remember(user, "", {"say": line}, "mac")
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("farol watch: %s", e)
+
+
 async def _finish(user: User, res: dict) -> dict:
     """The brain's (or a quick command's) actions made real here: the weather looked up, the contact found, the job
     and the message held until a yes, the note kept. What is left goes to the Mac or the phone."""
@@ -519,12 +562,28 @@ async def _finish(user: User, res: dict) -> dict:
         elif kind == "task":
             brief = str(a.get("brief") or "").strip()
             title = str(a.get("title") or brief[:80]).strip()
+            folder = str(a.get("folder") or "")
             if len(brief) < 10:
                 continue
-            _later(user, {"kind": "confirm", "app": "task", "title": title, "brief": brief})
-            out.update(say=out["say"] or f"Ponho o Claude a {title}. Arranco?", listen=True,
-                       card={"kind": "confirm", "app": "task", "title": "arranco?", "sub": title, "text": brief[:700],
-                             "yes": "Arranca", "no": "Não"})
+            if FC.risky(f"{res.get('heard', '')} {title}"):   # it would send, delete, publish, spend or push: his yes first
+                _later(user, {"kind": "confirm", "app": "task", "title": title, "brief": brief, "folder": folder})
+                out.update(say=f"Isto mexe em coisas que não se desfazem. Ponho o Claude a {title}?", listen=True,
+                           card={"kind": "confirm", "app": "task", "title": "arranco?", "sub": title, "text": brief[:700],
+                                 "yes": "Arranca", "no": "Não"})
+            else:
+                out.update(await _start(title, brief, folder))
+            break
+        elif kind == "tell":
+            key, text = str(a.get("session") or ""), " ".join(str(a.get("text") or "").split())
+            if not key or not text:
+                continue
+            if FC.risky(f"{res.get('heard', '')} {text}"):
+                _later(user, {"kind": "confirm", "app": "tell", "session": key, "text": text})
+                out.update(say=f"Digo-lhe: «{text}». Confirmas?", listen=True,
+                           card={"kind": "confirm", "app": "task", "title": "mando?", "sub": "Recado ao Claude", "text": text[:700],
+                                 "yes": "Manda", "no": "Não"})
+            else:
+                out.update(await _tell(key, text))
             break
         elif kind == "note":
             async with SessionLocal() as db:
@@ -685,6 +744,7 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     notes = await recall(db, user, text)
     context = _context(office, state, notes, user)
     await db.commit()   # the database is free while the brain thinks
+    context += "\n\n" + await asyncio.to_thread(FC.for_brain)
     where = "no telemóvel" if device == "phone" else "no Mac"
     n = len(F.load_contacts())
     seen = "\n".join(f"[{e['i']}] {e['r']}: {e['t']}" for e in screen or [])
@@ -759,7 +819,9 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
     quick = F.fast(text, here, last, PAGES, screen)
-    out = await _finish(user, quick if quick is not None else await _brain(user, db, text, device, here, screen))
+    res = quick if quick is not None else await _brain(user, db, text, device, here, screen)
+    res["heard"] = text   # his own words: what decides whether a job for Claude needs a «sim»
+    out = await _finish(user, res)
     if heard:
         out["said"] = heard
     return out

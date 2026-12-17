@@ -1097,6 +1097,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     /// Arranca com a app: contactos do WhatsApp para o Hub e o correio do telemóvel (o que o telemóvel manda fazer no Mac).
     func boot() {
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.shareCall() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
@@ -1166,6 +1167,25 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         flog("chamada: desligada (\(Int(Date().timeIntervalSince(m.callStart))) s)")
         NSSound(named: "Pop")?.play()
         close()
+    }
+
+    /// O que a barra de chamada do widget mostra (widget/team_widget/ui/call_bar.py): escrito quando muda, e de 3 em 3 s
+    /// enquanto há chamada, para o widget saber que a app continua viva.
+    var shared = ""
+    var sharedAt = Date.distantPast
+    func shareCall() {
+        let state: [String: Any] = ["inCall": m.inCall, "muted": m.muted, "phase": "\(m.phase)",
+                                    "heard": String(m.heard.suffix(160)), "say": String(m.say.prefix(160)),
+                                    "since": m.inCall ? Int(m.callStart.timeIntervalSince1970) : 0]
+        guard let d = try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys),
+              let line = String(data: d, encoding: .utf8),
+              line != shared || (m.inCall && Date().timeIntervalSince(sharedAt) > 3) else { return }
+        shared = line
+        sharedAt = Date()
+        var out = state
+        out["at"] = Int(sharedAt.timeIntervalSince1970)
+        let url = URL(fileURLWithPath: NSHomeDirectory() + "/.team-agent/farol/call.json")
+        try? (try? JSONSerialization.data(withJSONObject: out))?.write(to: url, options: .atomic)
     }
 
     func toggleMute() {

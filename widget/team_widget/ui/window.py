@@ -32,6 +32,7 @@ from ..api.agent_client import AgentClient
 from ..limits import claude_plan_usage, refresh_from_account
 from ..state.store import StateStore
 from . import badge, prefs
+from .call_bar import CallBar
 from .motion import clock
 from .notice import Notices, Presence
 from .photos import photos
@@ -2619,6 +2620,8 @@ class WidgetWindow(QWidget):
             b.clicked.connect(action)
             row.addWidget(b, 0, Qt.AlignTop)
         col.addWidget(bar)
+        if MAC:   # 17 Dec, Marco: the call with the Farol, on top (ui/call_bar.py)
+            col.addWidget(CallBar())
 
         self.hero = Hero()
         col.addWidget(self.hero)

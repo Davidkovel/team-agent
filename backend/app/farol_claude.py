@@ -58,6 +58,7 @@ def _json(path: Path, default):
 def clean(text: str, limit: int = 260) -> str:
     """What can be said aloud: no code, no markdown, no long paths, cut at a sentence."""
     t = re.sub(r"```.*?(```|$)", " ", str(text or ""), flags=re.S)
+    t = re.sub(r":?\s*(?:https?:/{1,2}|\blocalhost:)\S*[\w/]", "", t)   # an address read aloud is noise
     t = re.sub(r"(?:[\w.\-]*/){2,}([\w.\-]*)", lambda m: m.group(1) or m.group(0).rstrip("/").rsplit("/", 1)[-1], t)
     t = " ".join(re.sub(r"[`*#>|]+", "", t).split())
     if len(t) <= limit:
@@ -323,7 +324,9 @@ def news(rows: list[dict] | None = None, now: float | None = None) -> list[str]:
         if not before:
             continue
         was, since = before
-        tail = f" {s['summary']}" if s["summary"] else ""
+        # aloud it is one sentence: the rest he asks for
+        first = re.split(r"(?<=[.!?])\s", clean(s["summary"], 140))[0]
+        tail = f" {first}" if first else ""
         if s["state"] == "question":
             out.append(f"«{s['name']}» precisa de uma resposta.{tail}")
         elif s["state"] == "permission":

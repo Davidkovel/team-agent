@@ -78,3 +78,12 @@ def test_a_session_that_will_not_stop_gets_no_copy(monkeypatch):
     monkeypatch.setattr(FC.time, "sleep", lambda s: None)
     out = FC.send("aaaa1111", "continua")
     assert not out["ok"] and calls == ["stop"]
+
+
+def test_a_warning_is_one_short_sentence_without_addresses():
+    assert FC.clean("A app está aberta aqui: http://localhost:8799 Carrega em Entrar.") == "A app está aberta aqui Carrega em Entrar."
+    FC._seen.clear()
+    row = {"sid": "w1", "name": "widget", "state": "working", "farol": True, "summary": ""}
+    FC.news([row], now=1000)
+    said = FC.news([{**row, "state": "done", "summary": "Já está. Depois carrega em três botões e guarda o código."}], now=1100)
+    assert said == ["«widget» acabou. Já está."]

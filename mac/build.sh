@@ -23,6 +23,7 @@ cp build/icon_512.png  build/AppIcon.iconset/icon_256x256@2x.png
 cp build/icon_512.png  build/AppIcon.iconset/icon_512x512.png
 cp build/icon_1024.png build/AppIcon.iconset/icon_512x512@2x.png
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+cp ../widget/team_widget/assets/farol-idle-black.png "$APP/Contents/Resources/farol-robo.png"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

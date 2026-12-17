@@ -71,7 +71,7 @@ lazyView("fundednext", "hub/fundednext.js", "hub/fundednext.css"); // Painel Fun
 lazyView("reforco", "hub/reforco.js", "hub/reforco.css"); // Reforço na notícia: the Hub adds to the trader's news position on MT5 // Escritório de Robôs: the robots at their desks, the FundedNext accounts by API
 
 const HUB_ICONS = {
-  farol: '<path d="M9 9.5h6L17 21H7zM8.5 9.5h7M9.5 9.5V6.8L12 4.5l2.5 2.3v2.7M12 4.5V3M8 15.5h8M5 6.5 2.5 5.5M19 6.5l2.5-1"/>',   // the widget's Farol key (window.py)
+  farol: '<rect x="3.2" y="5.2" width="17.6" height="13.6" rx="4.4"/><path d="M9.4 10.2v3.6M14.6 10.2v3.6"/>',   // the widget's Farol key (window.py)
   cerebro: '<circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-60 12 12)"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 7 8.5 6 8.5-6"/>',
   folder: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',

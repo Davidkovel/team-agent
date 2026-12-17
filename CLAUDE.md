@@ -487,8 +487,10 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   (retoma as que ele abriu; às outras pela SendMessage) e avisa quando acabam, falham ou perguntam (`farol.watch`). Nunca
   responde a permissões; pede «sim» se o que ele disse envia, apaga, publica, gasta ou faz push.
 - **Teclado**: abrir apps, cliques e teclas esperam que ele pare de escrever (`holdBack` no `farol.swift`).
-- **Cara**: `frontend/hub/farol-bot.js` (SVG, estados idle/listen/think/talk/sleep/dizzy), página `farol.js` + `.css`.
-- **Verde**: `frontend/hub/farol-theme.css` (variáveis `--fr-*`, carrega em último).
+- **Cara**: a do robô do widget em cromado preto (`farol-*-black.png`, cópias em `frontend/assets/farol-*.png`), nunca outro
+  desenho; estados em `frontend/hub/farol-bot.js`, página `farol.js` + `.css`. **Sem verde**: preto, cromado e prata.
+- **Palavras dele**: o que dita fica como o disse (sem corretor); aos recados do Claude vão as palavras e, à parte, o que o
+  cérebro percebeu. Teste do ouvido: `~/.team-agent/farol/teste.wav` + `open agenteamg://farol-teste`.
 
 ### Mensagens (21 out, pedido do Marco)
 

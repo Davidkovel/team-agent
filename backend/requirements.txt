@@ -18,3 +18,5 @@ faster-whisper
 av<16
 Pillow>=10
 edge-tts>=7.0   # the Farol voice (pt-PT-DuarteNeural)
+# the Farol's ear on Apple Silicon (app/farol_ear.py); elsewhere it is not installed and the Mac keeps its own text
+mlx-whisper; sys_platform == "darwin" and platform_machine == "arm64"

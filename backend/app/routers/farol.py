@@ -23,12 +23,13 @@ from urllib.parse import quote_plus
 
 import httpx
 from sqlalchemy import func, select
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import farol as F
 from .. import farol_claude as FC
+from .. import farol_ear as ear
 from .. import farol_mind as mind
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
@@ -181,10 +182,11 @@ fazer uma coisa (não há ação para ela, não está no ecrã), di-lo clarament
 Se a resposta é só conversa ou conhecimento, "actions": [] e a resposta em "say". Para notícias, preços ou o que mudou
 hoje, usa "search" ou uma "task" de pesquisa."""
 
-WRITE = """Escreves uma mensagem de WhatsApp em nome do {name}, para {to}. Recebes o que ele ditou por voz (pode ter
-erros de reconhecimento). Devolves SÓ o texto final da mensagem, pronto a enviar: sem aspas, sem explicações. Na língua
-em que ele ditou (ou noutra, se ele o pedir), tom de conversa entre amigos, com pontuação certa. Se ele disse «pergunta-lhe
-se...» ou «diz-lhe que...», escreve a frase direta, como ele a escreveria."""
+WRITE = """Passas para texto uma mensagem de WhatsApp que o {name} ditou por voz, para {to}. NÃO és um corretor: ficam as
+palavras dele, pela ordem dele, com o calão, as repetições e o jeito de falar. Não melhoras, não encurtas, não trocas
+palavras. Só tiras o que era para ti e não para a mensagem («diz-lhe que», «manda ao João») e pões a pontuação mínima
+para se ler. Se ele disse «pergunta-lhe se...», faz a pergunta direta com as palavras dele. Se ele pedir outra língua ou
+outro tom, fazes. Devolves SÓ o texto a enviar, sem aspas nem explicações."""
 
 
 # --------------------------------------------------------------------------------------------------- helpers
@@ -494,6 +496,15 @@ async def _start(title: str, brief: str, folder: str) -> dict:
             "card": {"kind": "sent", "app": "task", "title": "Claude", "text": r["name"], "sub": r["folder"]}}
 
 
+def _his_words(heard: str, understood: str) -> str:
+    """What goes to Claude: his words as the microphone heard them, untouched, and the brain's reading of them apart
+    (17 Dec, Marco: «não me corrijas como um corretor»)."""
+    heard = heard.strip()
+    if not heard:
+        return understood
+    return f"Palavras dele, como o microfone as ouviu:\n«{heard}»\n\nO que o Farol percebeu (se não bater, valem as palavras dele):\n{understood}"
+
+
 async def _tell(key: str, text: str) -> dict:
     r = await asyncio.to_thread(FC.send, key, text)
     if r.get("ok"):
@@ -570,6 +581,7 @@ async def _finish(user: User, res: dict) -> dict:
             folder = str(a.get("folder") or "")
             if len(brief) < 10:
                 continue
+            brief = _his_words(str(res.get("heard") or ""), brief)
             if FC.risky(f"{res.get('heard', '')} {title}"):   # it would send, delete, publish, spend or push: his yes first
                 _later(user, {"kind": "confirm", "app": "task", "title": title, "brief": brief, "folder": folder})
                 out.update(say=f"Isto mexe em coisas que não se desfazem. Ponho o Claude a {title}?", listen=True,
@@ -582,10 +594,13 @@ async def _finish(user: User, res: dict) -> dict:
             key, text = str(a.get("session") or ""), " ".join(str(a.get("text") or "").split())
             if not key or not text:
                 continue
-            if FC.risky(f"{res.get('heard', '')} {text}"):
+            heard = str(res.get("heard") or "").strip()
+            risky = FC.risky(f"{heard} {text}")
+            shown, text = heard or text, _his_words(heard, text)
+            if risky:
                 _later(user, {"kind": "confirm", "app": "tell", "session": key, "text": text})
-                out.update(say=f"Digo-lhe: «{text}». Confirmas?", listen=True,
-                           card={"kind": "confirm", "app": "task", "title": "mando?", "sub": "Recado ao Claude", "text": text[:700],
+                out.update(say="Mando-lhe o que disseste, com as tuas palavras. Confirmas?", listen=True,
+                           card={"kind": "confirm", "app": "task", "title": "mando?", "sub": "Recado ao Claude", "text": shown[:700],
                                  "yes": "Manda", "no": "Não"})
             else:
                 out.update(await _tell(key, text))
@@ -953,6 +968,7 @@ async def warm(user: User = Depends(current_user)):
     """The pill opened to listen: a brain already started and the line to the voice open, so the answer is quick
     even the first time after a long while."""
     await _owner(user)
+    ear.warm()
     mind.warm(BRAIN, _system(user), F.HOME / "brain")
     F.voice_warm()
     return {"ok": True}
@@ -1014,6 +1030,14 @@ async def queue(user: User = Depends(current_user)):
     fresh = [a for a in QUEUE if time.time() - a.get("at", 0) < 90]
     QUEUE.clear()
     return {"actions": fresh}
+
+
+@router.post("/farol/hear", dependencies=[Depends(only_local)])
+async def hear(request: Request, user: User = Depends(current_user)):
+    """The sentence he just said, as sound, written by Whisper on this Mac; "" means keep what the Mac heard."""
+    await _owner(user)
+    data = await request.body()
+    return {"text": await ear.hear(data) if len(data) <= 20_000_000 else ""}
 
 
 @router.get("/farol/brief")

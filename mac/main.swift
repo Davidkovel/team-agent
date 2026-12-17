@@ -227,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     /// «Claude» da Siri põe o que ditaste). Abre uma conversa de código no Claude com o pedido já escrito.
     func application(_ application: NSApplication, open urls: [URL]) {
         // agenteamg://farol (o botão do widget): abre o Farol a ouvir; agenteamg://farol?q=… pergunta-lhe isso logo.
+        for url in urls where url.scheme == "agenteamg" && url.host == "farol-teste" { FarolEarTest.run() }
         for url in urls where url.scheme == "agenteamg" && url.host == "farol" {
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
             if q.trimmingCharacters(in: .whitespaces).isEmpty { Farol.shared.toggle() } else { Farol.shared.ask(q) }

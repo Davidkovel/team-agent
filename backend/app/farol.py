@@ -34,7 +34,17 @@ VOICES = HOME / "voz"   # the spoken answers, cached by text (the same «Estou a
 # robotic Joana. Duarte is Microsoft's neural pt-PT man (the same edge-tts voices as the carousels' voice-overs,
 # library/skills/instagram-carousel/scripts/voice); a little slower and lower than his default reads calm.
 # 16 Dec, David found -6%/-3Hz still «muito a NPC», not professional enough; of six samples he picked this deeper one.
-VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "-3%", "-9Hz"
+# 17 Dec, Marco: the lowered pitch sounded like a robot. Natural now; ~/.team-agent/farol/config.json may name another
+# voice ("voice": "en-US-AndrewMultilingualNeural").
+VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "+0%", "+0Hz"
+
+
+def chosen_voice() -> str:
+    try:
+        name = str(json.loads(CONFIG.read_text(encoding="utf-8")).get("voice") or "")
+    except (OSError, ValueError, AttributeError):
+        return VOICE
+    return name if re.fullmatch(r"[a-z]{2}-[A-Z]{2}-\w+Neural", name) else VOICE
 
 
 def fold(text: str) -> str:
@@ -979,7 +989,7 @@ async def voice(text: str) -> bytes | None:
     text = spoken(text)[:1500]
     if not text:
         return None
-    key = hashlib.sha1(f"{VOICE}|{VOICE_RATE}|{VOICE_PITCH}|{text}".encode()).hexdigest()[:24]
+    key = hashlib.sha1(f"{chosen_voice()}|{VOICE_RATE}|{VOICE_PITCH}|{text}".encode()).hexdigest()[:24]
     cached = VOICES / f"{key}.mp3"
     if cached.exists():
         return cached.read_bytes()
@@ -1065,7 +1075,7 @@ async def _speak_line(text: str) -> bytes:
                           "Path:speech.config\r\n\r\n"
                           '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false",'
                           '"wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n')
-        cfg = TTSConfig(VOICE, VOICE_RATE, "+0%", VOICE_PITCH, "SentenceBoundary")
+        cfg = TTSConfig(chosen_voice(), VOICE_RATE, "+0%", VOICE_PITCH, "SentenceBoundary")
         await ws.send_str(ssml_headers_plus_data(connect_id(), date_to_string(),
                                                  mkssml(cfg, escape(remove_incompatible_characters(text)))))
         audio = bytearray()
@@ -1100,7 +1110,7 @@ async def _make(text: str, cached: Path) -> bytes | None:
         buf = bytearray()
 
         async def fetch():
-            async for chunk in edge_tts.Communicate(text, VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
+            async for chunk in edge_tts.Communicate(text, chosen_voice(), rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
                 if chunk["type"] == "audio":
                     buf.extend(chunk["data"])
         try:

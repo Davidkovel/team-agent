@@ -19,16 +19,16 @@ import SQLite3
 enum FC {
     static let bg = Color(red: 0.035, green: 0.035, blue: 0.045)
     static let row = Color.white.opacity(0.065)
-    static let green = Color(red: 0.239, green: 1.0, blue: 0.541)   // #3DFF8A, o verde do Farol
+    static let green = Color(red: 0.886, green: 0.910, blue: 0.941)   // o acento da pílula: prata (17 dez, Marco: sem verde)
     static let cyan = Color(red: 0.25, green: 0.80, blue: 0.94)
     static let red = Color(red: 1.0, green: 0.27, blue: 0.24)
     static let text = Color.white.opacity(0.94)
     static let dim = Color.white.opacity(0.5)
     static let waGreen = Color(red: 0.0, green: 0.36, blue: 0.29)
     /// O cromado dos ícones do widget (app_icon em window.py): branco em cima, aço em baixo.
-    static let chrome = LinearGradient(stops: [.init(color: Color(red: 0.82, green: 1.0, blue: 0.89), location: 0),
-                                               .init(color: Color(red: 0.239, green: 1.0, blue: 0.541), location: 0.5),
-                                               .init(color: Color(red: 0.122, green: 0.541, blue: 0.298), location: 1)],
+    static let chrome = LinearGradient(stops: [.init(color: .white, location: 0),
+                                               .init(color: Color(red: 0.886, green: 0.898, blue: 0.918), location: 0.5),
+                                               .init(color: Color(red: 0.573, green: 0.6, blue: 0.639), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
 }
 
@@ -69,8 +69,8 @@ struct FGlass: ViewModifier {
                 .clipShape(shape)
             )
             .overlay(
-                shape.strokeBorder(LinearGradient(stops: [.init(color: FC.green.opacity(0.55), location: 0), .init(color: FC.green.opacity(0.26), location: 0.25),
-                                                          .init(color: FC.green.opacity(0.18), location: 0.7), .init(color: FC.green.opacity(0.32), location: 1)],
+                shape.strokeBorder(LinearGradient(stops: [.init(color: Color.white.opacity(0.62), location: 0), .init(color: Color.white.opacity(0.2), location: 0.25),
+                                                          .init(color: Color.white.opacity(0.07), location: 0.7), .init(color: Color.white.opacity(0.25), location: 1)],
                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
             )
     }
@@ -167,20 +167,10 @@ enum FAct { case close, cancel, expand, hangup, mute, pick(Int), send(String) }
 /// O ícone do vídeo (um ecrã pequeno com dois olhos) feito como as apps do widget: vidro limpo e o desenho em cromado.
 struct FIcon: View {
     var size: CGFloat = 28
+    static let robot = Bundle.main.image(forResource: "farol-robo")   // o robô do widget, em cromado preto (build.sh)
     var body: some View {
         ZStack {
-            // o Farol em pequeno: a torre, a lanterna com os dois olhos e a antena
-            Path { p in
-                p.move(to: CGPoint(x: size * 0.39, y: size * 0.55)); p.addLine(to: CGPoint(x: size * 0.61, y: size * 0.55))
-                p.addLine(to: CGPoint(x: size * 0.69, y: size * 0.84)); p.addLine(to: CGPoint(x: size * 0.31, y: size * 0.84)); p.closeSubpath()
-            }.fill(FC.chrome)
-            RoundedRectangle(cornerRadius: size * 0.1).strokeBorder(FC.green, lineWidth: 1.4)
-                .frame(width: size * 0.44, height: size * 0.3).position(x: size / 2, y: size * 0.38)
-            HStack(spacing: size * 0.08) {
-                Capsule().fill(FC.green).frame(width: 2, height: size * 0.12)
-                Capsule().fill(FC.green).frame(width: 2, height: size * 0.12)
-            }.position(x: size / 2, y: size * 0.38)
-            Circle().fill(FC.green).frame(width: 3, height: 3).position(x: size / 2, y: size * 0.14)
+            if let img = Self.robot { Image(nsImage: img).resizable().interpolation(.high).scaledToFit().padding(1) }
         }
         .frame(width: size, height: size)
         .fGlass(size * 0.27, blur: false)
@@ -831,6 +821,7 @@ final class FarolEar {
             let one = mono.flatMap { buf.jFirst($0) } ?? buf
             self.lock.lock()
             let r = self.feed
+            self.keep(one)
             self.lock.unlock()
             r?.append(one)
             let rms = one.jRMS()
@@ -848,15 +839,57 @@ final class FarolEar {
 
     /// Uma frase nova (o que já ouviu fica para trás) sem largar o microfone nem calar a voz que está a tocar.
     var peak: Float = 0
+    private var tape: [Int16] = []   // o som da frase, a 16 kHz, para o Whisper (protegido por `lock`)
     private(set) var lastText = ""
+    /// O que o reconhecimento já fechou nesta frase: no próprio Mac ele recomeça o texto depois de cada pausa, e sem
+    /// isto uma frase comprida chegava só com o fim.
+    private var committed = ""
+
+    /// Só com o `lock`: junta um pedaço à fita, a 16 kHz (no máximo 4 minutos).
+    func keep(_ buf: AVAudioPCMBuffer) {
+        guard let x = buf.floatChannelData?[0], tape.count < 16000 * 240 else { return }
+        let step = buf.format.sampleRate / 16000
+        var i = 0.0
+        while i < Double(buf.frameLength) {
+            let a = Int(i), b = Swift.min(Int(i + step), Int(buf.frameLength))
+            var sum: Float = 0
+            for k in a..<Swift.max(b, a + 1) { sum += x[k] }
+            tape.append(Int16(Swift.max(-1, Swift.min(1, sum / Float(Swift.max(b - a, 1)))) * 32767))
+            i += step
+        }
+    }
+
+    /// A frase em WAV (16 bits, mono, 16 kHz); nil se não há som que chegue.
+    func wav() -> Data? {
+        lock.lock()
+        let s = tape
+        lock.unlock()
+        guard s.count > 4000 else { return nil }
+        var d = Data("RIFF".utf8)
+        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        put(UInt32(36 + s.count * 2)); d.append(contentsOf: Array("WAVEfmt ".utf8))
+        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(16000)); put(UInt32(32000)); put(UInt16(2)); put(UInt16(16))
+        d.append(contentsOf: Array("data".utf8)); put(UInt32(s.count * 2))
+        s.withUnsafeBytes { d.append(contentsOf: $0) }
+        return d
+    }
 
     func fresh() {
+        lock.lock()
+        tape = []
+        lock.unlock()
+        committed = ""
         lastText = ""
+        listenOn()
+    }
+
+    /// Um pedido novo ao reconhecimento, sem perder o que já ouviu.
+    private func listenOn() {
         round += 1
         let mine = round
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
-        r.addsPunctuation = true
+        r.addsPunctuation = false   // 17 dez, Marco: o que ele diz aparece como o disse, sem corretor
         if recognizer?.supportsOnDeviceRecognition == true { r.requiresOnDeviceRecognition = true }
         lock.lock()
         let old = feed
@@ -866,12 +899,28 @@ final class FarolEar {
         task?.cancel()
         request = r
         task = recognizer?.recognitionTask(with: r) { [weak self] res, err in
-            if let err, res == nil {
-                DispatchQueue.main.async { if self?.round == mine { flog("ouvido: reconhecimento parou (\((err as NSError).code))") } }
+            let text = res?.bestTranscription.formattedString ?? ""
+            let closed = res?.speechRecognitionMetadata != nil
+            let over = res?.isFinal ?? false
+            let code = (err as NSError?)?.code
+            DispatchQueue.main.async {
+                guard let self, self.round == mine else { return }
+                if res != nil {
+                    // se o texto novo já traz o que estava fechado, não se junta outra vez
+                    let again = !self.committed.isEmpty && text.lowercased().hasPrefix(self.committed.lowercased())
+                    let full = again ? text : [self.committed, text].filter { !$0.isEmpty }.joined(separator: " ")
+                    if closed { self.committed = full }
+                    if !full.isEmpty { self.lastText = full; self.onText?(full) }
+                }
+                // o pedido acabou sozinho e ele ainda está a falar: abre outro e continua
+                if over || code != nil {
+                    if let code, res == nil { flog("ouvido: reconhecimento parou (\(code))") }
+                    self.committed = self.lastText
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (over ? 0 : 0.5)) {
+                        if self.round == mine && self.request != nil { self.listenOn() }
+                    }
+                }
             }
-            guard let res else { return }
-            let text = res.bestTranscription.formattedString
-            DispatchQueue.main.async { if self?.round == mine { self?.lastText = text; self?.onText?(text) } }
         }
     }
 
@@ -1004,6 +1053,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     /// resposta, o Farol cala-se e a pergunta seguinte vai com `cut`.
     var barge = false
     var heardBase = ""
+    var written: Written?   // o que o Whisper está a escrever desta frase
     var redoNext = ""
     var cutNext = false
     var lastLoud = Date.distantPast
@@ -1369,7 +1419,8 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         let quiet = Date().timeIntervalSince(lastHeard)
         let total = Date().timeIntervalSince(startedAt)
         let scrolling = FarolHands.shared.scrolling
-        if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 40) {
+        if !m.heard.isEmpty && quiet > 0.5 { write(m.heard) }
+        if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 240) {   // falar à vontade: só o silêncio acaba a frase
             finishListening()
         } else if m.inCall && m.heard.isEmpty {
             startedAt = Date()   // numa chamada não há tempo limite: fica a ouvir até desligares
@@ -1387,11 +1438,50 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         let last = t.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
         if connectors.contains(last) { return 2.2 }
         if let c = t.last, ".?!…".contains(c) { return 0.8 }
-        return 1.1
+        // quem já vai numa frase comprida está a explicar, e pára para pensar
+        return t.split(separator: " ").count > 12 ? 2.0 : 1.2
     }
 
     /// «E», «hum», «ah»: um som solto (ou o fim do eco da voz dele) não é uma pergunta.
     static let fillers: Set<String> = ["e", "eh", "hum", "hmm", "humm", "ah", "ahn", "ha", "uh", "um", "mm"]
+
+    /// A frase escrita pelo Whisper do Hub. Começa a meio da primeira pausa, para já estar feita quando ele acaba.
+    final class Written {
+        let key: String
+        var text: String?
+        var done = false
+        var then: (() -> Void)?
+        init(_ key: String) { self.key = key }
+    }
+
+    func write(_ heard: String) {
+        guard written?.key != heard else { return }
+        let job = Written(heard)
+        written = job
+        let finish = { (t: String?) in
+            guard !job.done else { return }
+            job.done = true
+            job.text = t
+            job.then?()
+        }
+        guard let wav = ear.wav() else { finish(nil); return }
+        hear(wav) { finish($0) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { finish(nil) }
+    }
+
+    func hear(_ wav: Data, _ done: @escaping (String?) -> Void) {
+        guard let token, let u = URL(string: base() + "api/farol/hear") else { done(nil); return }
+        var r = URLRequest(url: u, timeoutInterval: 8)
+        r.httpMethod = "POST"
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        r.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        r.httpBody = wav
+        URLSession.shared.dataTask(with: r) { data, resp, _ in
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            DispatchQueue.main.async { done(ok ? json?["text"] as? String : nil) }
+        }.resume()
+    }
 
     func finishListening() {
         let text = m.heard.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1407,7 +1497,21 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         if text.isEmpty { ear.stop(); if m.card == nil { close() }; return }
         if Self.isGoodbye(text) && m.card == nil { ear.stop(); goodbye(); return }
         flog("ouvi: «\(text.prefix(50))» (\(Int(Date().timeIntervalSince(lastHeard) * 1000)) ms calado)")
-        ask(text)
+        write(m.heard)
+        guard let job = written else { ask(text); return }
+        let asked = Date()
+        let go = { [weak self] in
+            guard let self, self.written === job else { return }
+            self.written = nil
+            // voltou a falar (ou desligou) enquanto se escrevia: segue a ouvir
+            guard self.m.phase == .listening else { return }
+            guard self.m.heard == job.key else { self.watch(); return }
+            let mine = (job.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let full = mine.isEmpty ? text : [self.heardBase, mine].filter { !$0.isEmpty }.joined(separator: " ")
+            if !mine.isEmpty { flog("escrevi: «\(mine.prefix(90))» (+\(Int(Date().timeIntervalSince(asked) * 1000)) ms)"); self.m.heard = full }
+            self.ask(full)
+        }
+        if job.done { go() } else { job.then = go }
     }
 
     /// «Obrigado», «é tudo», «podes ir», «para de ouvir», «até já»: a conversa acaba aqui (o resto vai para o cérebro).
@@ -2412,4 +2516,33 @@ func osa(_ source: String, _ args: [String] = []) -> String {
     let data = out.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
     return String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+}
+
+/// O ouvido à prova, sem microfone e sem som: passa ~/.team-agent/farol/teste.wav pelo mesmo reconhecimento da chamada,
+/// ao ritmo da fala, e escreve no registo o que ficou.
+enum FarolEarTest {
+    static var ear: FarolEar?
+    static func run() {
+        let url = URL(fileURLWithPath: NSHomeDirectory() + "/.team-agent/farol/teste.wav")
+        guard ear == nil, let file = try? AVAudioFile(forReading: url) else { return }
+        let e = FarolEar()
+        ear = e
+        e.fresh()
+        let rate = file.processingFormat.sampleRate
+        DispatchQueue.global().async {
+            while file.framePosition < file.length,
+                  let b = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024),
+                  (try? file.read(into: b)) != nil, b.frameLength > 0 {
+                e.lock.lock(); let r = e.feed; e.keep(b); e.lock.unlock()
+                r?.append(b)
+                Thread.sleep(forTimeInterval: Double(b.frameLength) / rate)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                flog("teste do ouvido (Apple): «\(e.lastText)»")
+                if let wav = e.wav() { Farol.shared.hear(wav) { flog("teste do ouvido (Whisper): «\($0 ?? "nada")»") } }
+                e.stop()
+                ear = nil
+            }
+        }
+    }
 }

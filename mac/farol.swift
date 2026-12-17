@@ -834,6 +834,7 @@ final class FarolEar {
             self.lock.unlock()
             r?.append(one)
             let rms = one.jRMS()
+            self.peak = max(self.peak, rms)   // para o registo: o microfone apanhou alguma coisa?
             // o tom só quando há voz (a luz muda de cor com ele); fPitch está em farol_wake.swift
             let hz = rms > 0.012 ? one.fPitch() : nil
             DispatchQueue.main.async {
@@ -846,7 +847,11 @@ final class FarolEar {
     }
 
     /// Uma frase nova (o que já ouviu fica para trás) sem largar o microfone nem calar a voz que está a tocar.
+    var peak: Float = 0
+    private(set) var lastText = ""
+
     func fresh() {
+        lastText = ""
         round += 1
         let mine = round
         let r = SFSpeechAudioBufferRecognitionRequest()
@@ -866,7 +871,7 @@ final class FarolEar {
             }
             guard let res else { return }
             let text = res.bestTranscription.formattedString
-            DispatchQueue.main.async { if self?.round == mine { self?.onText?(text) } }
+            DispatchQueue.main.async { if self?.round == mine { self?.lastText = text; self?.onText?(text) } }
         }
     }
 
@@ -1085,6 +1090,11 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         refreshPlaying()
         askedAt = Date()
         flog("chamada: ligada")
+        // o microfone abre já, e a saudação toca por ele: ouve desde o primeiro segundo e pode ser interrompido
+        FarolWake.shared.drop()
+        if Self.micOK && !ear.running {
+            do { try ear.start() } catch { flog("microfone: \(error)") }   // sem ele aqui, o listen() tenta outra vez e diz porquê
+        }
         // ele atende com o ponto da situação (tarefas, sessões do Claude); se o Hub demorar, atende na mesma
         let this = m.callStart
         var answered = false
@@ -1101,6 +1111,8 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     func hangUp() {
         guard m.inCall else { close(); return }
+        flog("ouvido: pico do microfone \(String(format: "%.3f", ear.peak)), ouvi «\(ear.lastText.prefix(80))»")
+        ear.peak = 0
         flog("chamada: desligada (\(Int(Date().timeIntervalSince(m.callStart))) s)")
         NSSound(named: "Pop")?.play()
         close()
@@ -1161,6 +1173,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         m.light.energy = 0
         show()
         if m.muted { m.status = "Em silêncio"; return }
+        flog("ouvido: à escuta")
         refreshPlaying()
         warmUp()
         if ear.running { ear.fresh(); watch(); return }   // a conversa segue: o microfone já está aberto

@@ -481,6 +481,15 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   - **Apontar e ritmo**: «onde está o botão X?» põe um anel no ecrã (`point`, `FarolRing`); cada clique das mãos também
     mostra o anel. «Mexe-te mais devagar / normal / rápido» (`speed`, guardado em `farolPace`).
 
+**17 dez (Marco): o Farol é o nome, a cara e a ponte para o Claude Code.**
+- **Sessões** (`backend/app/farol_claude.py`, testes `tests/test_farol_claude.py`): abre em fundo (`claude --bg`, só em
+  pastas já confiadas), lê o estado de `claude agents --json` e `~/.claude/jobs/*/state.json` (sem hooks), leva recados
+  (retoma as que ele abriu; às outras pela SendMessage) e avisa quando acabam, falham ou perguntam (`farol.watch`). Nunca
+  responde a permissões; pede «sim» se o que ele disse envia, apaga, publica, gasta ou faz push.
+- **Teclado**: abrir apps, cliques e teclas esperam que ele pare de escrever (`holdBack` no `farol.swift`).
+- **Cara**: `frontend/hub/farol-bot.js` (SVG, estados idle/listen/think/talk/sleep/dizzy), página `farol.js` + `.css`.
+- **Verde**: `frontend/hub/farol-theme.css` (variáveis `--fr-*`, carrega em último).
+
 ### Mensagens (21 out, pedido do Marco)
 
 «Quando quiser passar contas, comandos e tal, o pop-up ali pode abrir; consigo mandar como se fossem mensagens lá no widget.»

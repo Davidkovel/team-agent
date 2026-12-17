@@ -19,16 +19,16 @@ import SQLite3
 enum FC {
     static let bg = Color(red: 0.035, green: 0.035, blue: 0.045)
     static let row = Color.white.opacity(0.065)
-    static let green = Color(red: 0.56, green: 0.93, blue: 0.36)
+    static let green = Color(red: 0.239, green: 1.0, blue: 0.541)   // #3DFF8A, o verde do Farol
     static let cyan = Color(red: 0.25, green: 0.80, blue: 0.94)
     static let red = Color(red: 1.0, green: 0.27, blue: 0.24)
     static let text = Color.white.opacity(0.94)
     static let dim = Color.white.opacity(0.5)
     static let waGreen = Color(red: 0.0, green: 0.36, blue: 0.29)
     /// O cromado dos ícones do widget (app_icon em window.py): branco em cima, aço em baixo.
-    static let chrome = LinearGradient(stops: [.init(color: .white, location: 0),
-                                               .init(color: Color(red: 0.886, green: 0.898, blue: 0.918), location: 0.5),
-                                               .init(color: Color(red: 0.573, green: 0.6, blue: 0.639), location: 1)],
+    static let chrome = LinearGradient(stops: [.init(color: Color(red: 0.82, green: 1.0, blue: 0.89), location: 0),
+                                               .init(color: Color(red: 0.239, green: 1.0, blue: 0.541), location: 0.5),
+                                               .init(color: Color(red: 0.122, green: 0.541, blue: 0.298), location: 1)],
                                        startPoint: .top, endPoint: .bottom)
 }
 
@@ -69,8 +69,8 @@ struct FGlass: ViewModifier {
                 .clipShape(shape)
             )
             .overlay(
-                shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.62), location: 0), .init(color: .white.opacity(0.2), location: 0.25),
-                                                          .init(color: .white.opacity(0.07), location: 0.7), .init(color: .white.opacity(0.25), location: 1)],
+                shape.strokeBorder(LinearGradient(stops: [.init(color: FC.green.opacity(0.55), location: 0), .init(color: FC.green.opacity(0.26), location: 0.25),
+                                                          .init(color: FC.green.opacity(0.18), location: 0.7), .init(color: FC.green.opacity(0.32), location: 1)],
                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
             )
     }
@@ -169,13 +169,18 @@ struct FIcon: View {
     var size: CGFloat = 28
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.16, style: .continuous)
-                .strokeBorder(FC.chrome, lineWidth: 1.6)
-                .frame(width: size * 0.62, height: size * 0.47)
-            HStack(spacing: size * 0.15) {
-                Capsule().fill(FC.chrome).frame(width: 2.2, height: size * 0.17)
-                Capsule().fill(FC.chrome).frame(width: 2.2, height: size * 0.17)
-            }
+            // o Farol em pequeno: a torre, a lanterna com os dois olhos e a antena
+            Path { p in
+                p.move(to: CGPoint(x: size * 0.39, y: size * 0.55)); p.addLine(to: CGPoint(x: size * 0.61, y: size * 0.55))
+                p.addLine(to: CGPoint(x: size * 0.69, y: size * 0.84)); p.addLine(to: CGPoint(x: size * 0.31, y: size * 0.84)); p.closeSubpath()
+            }.fill(FC.chrome)
+            RoundedRectangle(cornerRadius: size * 0.1).strokeBorder(FC.green, lineWidth: 1.4)
+                .frame(width: size * 0.44, height: size * 0.3).position(x: size / 2, y: size * 0.38)
+            HStack(spacing: size * 0.08) {
+                Capsule().fill(FC.green).frame(width: 2, height: size * 0.12)
+                Capsule().fill(FC.green).frame(width: 2, height: size * 0.12)
+            }.position(x: size / 2, y: size * 0.38)
+            Circle().fill(FC.green).frame(width: 3, height: 3).position(x: size / 2, y: size * 0.14)
         }
         .frame(width: size, height: size)
         .fGlass(size * 0.27, blur: false)

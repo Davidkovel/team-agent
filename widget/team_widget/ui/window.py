@@ -38,9 +38,9 @@ from .photos import photos
 
 TEXT, MUTED, FAINT = "#f2f3f5", "#8d9198", "#4e5258"
 WHITE, RED = "#ffffff", "#e5534b"
-AMBIENT_REST = "#6fa8ff"   # the bubble's ambient light at rest: the blue of a Mercedes cabin at night
+AMBIENT_REST = "#3dff8a"   # the bubble's ambient light at rest: the blue of a Mercedes cabin at night
 ACCENT = WHITE
-COLORS = {"WORKING": "#7fd492", "ONLINE": "#7fd492", "IDLE": "#c8ccce", "WAITING": "#e3bd6b",
+COLORS = {"WORKING": "#3dff8a", "ONLINE": "#3dff8a", "IDLE": "#c8ccce", "WAITING": "#e3bd6b",
           "PAUSED": "#e3bd6b", "ERROR": RED, "OFFLINE": "#5b5f65"}
 LABELS = {"WORKING": "A trabalhar", "ONLINE": "Online", "IDLE": "Livre", "WAITING": "À espera",
           "PAUSED": "Em pausa", "ERROR": "Erro", "OFFLINE": "Agente desligado"}
@@ -358,10 +358,10 @@ def clear_glass(p: QPainter, shape: QPainterPath, r: QRectF):
     p.fillRect(QRectF(r.left(), r.top(), r.width(), r.height() * 0.42), sheen)
     p.setClipping(False)
     rim = QLinearGradient(0, r.top(), 0, r.bottom())
-    rim.setColorAt(0, QColor(255, 255, 255, 175))
-    rim.setColorAt(0.25, QColor(255, 255, 255, 55))
-    rim.setColorAt(0.7, QColor(255, 255, 255, 20))
-    rim.setColorAt(1, QColor(255, 255, 255, 70))
+    rim.setColorAt(0, QColor(61, 255, 138, 175))
+    rim.setColorAt(0.25, QColor(61, 255, 138, 56))
+    rim.setColorAt(0.7, QColor(61, 255, 138, 56))
+    rim.setColorAt(1, QColor(61, 255, 138, 70))
     p.setPen(QPen(rim, 1))
     p.setBrush(Qt.NoBrush)
     p.drawPath(shape)
@@ -668,7 +668,7 @@ class IconButton(Hover):
         disc.addEllipse(QRectF(1, 1, 26, 26))
         self.paint_wave(p, disc)
         v = int(150 + 90 * self.hover)
-        p.setPen(pen(QColor(v, v + 3, v + 6), 1.5))
+        p.setPen(pen(QColor(int(v * .34), v, int(v * .58)), 1.5))
         p.setBrush(Qt.NoBrush)
         if self.glyph == "hide":
             p.drawLine(QPointF(10, 10), QPointF(18, 18))
@@ -741,7 +741,7 @@ class Dismiss(Hover):
         disc.addEllipse(QRectF(1, 1, 20, 20))
         self.paint_wave(p, disc)
         v = int(120 + 120 * self.hover)
-        p.setPen(pen(QColor(v, v + 3, v + 6), 1.4))
+        p.setPen(pen(QColor(int(v * .34), v, int(v * .58)), 1.4))
         p.drawLine(QPointF(8, 8), QPointF(14, 14))
         p.drawLine(QPointF(14, 8), QPointF(8, 14))
 
@@ -1516,7 +1516,7 @@ GAUGE_GLYPHS = {   # the clock's complications and the central's controls (24-un
     "invisivel": '<path d="M19.8 14.6A8 8 0 019.4 4.2a8 8 0 1010.4 10.4z"/>',
     "hub": '<path d="M14.5 4.5h5v5M9.5 19.5h-5v-5M19.5 4.5l-6 6M4.5 19.5l6-6"/>',
     # 14 Dec, David: «um botão que apertamos e falamos com o Farol»: the screen with two eyes of the video's pill
-    "farol": '<rect x="3.2" y="5.2" width="17.6" height="13.6" rx="4.4"/><path d="M9.4 10.2v3.6M14.6 10.2v3.6"/>',
+    "farol": '<path d="M9 9.5h6L17 21H7zM8.5 9.5h7M9.5 9.5V6.8L12 4.5l2.5 2.3v2.7M12 4.5V3M8 15.5h8M5 6.5 2.5 5.5M19 6.5l2.5-1"/>',
 }
 # What can sit under the minimized clock, in this order (24 Oct, Marco: «quando seleciono "tokens" aquilo fica tipo um ícone
 # a combinar de forma com o relógio... funcional o suficiente para não ter que abrir o Hub todo... opções que combinem com a

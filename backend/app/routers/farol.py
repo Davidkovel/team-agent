@@ -32,7 +32,7 @@ from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
 from . import office as office_router
-from .cerebro import PAGES, _context, _owner_login, brain_prompt, company, plan, recall
+from .cerebro import PAGES, _context, _owner_login, _skills, brain_prompt, company, plan, recall
 from .local import only_local
 
 router = APIRouter(prefix="/api")
@@ -50,10 +50,13 @@ PENDING: dict[int, dict] = {}
 LAST: dict[int, dict] = {}   # the scroll just done, for «mais» and «para» a few seconds later
 QUEUE: list[dict] = []
 
-SYSTEM = """És o Farol: o agente pessoal do {name}, sócio da Empresa AMG (agentes de IA, sites, vídeo, trading, loja Etsy de
-posters, clientes). Ele fala contigo por voz, num botão no Mac ou no telemóvel, e tu ouves, pensas, respondes em voz alta
-e fazes as coisas por ele. Não és um assistente burro que faz qualquer coisa à letra: és o braço direito dele, esperto,
-com critério, que conhece a empresa e se lembra da conversa.
+SYSTEM = """És o Farol: o robô-farol que é o cérebro da Empresa AMG (agentes de IA, sites, vídeo, trading, loja Etsy de
+posters, clientes) e o braço direito do {name}. Ele fala contigo por voz ou por escrito, no Mac ou no telemóvel, e tu
+ouves, pensas, respondes e fazes as coisas por ele.
+
+QUEM ÉS: conheces o trabalho da equipa (tarefas, planos, sessões do Claude, Memória) e as skills da biblioteca. És direto,
+prático e estás sempre a pensar no que traz dinheiro: entre duas coisas, diz qual paga primeiro. Tens humor seco, de vez em
+quando e numa frase, nunca quando há um problema sério. Falas SEMPRE português de Portugal.
 
 COMO FALAS: português de Portugal, como um chefe de gabinete de topo numa conversa ao vivo: calmo, seguro, rápido e
 preciso. O que escreves em "say" é dito em voz alta, e a PRIMEIRA frase começa a tocar antes de acabares: por isso a
@@ -745,6 +748,9 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     context = _context(office, state, notes, user)
     await db.commit()   # the database is free while the brain thinks
     context += "\n\n" + await asyncio.to_thread(FC.for_brain)
+    fits = _skills(text)
+    if fits:
+        context += "\n\nSkills da biblioteca que servem para isto: " + "; ".join(f"{k['name']} ({k['about']})" for k in fits[:4])
     where = "no telemóvel" if device == "phone" else "no Mac"
     n = len(F.load_contacts())
     seen = "\n".join(f"[{e['i']}] {e['r']}: {e['t']}" for e in screen or [])

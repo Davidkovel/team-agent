@@ -5,7 +5,7 @@
 // in the Mac's queue; a link, a search, a page of the Hub or a WhatsApp ready to send become a button here, one tap away.
 // The glass is the widget's (window.py clear_glass): dark tint, white gradient, the top sheen and the bright top rim.
 (function () {
-  const st = { phase: "idle", rec: null, ctx: null, src: null, card: null, links: [], said: "", heard: "", turn: 0, raf: 0 };
+  const st = { bot: null, pending: "", poll: 0, rows: "", phase: "idle", rec: null, ctx: null, src: null, card: null, links: [], said: "", heard: "", turn: 0, raf: 0 };
   const $j = (id) => document.getElementById(id);
   const PHASE = { idle: "Carrega e fala", listening: "A ouvir…", writing: "A escrever o que disseste…", thinking: "A pensar…", speaking: "" };
   const SKY = { 0: "sun", 1: "sun", 2: "cloud", 3: "cloud", 45: "fog", 48: "fog" };
@@ -38,36 +38,49 @@
     return r;
   }
 
-  /* ---------- the page ---------- */
+  /* ---------- the page: header, the Farol, the conversation and the box fixed at the bottom ---------- */
+  const BOT_STATE = { idle: "idle", listening: "listen", writing: "think", thinking: "think", speaking: "talk" };
   function shell() {
-    return `${ui.head("", t("Farol"), t("Carrega e fala. Ele faz o que pedes e pergunta quando tiver dúvidas."),
-      `<button class="btn quiet sm" data-fr-forget>${esc(t("Nova conversa"))}</button>`)}
-      <section class="fr-stage fr-glass" id="fr-stage" data-phase="idle">
-        <div class="fr-face"><i></i><i></i></div>
-        <div class="fr-said" id="fr-said"></div>
-        <p class="fr-say" id="fr-say" aria-live="polite">${esc(t(PHASE.idle))}</p>
-        <div class="fr-card" id="fr-card"></div>
-        <button class="fr-talk" id="fr-talk" type="button" aria-label="${esc(t("Falar com o Farol"))}">${svg("mic")}</button>
-        <form class="fr-type fr-glass" id="fr-type" autocomplete="off">
-          <input id="fr-q" type="text" enterkeyhint="send" placeholder="${esc(t("Ou escreve aqui…"))}" aria-label="${esc(t("Pedido ao Farol"))}">
-          <label class="fr-cam" id="fr-cam" aria-label="${esc(t("Mostrar uma foto ao Farol"))}">${svg("camera")}<input id="fr-photo" type="file" accept="image/*" capture="environment" hidden></label>
-          <button type="submit" aria-label="${esc(t("Enviar"))}">${svg("send")}</button>
-        </form>
+    return `<header class="fr-head">
+        <div><h2>FAROL</h2><p>${esc(t("Cérebro da operação"))}</p></div>
+        <span class="fr-online"><i></i>online</span>
+        <button class="fr-new" type="button" data-fr-forget>${esc(t("Nova conversa"))}</button>
+      </header>
+      <section class="fr-hero" id="fr-stage" data-phase="idle">
+        <div class="fr-bot" id="fr-bot"></div>
+        <div class="fr-speech">
+          <p class="fr-say" id="fr-say" aria-live="polite"></p>
+          <span class="fr-state" id="fr-state">${esc(t(PHASE.idle))}</span>
+        </div>
       </section>
-      ${ui.sec("Conversa", `<span class="fr-note">${esc(t("Mac e telemóvel, a mesma"))}</span>`)}
-      <div class="fr-log" id="fr-log">${ui.skeleton(3)}</div>`;
+      <section class="fr-chat">
+        <div class="fr-scroll" id="fr-scroll"><div class="fr-log" id="fr-log">${ui.skeleton(3)}</div><div class="fr-card" id="fr-card"></div></div>
+        <form class="fr-type" id="fr-type" autocomplete="off">
+          <button class="fr-talk" id="fr-talk" type="button" aria-label="${esc(t("Falar com o Farol"))}">${svg("mic")}</button>
+          <input id="fr-q" type="text" enterkeyhint="send" placeholder="${esc(t("Diz ao Farol…"))}" aria-label="${esc(t("Pedido ao Farol"))}">
+          <label class="fr-cam" id="fr-cam" aria-label="${esc(t("Mostrar uma foto ao Farol"))}">${svg("camera")}<input id="fr-photo" type="file" accept="image/*" capture="environment" hidden></label>
+          <button class="fr-send" type="submit" aria-label="${esc(t("Enviar"))}">${svg("send")}</button>
+        </form>
+      </section>`;
   }
+
+  const down = () => { const el = $j("fr-scroll"); if (el) el.scrollTo({ top: el.scrollHeight, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); };
+  function says(text) { const el = $j("fr-say"); if (el) paint(el, esc(text)); }
 
   function phase(p, text) {
     st.phase = p;
     const stage = $j("fr-stage"); if (!stage) return;
     stage.dataset.phase = p;
+    st.bot?.set(BOT_STATE[p] || "idle");
     $j("fr-talk").innerHTML = svg(p === "listening" || p === "speaking" ? "stop" : "mic");
-    if (text != null || PHASE[p]) paint($j("fr-say"), esc(text != null ? text : t(PHASE[p])));
+    $j("fr-talk").classList.toggle("on", p === "listening");
+    paint($j("fr-state"), esc(t(PHASE[p] || "A responder…")));
+    if (text != null) says(text);
   }
 
   function paintCard() {
     const c = st.card, el = $j("fr-card"); if (!el) return;
+    setTimeout(down, 30);
     const links = st.links.map((l) => `<a class="fr-link fr-glass" href="${esc(l.href)}" ${/^https?:/.test(l.href) ? 'target="_blank" rel="noopener"' : ""}>${svg(l.icon || "link")}<span>${esc(l.label)}</span></a>`).join("");
     if (!c) { paint(el, links); return; }
     const face = (p) => p.photo ? `<img src="${esc(p.photo)}" alt="">` : p.icon ? `<b>${svg(SYMBOL[p.icon] || "chat")}</b>` : `<b>${esc((p.name || "?").slice(0, 1))}</b>`;
@@ -109,10 +122,11 @@
     stopTalking();
     const mine = ++st.turn;
     st.heard = text || (image ? "📷" : pick == null ? "" : st.card?.kind === "choose" ? `o ${pick + 1}.º` : pick === 1 ? t("sim") : t("não"));
-    paint($j("fr-said"), st.heard ? `“${esc(st.heard)}”` : "");
+    st.pending = st.heard;
     if (pick == null && !["choose", "compose", "confirm"].includes(st.card?.kind)) st.card = null;
     st.links = []; paintCard();
     phase("thinking");
+    paintLog();
     let out;
     try {
       const r = await post("/api/farol/ask", pick == null ? { text, device: "phone", ...(image ? { image } : {}) } : { text: "", pick, device: "phone" });
@@ -120,7 +134,9 @@
       if (!r.ok) throw new Error(out.detail || r.status);
     } catch (e) {
       if (mine !== st.turn) return;
+      st.pending = "";
       phase("idle", t("Não chego ao Mac agora. O Hub está ligado?"));
+      paintLog();
       return;
     }
     if (mine !== st.turn) return;
@@ -129,6 +145,7 @@
     $j("fr-cam")?.classList.toggle("want", (out.actions || []).some((a) => a.type === "look"));   // «mostra-me»: the camera lights up
     paintCard();
     phase("speaking", out.say || t("Feito."));
+    st.pending = "";
     loadLog();
     await speak(out.say || "", mine);
     if (mine !== st.turn) return;
@@ -238,7 +255,7 @@
     };
     rec.start(250);
     phase("listening");
-    paint($j("fr-said"), "");
+    says("");
     eyes(an, () => st.rec === rec);
     const watch = () => {
       if (st.rec !== rec) return;
@@ -253,22 +270,47 @@
   }
   function stopRec() { const r = st.rec; st.rec = null; if (r && r.state !== "inactive") r.stop(); }
 
-  /* ---------- the thread, the same on the Mac and here ---------- */
-  async function loadLog() {
+  /* ---------- the thread, the same on the Mac and here; what the Farol warns about arrives by itself ---------- */
+  let turns = [];
+  function paintLog() {
     const el = $j("fr-log"); if (!el) return;
-    try {
-      const d = await api("/api/farol/history");
-      const rows = (d.turns || []).slice(-16).reverse();   // the newest right under the button
-      paint(el, rows.length ? rows.map((r) => `<div class="fr-turn ${r.who === "eu" ? "me" : "him"}">
-          <div class="fr-turn-h"><b>${esc(r.who === "eu" ? t("Tu") : "Farol")}</b><span>${esc(r.device === "phone" ? t("telemóvel") : "Mac")} · ${esc(new Date((r.at || 0) * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }))}</span></div>
-          <p>${esc(r.text || "")}</p></div>`).join("")
-        : ui.empty("farol", "Ainda sem conversa", "O que disseres ao Farol aqui ou no Mac (⌥J) aparece nesta lista."));
-    } catch (e) { paint(el, ui.error(e.message)); }
+    const clock = (at) => new Date((at || 0) * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+    const bubble = (me, text, meta) => `<div class="fr-turn ${me ? "me" : "him"}"><p>${esc(text)}</p>${meta ? `<span>${esc(meta)}</span>` : ""}</div>`;
+    let html = turns.map((r) => bubble(r.who === "eu", r.text || "", `${r.device === "phone" ? t("telemóvel") : "Mac"} · ${clock(r.at)}`)).join("");
+    if (st.pending) html += bubble(true, st.pending, "");
+    if (st.phase === "thinking") html += `<div class="fr-turn him fr-typing" aria-label="${esc(t("A escrever"))}"><i></i><i></i><i></i></div>`;
+    if (!html) html = `<p class="fr-empty">${esc(t("Ainda não falámos. Carrega no microfone ou escreve em baixo."))}</p>`;
+    if (html === st.rows) return;
+    st.rows = html;
+    paint(el, html);
+    down();
   }
+  async function loadLog() {
+    if (!$j("fr-log")) return;
+    try {
+      turns = ((await api("/api/farol/history")).turns || []).slice(-24);
+      paintLog();
+    } catch (e) { st.rows = ""; paint($j("fr-log"), ui.error(e.message)); }
+  }
+
+  // the page takes what is left of the window, so the box stays at the bottom and only the conversation scrolls
+  function fit() {
+    const page = document.querySelector(".fr-page"); if (!page) return;
+    const bar = document.getElementById("m-bar");
+    const foot = document.documentElement.classList.contains("is-phone") ? (document.querySelector(".m-tabs, #m-tabs")?.offsetHeight || 78) : 16;
+    page.style.height = `${Math.max(420, window.innerHeight - page.getBoundingClientRect().top - foot - (bar ? 0 : 0))}px`;
+  }
+  window.addEventListener("resize", fit);
 
   HUB_VIEWS.farol = async function () {
     $("view").innerHTML = `<div class="page fr-page">${shell()}</div>`;
-    st.card = null; st.links = []; st.turn++;
+    st.card = null; st.links = []; st.turn++; st.pending = ""; st.rows = ""; turns = [];
+    st.bot = FarolBot.mount($j("fr-bot"), says);
+    says(FarolBot.quip());
+    fit(); setTimeout(fit, 250);
+    clearInterval(st.poll);
+    st.poll = setInterval(() => { if (!$j("fr-log")) clearInterval(st.poll); else if (!document.hidden && st.phase === "idle") loadLog(); }, 5000);
+    $j("fr-q").addEventListener("input", () => st.bot.wake());
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {
       if (e.target.closest("#fr-talk")) {
@@ -281,7 +323,7 @@
       const p = e.target.closest("[data-pick]");
       if (p) { audio(); ask("", Number(p.dataset.pick)); return; }
       if (e.target.closest("[data-fr-forget]")) {
-        st.turn++; stopRec(); stopTalking(); st.card = null; st.links = []; paintCard(); paint($j("fr-said"), ""); phase("idle");
+        st.turn++; stopRec(); stopTalking(); st.card = null; st.links = []; paintCard(); st.pending = ""; turns = []; says(FarolBot.quip()); phase("idle"); paintLog();
         try { await post("/api/farol/forget", {}); } catch (err) { /* the list says what is left */ }
         loadLog();
         return;

@@ -314,6 +314,7 @@ final class FarolHands {
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: src, virtualKey: CGKeyCode(code), keyDown: down)
             e?.flags = flags
+            e?.setIntegerValueField(.eventSourceUserData, value: Self.mark)
             e?.post(tap: .cghidEventTap)
         }
     }
@@ -332,6 +333,7 @@ final class FarolHands {
             for down in [true, false] {
                 let e = CGEvent(keyboardEventSource: src, virtualKey: 0, keyDown: down)
                 e?.keyboardSetUnicodeString(stringLength: piece.count, unicodeString: piece)
+                e?.setIntegerValueField(.eventSourceUserData, value: FarolHands.mark)
                 e?.post(tap: .cghidEventTap)
             }
         }

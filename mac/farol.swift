@@ -952,6 +952,35 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     var startedAt = Date()
     var lastHeard = Date()
     var escKey: EventHotKeyRef?
+    /// O teclado é dele (17 Dez, Marco: «nunca rouba o teclado nem o rato enquanto eu escrevo»): o que abre janelas ou
+    /// mexe no rato e nas teclas espera que ele pare de escrever.
+    var lastKey = Date.distantPast
+    var waiting: [(action: [String: Any], since: Date)] = []
+    var waitTimer: Timer?
+    static let steals: Set<String> = ["open", "open_app", "open_url", "search", "youtube", "play", "hub", "mail", "keys",
+                                      "click", "type", "media", "fullscreen", "quit_app", "hide", "scroll"]
+
+    var typing: Bool {
+        if AXIsProcessTrusted() { return Date().timeIntervalSince(lastKey) < 3 }
+        return CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown) < 3
+    }
+
+    func holdBack(_ a: [String: Any]) {
+        waiting.append((a, Date()))
+        guard waitTimer == nil else { return }
+        waitTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] t in
+            guard let self else { t.invalidate(); return }
+            if let first = self.waiting.first, Date().timeIntervalSince(first.since) > 60 {
+                self.waiting = []
+                self.handsReport(false, "Não fiz: estavas a escrever e não quis tirar-te o teclado.")
+            } else if !self.typing, !self.waiting.isEmpty {
+                var a = self.waiting.removeFirst().action
+                a["free"] = true
+                _ = self.run(a)
+            }
+            if self.waiting.isEmpty { t.invalidate(); self.waitTimer = nil }
+        }
+    }
     var turn = 0
     var cardComing = false    // a música: o cartão chega daqui a meio segundo, não fechar antes
     var playing = ""          // «Thunderstruck — AC/DC», para o cérebro saber o que está a tocar
@@ -1011,6 +1040,9 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in   // as teclas dele, não as das mãos
+            if e.cgEvent?.getIntegerValueField(.eventSourceUserData) != FarolHands.mark { self?.lastKey = Date() }
+        }
         // a palavra «Farol» (farol_wake.swift): começa a vigiar uns segundos depois de a app abrir
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { FarolWake.shared.resume() }
         // Skydive (farol_sky.swift): os sons com truque e o calendário para o Hub
@@ -1734,6 +1766,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     /// Fora da pílula os cliques passam para o que está por baixo.
     func trackMouse() {
         guard let p = panel, p.isVisible else { mouse?.invalidate(); return }
+        grabEsc(!typing)   // a escrever noutra app, o Esc é dessa app
         let r = m.hit
         let onScreen = NSRect(x: p.frame.minX + r.minX, y: p.frame.maxY - r.maxY, width: r.width, height: r.height)
         p.ignoresMouseEvents = !onScreen.insetBy(dx: -4, dy: -4).contains(NSEvent.mouseLocation)
@@ -1861,6 +1894,10 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     /// Faz uma ação; devolve uma frase para dizer quando a ação tem algo a contar (a música que está a tocar).
     func run(_ a: [String: Any]) -> String? {
         let type = a["type"] as? String ?? ""
+        if Self.steals.contains(type), a["free"] == nil, typing || !waiting.isEmpty {
+            holdBack(a)
+            return nil
+        }
         switch type {
         case "announce":   // uma sessão do Claude acabou, falhou ou precisa dele: a pílula (que não tira o teclado) diz
             let text = a["text"] as? String ?? ""

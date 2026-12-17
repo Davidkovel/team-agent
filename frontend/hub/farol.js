@@ -38,6 +38,17 @@
     return r;
   }
 
+  // the Hub of this Mac, seen on this Mac: the call is the app's, not the page's (the widget's window has no microphone)
+  const onMac = () => /Mac/.test(navigator.platform) && ["127.0.0.1", "localhost"].includes(location.hostname) && !document.documentElement.classList.contains("is-phone");
+  async function ring() {
+    says(t("A ligar…"));
+    try {
+      const r = await post("/api/farol/call", {});
+      if (!r.ok) throw new Error((await r.json()).detail || r.status);
+      says(t("A chamada está no topo do ecrã."));
+    } catch (e) { says(`${t("Não consegui ligar.")} ${e.message || ""}`); }
+  }
+
   /* ---------- the page: header, the Farol, the conversation and the box fixed at the bottom ---------- */
   const BOT_STATE = { idle: "idle", listening: "listen", writing: "think", thinking: "think", speaking: "talk" };
   function shell() {
@@ -50,7 +61,9 @@
         <div class="fr-bot" id="fr-bot"></div>
         <div class="fr-speech">
           <p class="fr-say" id="fr-say" aria-live="polite"></p>
-          <span class="fr-state" id="fr-state">${esc(t(PHASE.idle))}</span>
+          <span class="fr-state" id="fr-state">${esc(t(onMac() ? "Pronto" : PHASE.idle))}</span>
+          ${onMac() ? `<button class="fr-ring" id="fr-ring" type="button">${svg("phone")}<span>${esc(t("Ligar ao Farol"))}</span></button>
+          <small class="fr-hint">${esc(t("Atende no topo do ecrã. Para desligar: botão vermelho, Esc ou «tchau»."))}</small>` : ""}
         </div>
       </section>
       <section class="fr-chat">
@@ -313,6 +326,7 @@
     $j("fr-q").addEventListener("input", () => st.bot.wake());
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {
+      if (e.target.closest("#fr-ring") || (onMac() && e.target.closest("#fr-talk"))) { ring(); return; }
       if (e.target.closest("#fr-talk")) {
         audio();   // the tap unlocks the sound on iOS for the answer that comes later
         if (st.rec) { stopRec(); return; }

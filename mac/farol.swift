@@ -1078,15 +1078,25 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         m.draft = ""
         conversing = true
         NSSound(named: "Tink")?.play()
-        let hello = ["Diz.", "Estou aqui.", "Sim?", "Estou a ouvir."].randomElement()!
-        m.say = hello
+        m.say = "A ligar…"
         m.phase = .answer
         show()
         warmUp()
         refreshPlaying()
         askedAt = Date()
         flog("chamada: ligada")
-        speak(hello, thenListen: true)
+        // ele atende com o ponto da situação (tarefas, sessões do Claude); se o Hub demorar, atende na mesma
+        let this = m.callStart
+        var answered = false
+        let answer = { [weak self] (hello: String) in
+            guard let self, !answered, self.m.inCall, self.m.callStart == this, self.m.phase == .answer else { return }
+            answered = true
+            self.m.say = hello
+            flog("chamada: atendeu: \(hello)")
+            self.speak(hello, thenListen: true)
+        }
+        call("api/farol/brief", nil, timeout: 4) { res in answer(res?["say"] as? String ?? "Estou aqui. Diz.") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { answer("Estou aqui. Diz.") }
     }
 
     func hangUp() {

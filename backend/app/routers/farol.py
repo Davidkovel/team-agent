@@ -15,6 +15,8 @@ import asyncio
 import json
 import logging
 import re
+import subprocess
+import sys
 import time
 from datetime import datetime
 from urllib.parse import quote_plus
@@ -1012,6 +1014,34 @@ async def queue(user: User = Depends(current_user)):
     fresh = [a for a in QUEUE if time.time() - a.get("at", 0) < 90]
     QUEUE.clear()
     return {"actions": fresh}
+
+
+@router.get("/farol/brief")
+async def brief(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """The first thing he says when he answers a call."""
+    await _owner(user)
+    state = await company(db, user)
+    order = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+    mine = sorted(state["mine"], key=lambda t: (t not in state["late"], order.get(t.priority, 2)))
+    plans = [(p.title, sum(1 for x in p.steps or [] if x.get("done")), len(p.steps or [])) for p in state["plans"]]
+    await db.commit()
+    rows = await asyncio.to_thread(FC.sessions)
+    say = F.briefing(user.display_name, datetime.now().hour, [t.title for t in mine], plans, rows)
+    remember(user, "", {"say": say}, "mac")
+    return {"say": say}
+
+
+@router.post("/farol/call", dependencies=[Depends(only_local)])
+async def ring(user: User = Depends(current_user)):
+    """The page's «Ligar ao Farol» on the Mac: the call is the app's (its microphone, voice and hands), so it is asked to
+    start it, or to hang up if one is on. The Hub window inside the widget has no microphone of its own on a Mac."""
+    await _owner(user)
+    if sys.platform != "darwin":
+        raise HTTPException(409, "A chamada é da app do Mac.")
+    done = await asyncio.to_thread(subprocess.run, ["/usr/bin/open", "agenteamg://farol"], capture_output=True, timeout=10)
+    if done.returncode:
+        raise HTTPException(409, "Não consegui abrir a app do Agente AMG.")
+    return {"ok": True}
 
 
 @router.get("/farol/history")

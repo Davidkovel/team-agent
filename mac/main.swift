@@ -294,7 +294,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: widgetPython)
         p.arguments = [widgetLauncher]
-        p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/.team-agent/mac/team-agent/widget")
+        p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/.team-agent/mac")
         // O que o widget escreve fica em ~/.team-agent/widget-mac.log (para perceber um widget que não aparece).
         let log = NSHomeDirectory() + "/.team-agent/widget-mac.log"
         FileManager.default.createFile(atPath: log, contents: nil)

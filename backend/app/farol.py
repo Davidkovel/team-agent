@@ -1455,3 +1455,28 @@ def eyes(paths, data_url: str = "") -> list[Path]:
         if 1000 < len(raw) < 12_000_000:
             out.append(keep_eyes(raw, "png" if m.group(1) == "png" else "jpg"))
     return out[:4]
+
+
+def briefing(name: str, hour: int, tasks: list[str], plans: list[tuple], sessions: list[dict]) -> str:
+    """What he hears when the call is answered: where things stand, in four short sentences at most, without the brain
+    (it has to be there at once). `tasks` are his open titles, the first one first; `plans` are (title, done, total)."""
+    hello = "Bom dia" if 5 <= hour < 12 else "Boa tarde" if 12 <= hour < 20 else "Boa noite"
+    out = [f"{hello}, {name}."]
+    short = lambda t: t if len(t) <= 60 else t[:60].rsplit(" ", 1)[0]
+    waiting = [s for s in sessions if s["state"] in ("question", "permission")]
+    working = [s for s in sessions if s["state"] == "working"]
+    if waiting:
+        more = f", e mais {len(waiting) - 1}" if len(waiting) > 1 else ""
+        out.append(f"O Claude está à tua espera em «{short(waiting[0]['name'])}»{more}.")
+    elif working:
+        out.append("O Claude está a trabalhar " + (f"em «{short(working[0]['name'])}»." if len(working) == 1 else f"em {len(working)} coisas."))
+    if tasks:
+        n = "uma tarefa aberta" if len(tasks) == 1 else f"{len(tasks)} tarefas abertas"
+        out.append(f"Tens {n}; a primeira é «{short(tasks[0])}».")
+    elif plans:
+        title, done, total = plans[0]
+        out.append(f"O plano «{short(title)}» vai em {done} de {total}.")
+    else:
+        out.append("Não tens tarefas abertas.")
+    out.append("Em que pegamos?")
+    return " ".join(out)

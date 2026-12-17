@@ -425,3 +425,9 @@ def test_a_question_he_was_still_saying_leaves_the_history(monkeypatch, tmp_path
     R._was_cut(ME)
     assert R.history(ME)[-1]["cut"] is True
     assert "interrompeu-te aqui" in R._talk(ME)
+
+
+def test_briefing_says_where_things_stand():
+    say = F.briefing("Marco", 10, ["Ligar às escolas", "Outra"], [], [{"name": "widget", "state": "question"}])
+    assert say == "Bom dia, Marco. O Claude está à tua espera em «widget». Tens 2 tarefas abertas; a primeira é «Ligar às escolas». Em que pegamos?"
+    assert F.briefing("Marco", 2, [], [], []) == "Boa noite, Marco. Não tens tarefas abertas. Em que pegamos?"

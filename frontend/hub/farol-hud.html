@@ -16,7 +16,7 @@
     --ambient: #6fa8ff; --drl: #eef5ff; --amg: #e10600; --ok: #7fd492; --warn: #e3bd6b; --bad: #e5534b;
     --chrome: linear-gradient(180deg, #ffffff 0%, #e4e7eb 50%, #cfd3d9 52%, #9aa1aa 100%);
     --chrome-line: linear-gradient(90deg, transparent, rgba(236, 241, 247, .55) 30%, rgba(255, 255, 255, .8) 50%, rgba(236, 241, 247, .55) 70%, transparent);
-    --metal: linear-gradient(180deg, rgba(38, 42, 48, .78) 0%, rgba(24, 27, 32, .78) 50%, rgba(17, 19, 23, .82) 51%, rgba(21, 24, 28, .82) 100%);
+    --metal: linear-gradient(180deg, rgba(34, 38, 44, .94) 0%, rgba(22, 25, 30, .94) 50%, rgba(16, 18, 22, .95) 51%, rgba(20, 23, 27, .95) 100%);
     --mono: ui-monospace, "SF Mono", Menlo, monospace; --sans: -apple-system, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -47,7 +47,7 @@
   .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
   .card { background: var(--metal); border: 1px solid #22262c; border-radius: 16px; padding: 14px 16px 15px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .5), 0 10px 30px rgba(0, 0, 0, .55);
-    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); position: relative; overflow: hidden; }
+    position: relative; overflow: hidden; }   /* sem backdrop-filter: com o orbe a mexer por trás, o desfoque refazia-se a cada frame */
   .card::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; height: 1px; background: var(--chrome-line); opacity: .5; }
   .card h3 { font: 600 10px var(--sans); letter-spacing: .26em; color: var(--dim); text-transform: uppercase; margin-bottom: 11px;
     display: flex; justify-content: space-between; align-items: center; }
@@ -168,61 +168,68 @@ for (let i = 0; i < N; i += 2) for (const d of [21, 34, 55])   // na esfera de F
 const COLOR = { idle: [150, 180, 225], listening: [111, 168, 255], thinking: [227, 189, 107], speaking: [238, 245, 255], working: [127, 212, 146] };
 const orb = { level: 0, target: 0, state: "idle", rot: 0, tilt: 0.35, col: [150, 180, 225], mic: false };
 let W = 0, H = 0, DPR = 1;
+// 18 dez, Marco: «está lento, parece poucos FPS». Desenho feito para 60 fps num MacBook Air em ecrã inteiro:
+// arrays fixos (nada criado por frame), os pontos em 5 camadas de profundidade (5 mudanças de cor por frame em vez de
+// 1600), as ligações só da frente, o halo só à volta do orbe e o ecrã a 1,5× no máximo.
 function size() {
-  DPR = Math.min(2, window.devicePixelRatio || 1);
-  W = cv.clientWidth; H = cv.clientHeight; cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  DPR = Math.min(1.5, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cx.setTransform(DPR, 0, 0, DPR, 0, 0);
 }
 addEventListener("resize", size); size();
 
-let last = performance.now();
+const PX = new Float32Array(N), PY = new Float32Array(N), PZ = new Float32Array(N);
+const BANDS = 5, BAND = Array.from({ length: BANDS }, () => new Uint16Array(N)), BN = new Uint16Array(BANDS);
+let last = performance.now(), slow = 0;
 function frame(now) {
+  if (document.hidden) return;
+  requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   orb.level += (orb.target - orb.level) * Math.min(1, dt * 14);
   orb.target *= Math.pow(0.02, dt);   // o nível cai sozinho se ninguém o mandar
   const want = COLOR[orb.state] || COLOR.idle;
-  orb.col = orb.col.map((c, i) => c + (want[i] - c) * Math.min(1, dt * 4));
+  for (let i = 0; i < 3; i++) orb.col[i] += (want[i] - orb.col[i]) * Math.min(1, dt * 4);
   const speed = orb.state === "thinking" ? 1.4 : orb.state === "speaking" ? 0.5 : 0.18;
   orb.rot += dt * (speed + orb.level * 1.2);
   const t = now / 1000, breathe = 1 + Math.sin(t * 1.3) * 0.015;
   const R = Math.min(W, H) * (W < 900 ? 0.30 : 0.215) * breathe * (1 + orb.level * 0.18);
   const ox = W / 2, oy = H * (W < 900 ? 0.36 : 0.47);
-  cx.clearRect(0, 0, W, H);
-  const [r, g, b] = orb.col.map(Math.round);
-  // o halo
-  const halo = cx.createRadialGradient(ox, oy, R * 0.2, ox, oy, R * (1.9 + orb.level));
+  const r = orb.col[0] | 0, g = orb.col[1] | 0, b = orb.col[2] | 0;
+  const box = R * (2.2 + orb.level);
+  cx.clearRect(ox - box, oy - box, box * 2, box * 2);
+  const halo = cx.createRadialGradient(ox, oy, R * 0.2, ox, oy, box);
   halo.addColorStop(0, `rgba(${r},${g},${b},${0.10 + orb.level * 0.22})`); halo.addColorStop(1, "rgba(0,0,0,0)");
-  cx.fillStyle = halo; cx.fillRect(0, 0, W, H);
-  // os pontos rodados e projetados
+  cx.fillStyle = halo; cx.fillRect(ox - box, oy - box, box * 2, box * 2);
   const cr = Math.cos(orb.rot), sr = Math.sin(orb.rot), ct = Math.cos(orb.tilt), st = Math.sin(orb.tilt);
-  const P = new Array(N);
+  const lv = orb.level * 0.22, think = orb.state === "thinking" ? 0.03 : 0;
+  BN.fill(0);
   for (let i = 0; i < N; i++) {
     const p = PTS[i];
-    const wob = 1 + orb.level * 0.22 * Math.sin(p.n + t * 6 + p.y * 5) + (orb.state === "thinking" ? 0.03 * Math.sin(p.n + t * 9) : 0);
-    let x = p.x * cr - p.z * sr, z = p.x * sr + p.z * cr, y = p.y;
-    const y2 = y * ct - z * st; z = y * st + z * ct; y = y2;
-    const f = 2.6 / (2.6 + z);
-    P[i] = [ox + x * R * wob * f, oy + y * R * wob * f, z];
+    const wob = 1 + (lv ? lv * Math.sin(p.n + t * 6 + p.y * 5) : 0) + (think ? think * Math.sin(p.n + t * 9) : 0);
+    const x = p.x * cr - p.z * sr; let z = p.x * sr + p.z * cr;
+    const y = p.y * ct - z * st; z = p.y * st + z * ct;
+    const f = 2.6 / (2.6 + z) * R * wob;
+    PX[i] = ox + x * f; PY[i] = oy + y * f; PZ[i] = z;
+    const k = Math.min(BANDS - 1, ((1 - z) / 2 * BANDS) | 0);
+    BAND[k][BN[k]++] = i;
   }
-  cx.lineWidth = 0.6;
   cx.beginPath();
-  for (const [a, c] of LINKS) {
-    const A = P[a], C = P[c];
-    if (A[2] > 0.25 && C[2] > 0.25) continue;   // só a frente tem linhas: a esfera lê-se melhor
-    cx.moveTo(A[0], A[1]); cx.lineTo(C[0], C[1]);
+  for (let j = 0; j < LINKS.length; j++) {
+    const a = LINKS[j][0], c = LINKS[j][1];
+    if (PZ[a] > 0.25 || PZ[c] > 0.25) continue;   // só a frente tem linhas: a esfera lê-se melhor
+    cx.moveTo(PX[a], PY[a]); cx.lineTo(PX[c], PY[c]);
   }
-  cx.strokeStyle = `rgba(${r},${g},${b},${0.07 + orb.level * 0.18})`; cx.stroke();
-  for (let i = 0; i < N; i++) {
-    const [x, y, z] = P[i], k = (1 - z) / 2;
-    cx.fillStyle = `rgba(${r},${g},${b},${0.12 + k * 0.75})`;
-    const s = 0.5 + k * 1.5;
-    cx.fillRect(x - s / 2, y - s / 2, s, s);
+  cx.lineWidth = 0.6; cx.strokeStyle = `rgba(${r},${g},${b},${0.07 + orb.level * 0.18})`; cx.stroke();
+  for (let k = 0; k < BANDS; k++) {
+    const depth = (k + 0.5) / BANDS, s = 0.6 + depth * 1.5, h = s / 2, list = BAND[k];
+    cx.fillStyle = `rgba(${r},${g},${b},${(0.14 + depth * 0.78).toFixed(2)})`;
+    cx.beginPath();
+    for (let n = 0; n < BN[k]; n++) { const i = list[n]; cx.rect(PX[i] - h, PY[i] - h, s, s); }
+    cx.fill();
   }
-  // o anel de voz
   if (orb.level > 0.02) {
     cx.beginPath(); cx.arc(ox, oy, R * (1.22 + orb.level * 0.3), 0, Math.PI * 2);
     cx.strokeStyle = `rgba(${r},${g},${b},${orb.level * 0.5})`; cx.lineWidth = 1.2; cx.stroke();
   }
-  if (!document.hidden) requestAnimationFrame(frame);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
 requestAnimationFrame(frame);

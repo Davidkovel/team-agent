@@ -238,7 +238,8 @@ final class FarolWake {
         // «Farol, para» enquanto a página desce sozinha: pára já, sem ir ao Hub
         if FarolHands.shared.scrolling && FarolHands.isStop(rest) { Farol.shared.stopScroll(); return }
         // «Farol, abre o YouTube»: pergunta logo (a partir de 2 palavras); só «Farol»: abre a ouvir
-        if rest.split(separator: " ").count >= 2 { Farol.shared.ask(rest, byVoice: true) } else { Farol.shared.listen(fresh: true) }
+        // 18 Dez, Marco: «não quero ter de ligar»: dizer «Farol» abre logo a chamada (a ouvir, sem tempo limite)
+        Farol.shared.startCall(firstAsk: rest.split(separator: " ").count >= 2 ? rest : nil)
     }
 
     /// O reconhecimento em português escreve o nome de várias maneiras: Farol, Faról, Farou, Farole… (sem «Faro», que é a cidade)

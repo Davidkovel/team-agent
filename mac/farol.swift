@@ -431,6 +431,112 @@ struct FPill: View {
     }
 }
 
+// MARK: - a chamada (18 Dez, Marco: «tenho de ligar e depois aquilo nem está em forma de chamada... à patrão, clean»)
+// Diz-se «Farol» (ou ⌥J, §) e fica logo em chamada: uma cápsula preta AMG no topo, com um orbe que respira com a voz,
+// as horas, o tempo da chamada, o que ele ouviu ou responde, e micro / desligar. Os cartões (WhatsApp, escolhas) continuam.
+
+struct FOrbMini: View {
+    @ObservedObject var light: FLight
+    var phase: FarolModel.Phase
+    var muted: Bool
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60)) { tl in
+            Canvas { g, size in
+                let t = tl.date.timeIntervalSinceReferenceDate
+                let c = CGPoint(x: size.width / 2, y: size.height / 2)
+                let e = Double(light.energy)
+                let col: Color = muted ? Color.white.opacity(0.35)
+                    : light.speaking ? Color(red: 0.933, green: 0.961, blue: 1.0)
+                    : phase == .thinking ? Color(red: 0.89, green: 0.74, blue: 0.42)
+                    : Color(red: 0.435, green: 0.659, blue: 1.0)
+                let base = size.width * 0.30 * (1 + 0.03 * sin(t * 1.4))
+                // o halo
+                let glow = base * (1.5 + e * 0.9)
+                g.fill(Path(ellipseIn: CGRect(x: c.x - glow, y: c.y - glow, width: glow * 2, height: glow * 2)),
+                       with: .radialGradient(Gradient(colors: [col.opacity(0.35 + e * 0.4), col.opacity(0)]),
+                                             center: c, startRadius: 0, endRadius: glow))
+                // a esfera de pontos, inclinada e a rodar
+                let spin = t * (phase == .thinking ? 1.6 : 0.5 + e * 2.0)
+                let n = 90
+                for i in 0..<n {
+                    let y = 1 - Double(i) / Double(n - 1) * 2, r = (1 - y * y).squareRoot()
+                    let th = Double(i) * 2.399963 + spin
+                    let x = cos(th) * r, z = sin(th) * r
+                    let y2 = y * 0.94 - z * 0.34, z2 = y * 0.34 + z * 0.94
+                    let wob = 1 + e * 0.25 * sin(Double(i) + t * 7)
+                    let k = (1 - z2) / 2
+                    let d = 0.8 + k * 1.6
+                    let px = c.x + x * base * wob, py = c.y + y2 * base * wob
+                    g.fill(Path(ellipseIn: CGRect(x: px - d / 2, y: py - d / 2, width: d, height: d)), with: .color(col.opacity(0.25 + k * 0.75)))
+                }
+                // o anel da voz
+                if e > 0.03 {
+                    let rr = base * (1.25 + e * 0.35)
+                    g.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2)), with: .color(col.opacity(e * 0.7)), lineWidth: 1.2)
+                }
+            }
+        }
+        .frame(width: 52, height: 52)
+    }
+}
+
+struct FCallCapsule: View {
+    @ObservedObject var m: FarolModel
+    var act: (FAct) -> Void
+
+    var label: String {
+        if m.muted { return "MICRO DESLIGADO" }
+        if m.light.speaking { return "FAROL" }
+        switch m.phase {
+        case .listening: return "A OUVIR"
+        case .thinking: return "A PENSAR"
+        case .answer: return "FAROL"
+        }
+    }
+
+    var line: String {
+        switch m.phase {
+        case .listening: return m.heard.isEmpty ? (m.status.isEmpty ? "Diz, estou a ouvir." : m.status) : m.heard
+        case .thinking: return m.heard
+        case .answer: return m.say
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            FOrbMini(light: m.light, phase: m.phase, muted: m.muted)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(label).font(.system(size: 10, weight: .bold)).kerning(2.2)
+                        .foregroundColor(m.phase == .thinking ? Color(red: 0.89, green: 0.74, blue: 0.42) : FC.dim)
+                    TimelineView(.periodic(from: .now, by: 1)) { c in
+                        Text(c.date, format: .dateTime.hour().minute()).font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(FC.chrome)
+                    }
+                    Spacer(minLength: 4)
+                    FCallTime(start: m.callStart)
+                }
+                Text(line)
+                    .font(.system(size: 14, weight: m.phase == .answer ? .regular : .semibold))
+                    .foregroundColor(m.phase == .listening && m.heard.isEmpty ? FC.dim : FC.text)
+                    .lineLimit(m.phase == .answer ? 5 : 2).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+            }
+            HStack(spacing: 7) {
+                FCallButton(symbol: m.muted ? "mic.slash.fill" : "mic.fill") { act(.mute) }
+                FCallButton(symbol: "phone.down.fill", red: true) { act(.hangup) }
+            }
+        }
+        .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 9)
+        .frame(width: 520)
+        .background(
+            RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.black.opacity(0.94))
+                .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+        )
+    }
+}
+
 // MARK: - os cartões (WhatsApp, «Qual X?», confirmar, tempo)
 
 struct FCardView: View {
@@ -700,6 +806,8 @@ struct FarolRoot: View {
                     FNowPlaying(c: c, act: act)
                 } else if let c = m.card {
                     FCardView(m: m, c: c, act: act)
+                } else if m.inCall {
+                    FCallCapsule(m: m, act: act)
                 } else {
                     FPill(m: m, act: act)
                 }
@@ -1122,7 +1230,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     /// Ligar ao Farol: ele atende, e a conversa fica aberta (sempre a ouvir, sem tempo limite) até desligares:
     /// o botão vermelho, ⌥J, Esc, ou «tchau» / «é tudo» / «podes ir».
-    func startCall() {
+    func startCall(firstAsk: String? = nil) {
         hideLater?.cancel()
         stopAll()
         m.inCall = true
@@ -1133,9 +1241,8 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         m.status = ""
         m.draft = ""
         conversing = true
-        NSSound(named: "Tink")?.play()
-        m.say = "A ligar…"
-        m.phase = .answer
+        m.say = ""
+        m.phase = .listening
         show()
         warmUp()
         refreshPlaying()
@@ -1148,10 +1255,10 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         }
         // 18 Dez, Marco: «quero que comece logo com as horas... não com bom dia com esta voz irritante». Atende calado:
         // abre o painel (as horas em grande, a empresa à volta) e fica a ouvir. O ponto da situação só se lho pedires.
-        m.say = ""
-        FarolHUD.shared.show()
-        flog("chamada: atendeu calado, painel aberto")
-        listen(fresh: false)
+        // Atende calado e já a ouvir; o ecrã inteiro (FarolHUD) só se lho pedires («modo Farol», «bom dia»):
+        // por cima de tudo tapava o que as mãos dele vão clicar.
+        flog("chamada: aberta, a ouvir")
+        if let q = firstAsk, !q.isEmpty { ask(q, byVoice: true) } else { listen(fresh: false) }
     }
 
     func hangUp() {
@@ -1168,6 +1275,12 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     var shared = ""
     var sharedAt = Date.distantPast
     func shareCall() {
+        // chamada esquecida (aberta com «Farol» e ninguém fala há 90 s): desliga-se sozinha, o micro não fica aberto
+        if m.inCall, m.phase == .listening, m.heard.isEmpty, !m.light.speaking,
+           Date().timeIntervalSince(lastHeard) > 90, Date().timeIntervalSince(m.callStart) > 90 {
+            flog("chamada: 90 s calado, desliguei")
+            hangUp()
+        }
         let state: [String: Any] = ["inCall": m.inCall, "muted": m.muted, "phase": "\(m.phase)",
                                     "heard": String(m.heard.suffix(160)), "say": String(m.say.prefix(160)),
                                     "since": m.inCall ? Int(m.callStart.timeIntervalSince1970) : 0]

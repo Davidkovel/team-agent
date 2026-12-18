@@ -374,12 +374,15 @@
   window.addEventListener("resize", fit);
 
   HUB_VIEWS.farol = async function () {
-    $("view").innerHTML = `<div class="page fr-page">${shell()}</div>`;
+    // 18 dez, Marco: «tira esse chat, fica desnecessário». No Mac a página é só o Farol (orbe e horas): fala-se com ele
+    // na cápsula do topo. No telemóvel fica só a caixa de falar e os cartões, sem o histórico.
+    $("view").innerHTML = `<div class="page fr-page ${onMac() ? "fr-solo" : "fr-lite"}">${shell()}</div>`;
     st.card = null; st.links = []; st.turn++; st.pending = ""; st.rows = ""; turns = [];
     st.bot?.stop?.();
     st.bot = orbMount($j("fr-orb"));
     fit(); setTimeout(fit, 250);
     clearInterval(st.poll);
+    if (onMac()) { document.querySelector(".fr-orb")?.addEventListener("click", ring); return; }   // tocar no orbe abre a cápsula
     st.poll = setInterval(() => { if (!$j("fr-log")) clearInterval(st.poll); else if (!document.hidden && st.phase === "idle") loadLog(); }, 5000);
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {

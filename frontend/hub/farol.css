@@ -99,3 +99,12 @@ html.is-phone .fr-turn { max-width: 90%; }
 html.is-phone .fr-orb { width: 120px; flex: none; }
 html.is-phone .fr-clock b { font-size: 28px; }
 html.is-phone .fr-clock small { display: none; }
+
+/* 18 dez: sem o chat. No Mac só o orbe, grande, ao centro; no telemóvel a caixa de falar e os cartões, sem o histórico. */
+.fr-solo { grid-template-columns: 1fr !important; grid-template-rows: auto minmax(0, 1fr) !important; max-width: 900px; }
+.fr-solo .fr-chat, .fr-solo .fr-new { display: none !important; }
+.fr-solo .fr-orb { width: min(100%, 62vh, 520px); }
+.fr-solo .fr-clock b { font-size: clamp(64px, 11vh, 104px); }
+.fr-solo .fr-say { max-width: 46ch; font-size: 18px; }
+.fr-lite .fr-log, .fr-lite .fr-new { display: none; }
+.fr-solo .fr-orb { cursor: pointer; }

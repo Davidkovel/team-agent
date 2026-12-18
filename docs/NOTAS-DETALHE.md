@@ -186,6 +186,21 @@ a 1.ª entrada de 01 · Comando e o 1.º atalho da central do widget (no lugar d
   - Por baixo da conversa há perguntas de um clique (`QUICK`): Ponto de situação, O que precisa de mim?, O que faço a
     seguir?, Planos. «Planear…» só escreve o começo da frase.
 
+### O Modo Jarvis e o briefing (18 dez, Marco: «faz muito melhor que o Kobi, empresarial»)
+
+- **Ecrã inteiro** (`mac/jarvis_hud.swift` + `frontend/hub/jarvis-hud.html`): orbe de Fibonacci (1600 pontos, vizinhos a
+  21/34/55) que segue a voz (`m.light.energy` a 30 fps) e muda de cor com o estado (verde espera/fala, ciano ouve, âmbar
+  pensa). À volta: Empresa (tarefas, bloqueadas, aprovações, planos, avisos), Agentes ao vivo (janelas do Claude da equipa),
+  Hoje (agenda do Mac), Mercados (BTC/ETH/SOL CoinGecko, EUR/USD Frankfurter, S&P/Nasdaq/Ouro Yahoo), Notícias (Google News
+  PT), Este Mac (CPU/mem/disco/bateria sem psutil) e o filme da equipa em rodapé. A pílula fica por cima.
+- Abre com «Jarvis, modo Jarvis / modo completo / mostra-me tudo» (sem IA, `J.HUD`), o menu da barra «Modo Jarvis» ou
+  `agenteamg://hud`; fecha com Esc ou «fecha o modo Jarvis». Dados: `GET /api/jarvis/hud` (cada fonte com cache própria,
+  `jarvis_hud.cached`; a que falha não apaga as outras). No browser/telemóvel: `/hub/jarvis-hud.html` (o orbe usa o micro).
+- **Briefing** («bom dia», «faz-me o briefing», «ponto de situação»; `J.BRIEF` → ação `briefing`): frases montadas sem IA
+  em `jarvis_hud.briefing` (tempo, 1.º compromisso de hoje, janelas a trabalhar, tarefas/bloqueadas/aprovações, Bitcoin) e
+  abre o ecrã inteiro. Só números reais. Testes em `tests/test_jarvis.py`.
+- Plano completo (fases 2-4) em `docs/jarvis-v2-prompt.md`. Falta da Fase 1: o entalho sempre visível no topo.
+
 ### O Jarvis (14 dez, pedido do David)
 
 «Um botão que apertamos e falamos com o Jarvis... esperto, que me pergunte quando há dúvidas... tudo interligado, o Mac e o

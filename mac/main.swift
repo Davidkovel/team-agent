@@ -231,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
             if q.trimmingCharacters(in: .whitespaces).isEmpty { Jarvis.shared.toggle() } else { Jarvis.shared.ask(q) }
         }
+        for url in urls where url.scheme == "agenteamg" && url.host == "hud" { JarvisHUD.shared.toggle() }   // o Modo Jarvis
         for url in urls where url.scheme == "agenteamg" && url.host == "claude-code" {
             var text = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "q" })?.value
@@ -243,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     @objc func talkToJarvis() { Jarvis.shared.toggle() }
+    @objc func showHUD() { JarvisHUD.shared.toggle() }
     @objc func toggleWake() { JarvisWake.shared.enabled.toggle() }
 
     /// Abre uma página do Hub (#/jarvis, #/emails…) na janela grande.
@@ -347,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let m = NSMenu()
             let j = m.addItem(withTitle: "Falar com o Jarvis", action: #selector(talkToJarvis), keyEquivalent: "j")
             j.keyEquivalentModifierMask = [.option]
+            m.addItem(withTitle: "Modo Jarvis (ecrã inteiro)", action: #selector(showHUD), keyEquivalent: "")
             let w = m.addItem(withTitle: "Acordar com a palavra «Jarvis»", action: #selector(toggleWake), keyEquivalent: "")
             w.state = JarvisWake.shared.enabled ? .on : .off
             m.addItem(withTitle: "Mostrar o widget", action: #selector(showWidget), keyEquivalent: "")

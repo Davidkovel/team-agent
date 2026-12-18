@@ -1936,6 +1936,8 @@ final class Jarvis: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate
             }
         case "reminder":
             reminder(a["text"] as? String ?? "", due: a["due"] as? String)
+        case "hud":   // o Modo Jarvis em ecrã inteiro (jarvis_hud.swift)
+            if (a["on"] as? Bool) == false { JarvisHUD.shared.hide() } else { JarvisHUD.shared.show() }
         case "hub":
             (NSApp.delegate as? AppDelegate)?.openHub(a["page"] as? String ?? "")
         case "lock":

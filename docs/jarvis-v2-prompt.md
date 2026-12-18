@@ -3,6 +3,8 @@
 > Escrito a 18 dez 2026 pelo Marco + Claude. Cola isto inteiro numa sessão do Claude Code aberta no repo `team-agent` (branch nova `amg/jarvis-v2`).
 > Objetivo: o nosso Jarvis passar de "assistente de voz fixe" a **sócio digital da empresa** — melhor que o Kobi e que o OpenJarvis.
 
+**Estado (18 dez):** Fase 1 item 2 (Modo Jarvis em ecrã inteiro) e o briefing falado feitos na branch `amg/jarvis-v2`. Falta o item 1 (entalho) e o 3 (emoções do Farol).
+
 ---
 
 ## PROMPT (copiar daqui para baixo)

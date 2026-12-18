@@ -5,8 +5,8 @@ cd "$(dirname "$0")"
 APP="build/Agente AMG.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 
-# jarvis.swift: a pílula do Jarvis (⌥J ou §). jarvis_wake.swift: acorda com a palavra «Jarvis». jarvis_hands.swift: as mãos (rato, scroll, cliques, teclas, abrir apps). Ouve no próprio Mac (Speech), fala (AVFoundation), lê os contactos do WhatsApp (sqlite3).
-swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift jarvis.swift jarvis_wake.swift jarvis_hands.swift jarvis_sky.swift -framework Cocoa -framework WebKit \
+# jarvis_hud.swift: o Modo Jarvis em ecrã inteiro (orbe + empresa). jarvis.swift: a pílula do Jarvis (⌥J ou §). jarvis_wake.swift: acorda com a palavra «Jarvis». jarvis_hands.swift: as mãos (rato, scroll, cliques, teclas, abrir apps). Ouve no próprio Mac (Speech), fala (AVFoundation), lê os contactos do WhatsApp (sqlite3).
+swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift jarvis.swift jarvis_wake.swift jarvis_hands.swift jarvis_sky.swift jarvis_hud.swift -framework Cocoa -framework WebKit \
   -framework SwiftUI -framework Speech -framework AVFoundation -framework Carbon -framework EventKit -framework SoundAnalysis -lsqlite3
 
 # 17 nov: o ícone é o Farol (a barra de menus desenha-o em traço, main.swift), o pet do widget (já não a estrela da Mercedes)

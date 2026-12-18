@@ -25,6 +25,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import jarvis as J
+from .. import jarvis_hud as HUD
 from .. import jarvis_mind as mind
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
@@ -111,6 +112,8 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"note","title":"...","text":"..."}}   guardar na Memória pessoal dele no Hub («lembra-te que...», «toma nota»)
 - {{"type":"weather","day":0|1|2}}   previsão do tempo onde ele está (0 hoje, 1 amanhã); o Jarvis diz os números
 - {{"type":"lock"}}   bloquear o Mac
+- {{"type":"hud","on":true}}   o Modo Jarvis: ecrã inteiro com o orbe, a empresa ao vivo, agenda, mercados e notícias (on false fecha)
+- {{"type":"briefing"}}   o bom-dia/ponto de situação falado com números reais (tempo, agenda, empresa, mercado); não escrevas "say" com isto
 AS MÃOS NO MAC (ele vê o rato e a página a mexer, como uma pessoa ao computador):
 - {{"type":"open","name":"..."}}   abre uma app pelo nome; se não houver, o site com esse nome
 - {{"type":"youtube","query":"..."}}   procura no YouTube e põe a tocar o primeiro vídeo (só quando ele diz O QUE quer ver)
@@ -317,6 +320,31 @@ async def _weather(day: int) -> tuple[str, dict]:
     return J.weather_say(hit[1], day, place)
 
 
+# ----------------------------------------------------------------------------------------- o Modo Jarvis (HUD)
+async def _hud_state(user: User) -> dict:
+    """Tudo o que o ecrã inteiro mostra, cada parte com a sua cache; o que falhar fica de fora, o resto aparece."""
+    async with SessionLocal() as db:
+        office = await office_router.office(user=user, db=db)
+        state = await company(db, user)
+    pulse = {**{k: len(state[k]) for k in ("tasks", "mine", "blocked", "late", "approvals", "plans")}, "unread": state["unread"]}
+
+    async def weather():
+        say, card = await _weather(0)
+        return {"say": say, **card}
+
+    w, markets, news = await asyncio.gather(
+        HUD.cached("weather", 600, weather), HUD.cached("markets", 60, HUD._markets), HUD.cached("news", 900, HUD._news))
+    mac = await HUD.cached("machine", 10, lambda: asyncio.to_thread(HUD.machine))
+    return {"now": round(time.time()), "name": user.display_name or user.username, "weather": w, "markets": markets or [],
+            "news": news or [], "agenda": HUD.agenda_rows(), "pulse": pulse, "team": HUD.team_rows(office["sessions"]),
+            "film": office["film"][:8], "mac": mac or {}}
+
+
+async def _briefing(user: User) -> str:
+    s = await _hud_state(user)
+    return HUD.briefing(s["name"], (s["weather"] or {}).get("say", ""), s["agenda"], s["pulse"], s["team"], s["markets"])
+
+
 # --------------------------------------------------------------------------------------------------- messages
 APP_NAME = {"whatsapp": "WhatsApp", "imessage": "Mensagens"}
 
@@ -485,6 +513,10 @@ async def _finish(user: User, res: dict) -> dict:
            "goal": res.get("goal") or ""}
     for a in res.get("actions", []):
         kind = a.get("type")
+        if kind == "briefing":
+            out["say"] = await _briefing(user)
+            out["actions"].append({"type": "hud", "on": True})
+            continue
         if kind == "weather":
             try:
                 out["say"], out["card"] = await _weather(int(a.get("day") or 0))
@@ -876,6 +908,12 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     for part in out["parts"] or ([out["say"]] if out.get("say") else []):
         J.voice_soon(part)
     return out
+
+
+@router.get("/jarvis/hud")
+async def hud(user: User = Depends(current_user)):
+    """O Modo Jarvis: tempo, agenda, a empresa ao vivo, mercados, notícias e o Mac (frontend/hub/jarvis-hud.html)."""
+    return await _hud_state(user)
 
 
 @router.post("/jarvis/warm")

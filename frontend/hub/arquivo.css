@@ -1,0 +1,11 @@
+.ar-lead { color: var(--muted, #8a9099); margin: 4px 0 14px; font-size: 13px; }
+.ar-list { display: grid; gap: 10px; }
+.ar-row { display: flex; align-items: center; gap: 18px; padding: 16px 18px; }
+.ar-row.is-on { box-shadow: inset 2px 0 0 var(--ok, #3ccf7a); }
+.ar-txt { flex: 1; min-width: 0; }
+.ar-txt b { font: 600 15px var(--display, inherit); letter-spacing: -.01em; }
+.ar-txt p { margin: 3px 0 2px; font-size: 13px; color: var(--text-2, #c9cdd3); }
+.ar-txt small { font-size: 12px; color: var(--faint, #6b727b); }
+.ar-act { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+html.is-phone .ar-row { flex-direction: column; align-items: stretch; gap: 10px; }
+html.is-phone .ar-act { flex-wrap: wrap; }

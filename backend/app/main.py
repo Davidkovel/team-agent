@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
 from .config import settings
-from . import claude_hooks, claude_kit, espelho, health, limits, mail, migrate, push, recall_share, selfupdate, sync, webpush
+from . import claude_hooks, claude_kit, modulos, espelho, health, limits, mail, migrate, push, recall_share, selfupdate, sync, webpush
 from .db import SessionLocal, engine
 from .models import User
 from .radar import loop as radar_loop
@@ -20,6 +20,7 @@ from .routers import agent, agents, ai, analytics, auth, hub, local, markets, me
 from .memes import loop as memes_loop
 from .routers import memes, mprofile
 from .routers import cerebro, jarvis
+from .routers import modulos as modulos_router
 from .routers import affiliates, anuncios, angariacao, conversas, copytrade, crm, emails, etsy, fundednext, gap, newsadd, plans, radar, robots, sinal, skills, tradingroom, vinted
 from .security import hash_password
 from .services import (AWAY, ONLINE_VIA, PENDING_ONLINE, SOFT_VIA, dashboard_open, hub_seen, log_activity, purge_trash, save_agent_state,
@@ -124,7 +125,9 @@ async def lifespan(app: FastAPI):
     pushing = asyncio.create_task(webpush.loop())
     limiting = asyncio.create_task(limits.loop())
     measuring = asyncio.create_task(health.loop()) if settings.sync else None  # the real Hub of a PC: Saúde
-    watching = asyncio.create_task(trading.loop()) if settings.sync else None  # Mercados: alerts and SEC filings
+    watching = None  # Mercados: alerts and SEC filings, now a module of the Arquivo (modulos.py)
+    if settings.sync:
+        modulos.register("mercados", trading.loop)
     trading_room = asyncio.create_task(tradingroom.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Sala de Trading
     robots_loop = asyncio.create_task(robots.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Escritório de Robôs: the accounts
     signal = asyncio.create_task(sinal.loop()) if trading_room else None  # Sinal na notícia: BUY/SELL the second a US figure is out
@@ -137,11 +140,20 @@ async def lifespan(app: FastAPI):
     recalling = asyncio.create_task(recall_share.loop()) if settings.sync else None  # the Claude conversations to the person's own other computers
     mirroring = asyncio.create_task(espelho.loop()) if settings.sync else None  # the person's work, also on their cloud
     radaring = asyncio.create_task(radar_loop()) if settings.sync else None  # Radar: confirms again, weekly, who is still open
-    vinting = asyncio.create_task(vinted.loop()) if settings.sync else None  # Vinted Radar: the guard of «Contínuo» keeps this PC's collector up
-    anunciando = asyncio.create_task(anuncios.loop()) if settings.sync else None  # Radar de Anúncios: volta a ligar o coletor se estava ligado
+    vinting = None  # Arquivo: só corre ligado em #/arquivo (modulos.py)
+    if settings.sync:
+        modulos.register("vinted", vinted.loop)
+    anunciando = None  # Arquivo: só corre ligado em #/arquivo (modulos.py)
+    if settings.sync:
+        modulos.register("anuncios", anuncios.loop)
     angariando = asyncio.create_task(angariacao.loop()) if settings.sync else None  # Angariação: closes page visits, warms the CRM, alerts
-    memeing = asyncio.create_task(memes_loop()) if settings.sync or os.environ.get("MEMES") == "1" else None  # Memecoins: os agentes que vigiam DEX e redes
+    memeing = None  # Memecoins: Arquivo, só corre ligado em #/arquivo (modulos.py); MEMES=1 força
+    if settings.sync or os.environ.get("MEMES") == "1":
+        modulos.register("memes", memes_loop)
+        if os.environ.get("MEMES") == "1" and not modulos.on("memes"):
+            modulos._start("memes")
     yield
+    modulos.stop_all()
     if angariando:
         angariando.cancel()
     if memeing:
@@ -191,6 +203,7 @@ app = FastAPI(title="Team Agent Backend", lifespan=lifespan)
 for module in (auth, hub, tasks, team, agent, agents, ai, work, analytics, week, ponto, local, markets, trading, office, plans, skills, messages, photos, selfupdate, ws, sync, push, webpush):
     app.include_router(module.router)
 app.include_router(cerebro.router)  # Cérebro: tudo o que as IAs da empresa fazem, e o pedido que vai para a melhor
+app.include_router(modulos_router.router)  # Arquivo: os módulos que só correm quando ligados (modulos.py)
 app.include_router(jarvis.router)  # Jarvis: o agente pessoal de um botão (mac/jarvis.swift, #/jarvis)
 app.include_router(tradingroom.router)  # Sala de Trading
 app.include_router(robots.router)  # Escritório de Robôs

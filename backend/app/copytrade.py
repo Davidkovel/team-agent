@@ -38,6 +38,8 @@ from pathlib import Path
 
 import httpx
 
+from . import modulos
+
 log = logging.getLogger(__name__)
 
 DIR = Path(os.environ.get("COPYTRADE_DIR") or Path.home() / ".team-agent" / "copytrade")   # COPYTRADE_DIR: a test folder
@@ -472,7 +474,7 @@ class Desk:
         return sp.setdefault(d, [0, 0.0])
 
     async def read_posts(self):
-        if not self.cfg("claude"):
+        if not self.cfg("claude") or not modulos.on("copytrade_ia"):   # Arquivo: o Claude automático só ligado (modulos.py)
             return
         from .tradingroom import council
         if not council.claude_exe():
@@ -592,6 +594,8 @@ class Desk:
         """«Acordei, o que é que ele pensa?»: the Claude reads the last 48 h of his posts (text, what was read of the charts,
         what he said in the videos), his open trades and levels and gold now, and says in Portuguese his idea for today."""
         from .tradingroom import council
+        if why == "manha" and not modulos.on("copytrade_ia"):   # o resumo automático gasta o plano: só ligado
+            return None
         if not council.claude_exe():
             return None
         since = time.time() - 48 * 3600

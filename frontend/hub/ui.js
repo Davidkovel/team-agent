@@ -50,7 +50,8 @@ lazyView("claude", "hub/conversas.js", "hub/conversas.css");
 lazyView("fotos", "hub/fotos.js", "hub/fotos.css");   // the Ten Fold's photo library (routers/photos.py)   // the team writes to each other (routers/messages.py)
 lazyView("skills", "hub/skills.js", "hub/skills.css");   // the company's skills library: who masters each one
 lazyView("galeria", "hub/galeria.js", "hub/galeria.css");   // Skills › Galeria: the best sites on the web, to steal ideas from
-lazyView("kit", "hub/kit.js", "hub/kit.css");   // Trabalho › Kit do Claude: the same plugins and skills on every PC
+lazyView("kit", "hub/kit.js", "hub/kit.css");
+lazyView("arquivo", "hub/arquivo.js", "hub/arquivo.css");   // 06 · Arquivo: o que quase não usamos, parado até ligar (routers/modulos.py)   // Trabalho › Kit do Claude: the same plugins and skills on every PC
 lazyView("mercados", "hub/mercados.js", "hub/mercados.css"); // Mercados: TradingView, SEC, paper trading
 lazyView("trading", "hub/trading-room.js", "hub/trading-room.css"); // Sala de Trading: the room's two traders, SMC, the big alert
 lazyView("robos", "hub/robots.js", "hub/robots.css");

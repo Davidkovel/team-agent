@@ -201,7 +201,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal
 // como uma aplicação»), one link per entry; an entry with several pages shows them as tabs on top of the page, so the
 // sidebar stays short. A hidden page still opens by its address (links, Ctrl+K) but has no tab. The Ctrl+K palette and
 // the phone's «Mais» read this same list, and every page's eyebrow says its section (ui.head). docs/hub-paginas.md.
-const SECTIONS = { comando: ["01", "Comando"], agentes: ["02", "Agentes"], negocios: ["03", "Negócios"], trading: ["04", "Trading"], sistema: ["05", "Sistema"] };
+const SECTIONS = { comando: ["01", "Comando"], agentes: ["02", "Agentes"], negocios: ["03", "Negócios"], trading: ["04", "Trading"], sistema: ["05", "Sistema"], arquivo: ["06", "Arquivo"] };
 const NAV = [
   ["Cérebro", "cerebro", [["cerebro", "Cérebro"]], "comando"],   // 24 nov, Marco: «o widget é o cérebro principal, tipo um Jarvis»: tudo o que as IAs fazem, e o pedido que vai para a melhor
   ["Jarvis", "jarvis", [["jarvis", "Jarvis"]], "comando"],   // 14 dez, David: «falar com o Jarvis num clique», no Mac (⌥J) e aqui no telemóvel
@@ -220,15 +220,16 @@ const NAV = [
   ["Trabalho", "building", [["empresas", "Empresas"], ["projetos", "Projetos"], ["codigo", "Código"], ["entregas", "Entregas"], ["baredesk", "BareDesk"], ["kit", "Kit do Claude"]], "negocios"],
   ["Radar", "target", [["radar", "Radar"], ["crm", "CRM"]], "negocios"],   // E-mails (3 nov): do Radar à resposta; CRM (2 nov): o seguimento do Radar até ao negócio
   ["Fábrica Etsy", "bag", [["etsy", "Fábrica Etsy"]], "negocios"],
-  ["Afiliados", "link", [["afiliados", "Afiliados"]], "negocios"],   // 3 nov, Marco: affiliate marketing, aprender e registar
-  ["Vinted", "bag", [["vinted", "Vinted Radar"]], "negocios"],   // 11 nov, David: artigos do Vinted abaixo do preço de mercado
-  ["Anúncios", "target", [["anuncios", "Anúncios em alta"]], "negocios"],   // 25 nov, David: anúncios da Meta que começaram há pouco e aguentam 2+ dias (UZ, PT, UA)
   ["Copy Trading", "target", [["copy", "Copy Trading"]], "trading"],   // 2 dez, Marco: as trades do 044 (Telegram) no momento em que saem, com os níveis dele e o livro em papel
   ["Sala de Trading", "trend", [["trading", "Sala de Trading"], ["fundednext", "FundedNext"], ["robos", "Robôs"], ["sinal", "Sinal na notícia"], ["reforco", "Reforço na notícia", true], ["gap", "Gap da manhã", true], ["mprofile", "Market Profile", true]], "trading"],   // 2 dez: menos separadores; os três últimos abrem pela «Mais ferramentas» da sala
-  ["Memecoins", "bolt", [["meme-cerebro", "Cérebro"], ["memes", "Quem acerta"], ["meme-calls", "Calls"], ["meme-moedas", "Moedas"], ["meme-agentes", "Agentes"], ["aovivo", "Ao vivo", true]], "trading"],   // 16 nov, Marco: «o maior cérebro de memecoins», os agentes que vigiam DEX e redes (+ gmgn-tracker)
-  ["Mercados", "candles", [["mercados", "Mercados"]], "trading"],
   ["Análise", "chart", [["analise", "Análise"], ["uso", "Uso de IA"], ["despesas", "Despesas"]], "sistema"],
   ["Sistema", "gear", [["memoria", "Memória"], ["saude", "Saúde"], ["definicoes", "Definições"]], "sistema"],
+  ["Arquivo", "folder", [["arquivo", "Arquivo"]], "arquivo"],   // 18 dez, David: o que quase não usamos fica aqui, sem correr ao ligar (backend/app/modulos.py)
+  ["Afiliados", "link", [["afiliados", "Afiliados"]], "arquivo"],   // 3 nov, Marco: affiliate marketing, aprender e registar
+  ["Vinted", "bag", [["vinted", "Vinted Radar"]], "arquivo"],   // 11 nov, David: artigos do Vinted abaixo do preço de mercado
+  ["Anúncios", "target", [["anuncios", "Anúncios em alta"]], "arquivo"],   // 25 nov, David: anúncios da Meta que começaram há pouco e aguentam 2+ dias (UZ, PT, UA)
+  ["Memecoins", "bolt", [["meme-cerebro", "Cérebro"], ["memes", "Quem acerta"], ["meme-calls", "Calls"], ["meme-moedas", "Moedas"], ["meme-agentes", "Agentes"], ["aovivo", "Ao vivo", true]], "arquivo"],   // 16 nov, Marco: «o maior cérebro de memecoins», os agentes que vigiam DEX e redes (+ gmgn-tracker)
+  ["Mercados", "candles", [["mercados", "Mercados"]], "arquivo"],
 ];
 const TABS = NAV.flatMap(([, , pages]) => pages);
 // the icon of a page inside its entry's folder (the Finder card of the sidebar); a page not here takes its entry's icon
@@ -260,8 +261,10 @@ function route() {
 function render() {
   const r = route();
   $("tabs").innerHTML = NAV.map(([label, ic, pages, sec], i) =>
-    (sec !== (NAV[i - 1] || [])[3] ? `<div class="side-group"><i>${SECTIONS[sec][0]}</i>${t(SECTIONS[sec][1])}</div>` : "")
-    + `<a class="side-link ${pages.some(([id]) => id === r.tab) ? "active" : ""} ${pages.filter(([, , hidden]) => !hidden).length > 1 ? "is-folder" : ""}" href="#/${pages[0][0]}" data-nav="${i}">${icon(ic)}<span>${t(label)}</span>${badgeHtml(pages[0][0])}</a>`).join("");
+    (sec !== (NAV[i - 1] || [])[3] ? `<div class="side-group ${sec === "arquivo" ? "side-arch" : ""}" ${sec === "arquivo" ? 'data-arch role="button"' : ""}><i>${SECTIONS[sec][0]}</i>${t(SECTIONS[sec][1])}</div>` : "")
+    + `<a class="side-link ${sec === "arquivo" && i !== NAV.findIndex(([, , , s2]) => s2 === "arquivo") ? "arch-item" : ""} ${pages.some(([id]) => id === r.tab) ? "active" : ""} ${pages.filter(([, , hidden]) => !hidden).length > 1 ? "is-folder" : ""}" href="#/${pages[0][0]}" data-nav="${i}">${icon(ic)}<span>${t(label)}</span>${badgeHtml(pages[0][0])}</a>`).join("");
+  // 06 · Arquivo: folded unless asked for (or a page of it is open); the group's title opens and closes it
+  $("tabs").classList.toggle("arch-open", localStorage.getItem("amg-arch") === "1" || navOf(r.tab)?.entry[3] === "arquivo");
   $("side-fly").hidden = true;
   $("view").scrollTop = 0;
   $("view").onclick = null; // a page's own click handling ends with the page
@@ -297,6 +300,12 @@ if (matchMedia("(hover: hover)").matches) {
   $("side-fly").onmouseenter = () => clearTimeout(flyTimer);
   $("side-fly").onmouseleave = flyLater;
 }
+$("tabs").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-arch]")) return;
+  const open = !$("tabs").classList.contains("arch-open");
+  localStorage.setItem("amg-arch", open ? "1" : "0");
+  $("tabs").classList.toggle("arch-open", open);
+});
 $("side-fly").onclick = (e) => { if (e.target.closest("a")) $("side-fly").hidden = true; };
 
 // On top of every page, like a Finder window: where the page is (section › folder › page) on the left and the search on

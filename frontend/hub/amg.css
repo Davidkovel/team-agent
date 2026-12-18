@@ -604,3 +604,10 @@ html.is-phone .tf-ch-grid { grid-template-columns: 1fr; }
 .tq-plan-sheet li.ok > div > span { color: var(--muted); }
 .tq-plan-sheet li small { display: block; color: var(--muted); }
 .tq-plan-note { font-size: 13px; line-height: 1.45; }
+
+/* 06 · Arquivo (18 dez): folded at the end of the sidebar; its title opens it, a page of it open keeps it open */
+.side-arch { cursor: pointer; user-select: none; }
+.side-arch::before { content: "›"; order: 9; margin-left: 2px; font-size: 12px; color: #5d646d; transition: transform .2s; }
+#tabs.arch-open .side-arch::before { transform: rotate(90deg); }
+.side-arch:hover { color: #9aa1aa; }
+#tabs:not(.arch-open) .arch-item { display: none; }

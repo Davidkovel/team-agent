@@ -2052,8 +2052,9 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
                 m.card = nil
                 m.say = text
                 m.phase = .answer
-                speak(text, thenListen: m.inCall)
-                if !m.inCall { hide(after: 9) }
+                // 18 Dez, Marco: «falou-me com aquela voz do Farol que eu tinha dito que não queria... "Auto Toma acabou"».
+                // Os avisos não falam: um toque curto e o texto na pílula. Só em chamada é que ele o diz.
+                if m.inCall { speak(text, thenListen: true) } else { NSSound(named: "Glass")?.play(); hide(after: 7) }
             }
         case "music":
             return music(a["cmd"] as? String ?? "")

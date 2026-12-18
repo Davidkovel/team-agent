@@ -54,7 +54,7 @@ final class FarolHUD: NSObject, WKScriptMessageHandler {
         guard let win, let web else { return }
         win.setFrame(screen.frame, display: false)
         if let u = URL(string: farol.base() + "hub/farol-hud.html") {
-            if web.url == nil { web.load(URLRequest(url: u)) } else { web.evaluateJavaScript("jarvis.refresh()") }
+            web.load(URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData))   // sempre a página mais nova do Hub
         }
         win.alphaValue = 0
         win.makeKeyAndOrderFront(nil)

@@ -6,7 +6,7 @@ APP="build/Agente AMG.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 
 # farol.swift: a pílula do Farol (⌥J ou §). farol_wake.swift: acorda com a palavra «Farol». farol_hands.swift: as mãos (rato, scroll, cliques, teclas, abrir apps). Ouve no próprio Mac (Speech), fala (AVFoundation), lê os contactos do WhatsApp (sqlite3).
-swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift farol.swift farol_wake.swift farol_hands.swift farol_sky.swift farol_hud.swift -framework Cocoa -framework WebKit \
+swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift farol.swift farol_wake.swift farol_hands.swift farol_sky.swift farol_hud.swift farol_notch.swift -framework Cocoa -framework WebKit \
   -framework SwiftUI -framework Speech -framework AVFoundation -framework Carbon -framework EventKit -framework SoundAnalysis -lsqlite3
 
 # 17 nov: o ícone é o Farol (a barra de menus desenha-o em traço, main.swift), o pet do widget (já não a estrela da Mercedes)

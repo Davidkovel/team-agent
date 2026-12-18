@@ -229,6 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // agenteamg://farol (o botão do widget): abre o Farol a ouvir; agenteamg://farol?q=… pergunta-lhe isso logo.
         for url in urls where url.scheme == "agenteamg" && url.host == "farol-teste" { FarolEarTest.run() }
         for url in urls where url.scheme == "agenteamg" && url.host == "farol-mudo" { if Farol.shared.inCall { Farol.shared.toggleMute() } }
+        for url in urls where url.scheme == "agenteamg" && url.host == "hud" { FarolHUD.shared.toggle() }   // o painel
         for url in urls where url.scheme == "agenteamg" && url.host == "farol" {
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
             if q.trimmingCharacters(in: .whitespaces).isEmpty { Farol.shared.toggle() } else { Farol.shared.ask(q) }
@@ -245,6 +246,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     @objc func talkToFarol() { Farol.shared.toggle() }
+    @objc func showHUD() { FarolHUD.shared.toggle() }
     @objc func toggleWake() { FarolWake.shared.enabled.toggle() }
 
     /// Abre uma página do Hub (#/farol, #/emails…) na janela grande.
@@ -348,6 +350,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         if ev?.type == .rightMouseUp || ev?.modifierFlags.contains(.control) == true {
             let m = NSMenu()
             let j = m.addItem(withTitle: "Falar com o Farol", action: #selector(talkToFarol), keyEquivalent: "j")
+            m.addItem(withTitle: "Painel do Farol (ecrã inteiro)", action: #selector(showHUD), keyEquivalent: "")
             j.keyEquivalentModifierMask = [.option]
             let w = m.addItem(withTitle: "Acordar com a palavra «Farol»", action: #selector(toggleWake), keyEquivalent: "")
             w.state = FarolWake.shared.enabled ? .on : .off

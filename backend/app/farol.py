@@ -185,6 +185,17 @@ def _fast(t: str, here: str, last: dict | None, pages: dict | None, screen: list
     return _one(t, here, pages, screen) if len(t) <= 90 else None
 
 
+# O Modo Jarvis e o briefing (18 dez, Marco: o Kobi e o OpenJarvis têm o orbe em ecrã inteiro com o bom-dia; o nosso
+# diz também a empresa). Sem IA: abre logo e o briefing junta números reais (jarvis_hud.briefing).
+HUD = re.compile(r"^(?:(?:abre|abrir|mostra|mostra me|liga|ligar|ativa|ativar|entra|entrar|poe|mete|vai)(?: (?:no|em|o|me|para o))* )?"
+                 r"(?:o )?(?:modo (?:farol|jarvis|completo|ecra inteiro|j a r v i s|total)|painel (?:do farol|do jarvis|completo|todo|geral)|hud)$"
+                 r"|^mostra(?: me)? tudo$|^ecra (?:do farol|do jarvis|completo)$")
+HUD_OFF = re.compile(r"^(?:fecha|fechar|sai|sair|desliga|desligar|tira|esconde)(?: (?:do|o|me|de))* (?:modo (?:farol|jarvis|completo|ecra inteiro|total)|painel|hud)$")
+BRIEF = re.compile(r"^(?:(?:bom dia|boa tarde|boa noite)(?: (?:farol|jarvis|chefe|mano))?"
+                   r"|(?:(?:faz|faz me|da|da me|quero|diz|diz me|qual e)(?: (?:o|um|me|ai))* )?(?:briefing|resumo do dia|ponto de situacao(?: do dia)?|ponto da situacao)"
+                   r"|como (?:esta|vai|e que esta) o (?:dia|meu dia|dia de hoje)|o que (?:ha|tenho) (?:para|pra) hoje)$")
+
+
 def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None) -> dict | None:
     if _scrollable(here) or SCROLL_WORD.search(t):
         out = _scroll(t, scrollable=_scrollable(here))
@@ -212,6 +223,12 @@ def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None
         return _hands([{"type": "click", "what": "video", "nth": n, "web": ""}], "▶ O vídeo" if n == 0 else f"▶ O {ORD_SAY[word]} vídeo")
     if PLAYPAUSE.match(t) and VIDEO_HERE.search(here or ""):   # a video in front: «pausa» is the video, not Spotify
         return _hands([{"type": "media"}], "⏯ Vídeo")
+    if HUD_OFF.match(t):
+        return {"say": "", "show": "Painel fechado", "actions": [{"type": "hud", "on": False}]}
+    if HUD.match(t):
+        return {"say": "", "show": "🌀 Painel", "actions": [{"type": "hud", "on": True}]}
+    if BRIEF.match(t):
+        return {"say": "", "show": "☀️ O teu dia", "actions": [{"type": "briefing"}]}
     for rx, make in FAST:
         m = rx.search(t)
         if m:

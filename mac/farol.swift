@@ -1146,18 +1146,12 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         if Self.micOK && !ear.running {
             do { try ear.start() } catch { flog("microfone: \(error)") }   // sem ele aqui, o listen() tenta outra vez e diz porquê
         }
-        // ele atende com o ponto da situação (tarefas, sessões do Claude); se o Hub demorar, atende na mesma
-        let this = m.callStart
-        var answered = false
-        let answer = { [weak self] (hello: String) in
-            guard let self, !answered, self.m.inCall, self.m.callStart == this, self.m.phase == .answer else { return }
-            answered = true
-            self.m.say = hello
-            flog("chamada: atendeu: \(hello)")
-            self.speak(hello, thenListen: true)
-        }
-        call("api/farol/brief", nil, timeout: 4) { res in answer(res?["say"] as? String ?? "Estou aqui. Diz.") }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { answer("Estou aqui. Diz.") }
+        // 18 Dez, Marco: «quero que comece logo com as horas... não com bom dia com esta voz irritante». Atende calado:
+        // abre o painel (as horas em grande, a empresa à volta) e fica a ouvir. O ponto da situação só se lho pedires.
+        m.say = ""
+        FarolHUD.shared.show()
+        flog("chamada: atendeu calado, painel aberto")
+        listen(fresh: false)
     }
 
     func hangUp() {
@@ -2135,6 +2129,8 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
             }
         case "reminder":
             reminder(a["text"] as? String ?? "", due: a["due"] as? String)
+        case "hud":   // o painel em ecrã inteiro (farol_hud.swift)
+            if (a["on"] as? Bool) == false { FarolHUD.shared.hide() } else { FarolHUD.shared.show() }
         case "hub":
             (NSApp.delegate as? AppDelegate)?.openHub(a["page"] as? String ?? "")
         case "lock":

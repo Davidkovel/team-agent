@@ -28,6 +28,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import farol as F
+from .. import farol_hud as HUD
 from .. import farol_claude as FC
 from .. import farol_ear as ear
 from .. import farol_mind as mind
@@ -123,6 +124,8 @@ permissão nem escrevas uma palavra-passe por ele: diz-lhe que tem de ser ele.
 - {{"type":"note","title":"...","text":"..."}}   guardar na Memória pessoal dele no Hub («lembra-te que...», «toma nota»)
 - {{"type":"weather","day":0|1|2}}   previsão do tempo onde ele está (0 hoje, 1 amanhã); o Farol diz os números
 - {{"type":"lock"}}   bloquear o Mac
+- {{"type":"hud","on":true}}   o painel em ecrã inteiro: as horas, o orbe, a empresa ao vivo, agenda, mercados e notícias (on false fecha)
+- {{"type":"briefing"}}   o ponto de situação falado com números reais (tempo, agenda, empresa, mercado); não escrevas "say" com isto
 AS MÃOS NO MAC (ele vê o rato e a página a mexer, como uma pessoa ao computador):
 - {{"type":"open","name":"..."}}   abre uma app pelo nome; se não houver, o site com esse nome
 - {{"type":"youtube","query":"..."}}   procura no YouTube e põe a tocar o primeiro vídeo (só quando ele diz O QUE quer ver)
@@ -328,6 +331,35 @@ async def _weather(day: int) -> tuple[str, dict]:
                 "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"})).json()
             hit = _forecast[key] = (time.time(), f)
     return F.weather_say(hit[1], day, place)
+
+
+# ----------------------------------------------------------------------------------------- o painel do Farol (HUD)
+async def _hud_state(user: User, db: AsyncSession | None = None) -> dict:
+    """Tudo o que o ecrã inteiro mostra, cada parte com a sua cache; o que falhar fica de fora, o resto aparece.
+    A base de dados é lida primeiro e largada logo (commit), como no /cerebro: o resto (internet, o Mac) vem depois."""
+    if db is None:
+        async with SessionLocal() as own:
+            return await _hud_state(user, own)
+    office = await office_router.office(user=user, db=db)
+    state = await company(db, user)
+    await db.commit()
+    pulse = {**{k: len(state[k]) for k in ("tasks", "mine", "blocked", "late", "approvals", "plans")}, "unread": state["unread"]}
+
+    async def weather():
+        say, card = await _weather(0)
+        return {"say": say, **card}
+
+    w, markets, news = await asyncio.gather(
+        HUD.cached("weather", 600, weather), HUD.cached("markets", 60, HUD._markets), HUD.cached("news", 900, HUD._news))
+    mac = await HUD.cached("machine", 10, lambda: asyncio.to_thread(HUD.machine))
+    return {"now": round(time.time()), "name": user.display_name or user.username, "weather": w, "markets": markets or [],
+            "news": news or [], "agenda": HUD.agenda_rows(), "pulse": pulse, "team": HUD.team_rows(office["sessions"]),
+            "film": office["film"][:8], "mac": mac or {}}
+
+
+async def _briefing(user: User, db: AsyncSession | None = None) -> str:
+    s = await _hud_state(user, db)
+    return HUD.briefing(s["name"], (s["weather"] or {}).get("say", ""), s["agenda"], s["pulse"], s["team"], s["markets"])
 
 
 # --------------------------------------------------------------------------------------------------- messages
@@ -537,13 +569,17 @@ async def watch():
             log.warning("farol watch: %s", e)
 
 
-async def _finish(user: User, res: dict) -> dict:
+async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict:
     """The brain's (or a quick command's) actions made real here: the weather looked up, the contact found, the job
     and the message held until a yes, the note kept. What is left goes to the Mac or the phone."""
     out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": [], "show": res.get("show") or "",
            "goal": res.get("goal") or ""}
     for a in res.get("actions", []):
         kind = a.get("type")
+        if kind == "briefing":
+            out["say"] = await _briefing(user, db)
+            out["actions"].append({"type": "hud", "on": True})
+            continue
         if kind == "weather":
             try:
                 out["say"], out["card"] = await _weather(int(a.get("day") or 0))
@@ -819,9 +855,9 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
         res = await _brain(user, db, text, device, here, screen, images, goal, step)
         if step >= MAX_STEPS and res.get("goal"):
             res.update(goal="", say=res.get("say") or f"Parei ao fim de {MAX_STEPS} passos. Vê se está como querias.")
-        return await _finish(user, res)
+        return await _finish(user, res, db)
     if images:   # he asked to look, the picture is here: the brain answers with it
-        return await _finish(user, await _brain(user, db, text or "O que vês?", device, here, screen, images))
+        return await _finish(user, await _brain(user, db, text or "O que vês?", device, here, screen, images), db)
     p = PENDING.get(user.id)
     if p and time.time() - p["at"] > TTL:
         PENDING.pop(user.id, None)
@@ -844,7 +880,7 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     quick = F.fast(text, here, last, PAGES, screen)
     res = quick if quick is not None else await _brain(user, db, text, device, here, screen)
     res["heard"] = text   # his own words: what decides whether a job for Claude needs a «sim»
-    out = await _finish(user, res)
+    out = await _finish(user, res, db)
     if heard:
         out["said"] = heard
     return out
@@ -961,6 +997,12 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     for part in out["parts"] or ([out["say"]] if out.get("say") else []):
         F.voice_soon(part)
     return out
+
+
+@router.get("/farol/hud")
+async def hud(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """O painel em ecrã inteiro: tempo, agenda, a empresa ao vivo, mercados, notícias e o Mac (frontend/hub/farol-hud.html)."""
+    return await _hud_state(user, db)
 
 
 @router.post("/farol/warm")

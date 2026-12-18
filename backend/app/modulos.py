@@ -62,12 +62,14 @@ async def clear_muted() -> int:
     from sqlalchemy import update
     from .db import SessionLocal
     from .models import Notification
+    from datetime import timedelta
+    from sqlalchemy import or_
     kinds = [k for k in AVISOS if muted(k)]
-    if not kinds:
-        return 0
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    stale = Notification.created_at < now - timedelta(days=14)   # unread for two weeks = nobody will read it
     async with SessionLocal() as db:
-        res = await db.execute(update(Notification).where(Notification.read_at.is_(None), Notification.kind.in_(kinds))
-                               .values(read_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+        res = await db.execute(update(Notification).where(Notification.read_at.is_(None), or_(Notification.kind.in_(kinds), stale))
+                               .values(read_at=now))
         await db.commit()
         return res.rowcount or 0
 

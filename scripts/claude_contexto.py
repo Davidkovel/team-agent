@@ -20,7 +20,7 @@ from pathlib import Path
 
 LIB = Path(__file__).resolve().parents[1] / "library" / "skills"
 CACHE = Path.home() / ".team-agent" / "skills-index.json"
-MAX_OFFER = 6
+MAX_OFFER = 3   # 18 dez, David: menos tokens em cada pedido (eram 6)
 
 # (area, the words of a request or of a skill's description that belong to it, the library skills to offer first)
 AREAS = [
@@ -240,7 +240,7 @@ def offer_text(names: list[str], skills: dict) -> str:
     rows = []
     for n in names:
         desc = skills[n]["about"]
-        desc = desc if len(desc) <= 170 else desc[:167].rsplit(" ", 1)[0] + "…"
+        desc = desc if len(desc) <= 90 else desc[:87].rsplit(" ", 1)[0] + "…"
         rows.append(f"- {n}: {desc} → {LIB / n / 'SKILL.md'}")
     return ("Skills da Empresa AMG que servem para este pedido (lê o SKILL.md da que servir antes de começar e "
             "segue-o; se já estiver instalada aqui como skill, usa-a pelo Skill):\n" + "\n".join(rows))
@@ -293,6 +293,24 @@ def word_text() -> str:
             "sem perguntar, do princípio ao fim.")
 
 
+def _offered(event: dict, add: list[str] | None = None) -> set:
+    """The skills already offered in this window (a file per session in the temp folder): each one is offered once, since what
+    was said stays in the window's context and saying it again only costs tokens (18 dez)."""
+    import tempfile
+    sid = re.sub(r"[^\w-]", "", str(event.get("session_id") or ""))[:64]
+    if not sid:
+        return set()
+    f = Path(tempfile.gettempdir()) / "amg-skills-offered" / sid
+    try:
+        seen = set(f.read_text("utf-8").split()) if f.exists() else set()
+        if add:
+            f.parent.mkdir(exist_ok=True)
+            f.write_text(" ".join(sorted(seen | set(add))), "utf-8")
+        return seen
+    except OSError:
+        return set()
+
+
 def context(event: dict) -> str:
     if os.environ.get("AMG_SKILLS") == "0" or not LIB.is_dir():
         return ""
@@ -309,7 +327,8 @@ def context(event: dict) -> str:
         if len(prompt.strip()) < 12:
             return ""
         skills = index()
-        names = offer(prompt, skills)
+        names = [n for n in offer(prompt, skills) if n not in _offered(event)]   # never the same skill twice in a window
+        _offered(event, names)
         return offer_text(names, skills) if names else ""
     return ""
 

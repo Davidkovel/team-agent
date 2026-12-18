@@ -18,9 +18,9 @@ function panelMeter(label, pct, note) {
 
 // One window of somebody's plan in their row: how much is used, and on hover how much is left and when it starts again.
 function panelLimit(label, pct, reset, week) {
-  if (pct == null) return `<span class="pl none" title="${t("O computador desta pessoa ainda não disse.")}"><em>${esc(t(label))}</em><i></i><b>—</b></span>`;
+  if (pct == null) return `<span class="plim none" title="${t("O computador desta pessoa ainda não disse.")}"><em>${esc(t(label))}</em><i></i><b>—</b></span>`;
   const when = reset ? ` · ${t("renova")} ${week ? `${panelDay(reset)} ` : ""}${t("às")} ${panelClock(reset)}` : "";
-  return `<span class="pl ${panelTone(pct)}" title="${t("Restam")} ${100 - pct}%${when}"><em>${esc(t(label))}</em><i><u style="width:${Math.min(100, Math.max(2, pct))}%"></u></i><b>${pct}%</b></span>`;
+  return `<span class="plim ${panelTone(pct)}" title="${t("Restam")} ${100 - pct}%${when}"><em>${esc(t(label))}</em><i><u style="width:${Math.min(100, Math.max(2, pct))}%"></u></i><b>${pct}%</b></span>`;
 }
 
 // How old somebody's figures are: their computer writes them, so a computer that is off leaves old ones here.

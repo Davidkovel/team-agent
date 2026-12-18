@@ -1266,7 +1266,6 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         flog("ouvido: pico do microfone \(String(format: "%.3f", ear.peak)), ouvi «\(ear.lastText.prefix(80))»")
         ear.peak = 0
         flog("chamada: desligada (\(Int(Date().timeIntervalSince(m.callStart))) s)")
-        NSSound(named: "Pop")?.play()
         close()
     }
 
@@ -1821,6 +1820,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         listenAfter = thenListen
         guard !text.isEmpty else { afterSpeech(); return }
         talking = true
+        duck()
         talkText = text
         pieces = parts.count > 1 ? parts : [text]
         got = [:]
@@ -1887,6 +1887,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     func speakLocal(_ text: String) {
         talking = true
+        duck()
         let u = AVSpeechUtterance(string: text)
         u.voice = bestVoice
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
@@ -1910,6 +1911,30 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         voice.stopSpeaking(at: .immediate)
         talking = false
         m.light.speaking = false
+        unduck()
+    }
+
+    // 18 dez, Marco: como o Kobi, a música baixa enquanto o Farol fala e volta ao fim. Só o volume da app (Spotify ou
+    // Música) e só se estiver a tocar; nunca abre uma que esteja fechada. Tudo numa fila só, por ordem, fora do ecrã.
+    let duckQ = DispatchQueue(label: "farol.duck")
+    var ducked: [String: Int] = [:]   // só mexido na duckQ
+    func duck() {
+        let apps = [("Spotify", "com.spotify.client"), ("Music", "com.apple.Music")].filter { isRunning($0.1) }.map { $0.0 }
+        guard !apps.isEmpty else { return }
+        duckQ.async {
+            for a in apps where self.ducked[a] == nil {
+                let v = Int(osa("tell application \"\(a)\"\nif player state is playing then return sound volume\nend tell")) ?? 0
+                guard v > 12 else { continue }
+                self.ducked[a] = v
+                osa("tell application \"\(a)\" to set sound volume to \(Swift.max(8, v * 30 / 100))")
+            }
+        }
+    }
+    func unduck() {
+        duckQ.async {
+            for (a, v) in self.ducked { osa("tell application \"\(a)\" to set sound volume to \(v)") }
+            self.ducked = [:]
+        }
     }
 
     /// A onda da pílula e a luz à volta mexem com a voz dele enquanto fala.
@@ -1963,6 +1988,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     func afterSpeech() {
         m.light.speaking = false
+        unduck()
         guard isOpen, m.phase == .answer else { return }
         if listenAfter || m.inCall {
             listenAfter = false

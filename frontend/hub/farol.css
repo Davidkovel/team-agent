@@ -45,31 +45,6 @@
 .fr-send:active, .fr-talk:active { transform: scale(.92); }
 .fr-cam.want { background: rgba(226, 232, 240, .2); box-shadow: 0 0 0 3px rgba(226, 232, 240, .35); }
 
-/* ---------- the character: o robô dele ---------- */
-.fr-bot { width: min(100%, 250px); flex: 0 1 auto; min-height: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
-.fb-figure { position: relative; aspect-ratio: 293 / 320; max-height: 320px; margin: 0 auto; transform-origin: 50% 100%; animation: fb-breathe 4.6s ease-in-out infinite; }
-/* o halo de estúdio atrás, para o cromado preto se recortar no preto */
-.fb-figure::before { content: ""; position: absolute; inset: -8% -14%; border-radius: 50%; background: radial-gradient(closest-side, rgba(214, 222, 232, .2), transparent 100%); transition: opacity .3s; }
-.fb-figure img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; filter: drop-shadow(0 14px 18px rgba(0, 0, 0, .7)) drop-shadow(0 0 1px rgba(255, 255, 255, .22)); }
-[data-pose="idle"] .fb-idle, [data-pose="think"] .fb-think, [data-pose="work"] .fb-work { visibility: visible; animation: fb-dip .28s ease-out; }
-.fb-zzz { position: absolute; right: -4%; top: 4%; }
-.fb-zzz b { position: absolute; font: 800 20px var(--fr-mono); color: #c9d1dc; opacity: 0; }
-.fb-zzz b:nth-child(2) { left: 16px; top: -18px; } .fb-zzz b:nth-child(3) { left: 32px; top: -38px; }
-@keyframes fb-breathe { 50% { transform: scale(1.01, 1.022); } }
-@keyframes fb-dip { from { transform: translateY(7px) scale(.98); } }
-@keyframes fb-halo { 50% { opacity: .35; transform: scale(1.12); } }
-@keyframes fb-talk { 50% { transform: translateY(-4px); } }
-@keyframes fb-z { 0% { opacity: 0; transform: translate(-6px, 10px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -12px); } }
-@keyframes fb-wobble { 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
-[data-state="listen"] .fb-figure::before { background: radial-gradient(closest-side, rgba(214, 222, 232, .38), transparent 100%); }
-[data-state="think"] .fb-figure::before { animation: fb-halo 1.6s ease-in-out infinite; }
-[data-state="talk"] .fb-figure { animation: fb-talk .5s ease-in-out infinite; }
-[data-state="talk"] .fb-figure::before { animation: fb-halo .55s ease-in-out infinite; }
-[data-state="sleep"] .fb-figure { animation-duration: 7s; }
-[data-state="sleep"] .fb-figure img { filter: brightness(.55); }
-[data-state="sleep"] .fb-zzz b { animation: fb-z 2.4s ease-out infinite; }
-[data-state="sleep"] .fb-zzz b:nth-child(2) { animation-delay: .6s; } [data-state="sleep"] .fb-zzz b:nth-child(3) { animation-delay: 1.2s; }
-[data-state="dizzy"] .fb-figure { animation: fb-wobble .6s ease-in-out infinite; }
 
 /* ---------- the cards: the same questions as the pill's on the Mac ---------- */
 .fr-card { display: grid; gap: 8px; margin-top: 10px; max-width: 420px; }
@@ -100,7 +75,6 @@
 
 html.is-phone .fr-page { grid-template-columns: 1fr; grid-template-rows: auto auto minmax(0, 1fr); gap: 10px; }
 html.is-phone .fr-hero { flex-direction: row; justify-content: flex-start; padding: 10px 14px; gap: 14px; }
-html.is-phone .fr-bot { width: 92px; flex: none; }
 html.is-phone .fr-speech { justify-items: start; text-align: left; }
 html.is-phone .fr-say { font-size: 14px; }
 html.is-phone .fr-turn { max-width: 90%; }
@@ -108,11 +82,20 @@ html.is-phone .fr-turn { max-width: 90%; }
 
 @media (prefers-reduced-motion: reduce) {
   .fr-page *, .fr-page *::before { animation: none !important; transition: none !important; }
-  .fr-page [data-state="sleep"] .fb-zzz b { opacity: 1; }
 }
 
-/* the call button, the main thing on the Mac */
-.fr-ring { display: inline-flex; align-items: center; gap: 10px; margin-top: 6px; padding: 14px 26px; border: 0; border-radius: 999px; cursor: pointer; font: 700 15px var(--fr-ui); color: #0a0b0d; background: linear-gradient(135deg, #e2e8f0, #9aa3af); box-shadow: 0 0 24px rgba(226, 232, 240, .35); transition: transform .12s, box-shadow .18s; }
-.fr-ring:hover { box-shadow: 0 0 34px rgba(226, 232, 240, .6); }
-.fr-ring:active { transform: scale(.96); }
-.fr-ring .fr-g { width: 19px; height: 19px; }
+/* ---------- 18 dez: o orbe de pontos com as horas em cromado (no lugar do robô) ---------- */
+.fr-page .fr-hero, .fr-page .fr-hero.vidro { background: radial-gradient(120% 80% at 50% 40%, rgba(12, 14, 19, .97), rgba(5, 6, 7, .97) 70%) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.fr-orb { position: relative; width: min(100%, 320px); aspect-ratio: 1; flex: 0 1 auto; min-height: 0; }
+.fr-orb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fr-clock { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4px; pointer-events: none; }
+.fr-clock b { font: 200 64px/1 var(--fr-ui); letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #ffffff 0%, #e4e7eb 50%, #cfd3d9 52%, #9aa1aa 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .6); }
+.fr-clock small { font: 500 11px var(--fr-mono); text-transform: uppercase; letter-spacing: .16em; color: #8e949d; }
+.fr-clock small::after { content: ""; display: block; width: 18px; height: 2px; margin: 8px auto 0; background: #e10600; border-radius: 1px; }
+.fr-say:empty { display: none; }
+.fr-state { color: #8e949d; }
+html.is-phone .fr-orb { width: 120px; flex: none; }
+html.is-phone .fr-clock b { font-size: 28px; }
+html.is-phone .fr-clock small { display: none; }

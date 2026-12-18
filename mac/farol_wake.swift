@@ -214,7 +214,7 @@ final class FarolWake {
             return
         }
         capturing = true
-        NSSound(named: "Tink")?.play()
+        // 18 dez, Marco: sem «Tink». A cápsula a abrir já diz que ouviu.
         Farol.shared.wakeOpened()
         FarolHands.shared.screen(fresh: 1.5) { _ in }
     }

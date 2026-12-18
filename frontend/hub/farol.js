@@ -41,16 +41,75 @@
   // the Hub of this Mac, seen on this Mac: the call is the app's, not the page's (the widget's window has no microphone)
   const onMac = () => /Mac/.test(navigator.platform) && ["127.0.0.1", "localhost"].includes(location.hostname) && !document.documentElement.classList.contains("is-phone");
   async function ring() {
-    says(t("A ligar…"));
     try {
       const r = await post("/api/farol/call", {});
       if (!r.ok) throw new Error((await r.json()).detail || r.status);
-      says(t("A chamada está no topo do ecrã."));
     } catch (e) { says(`${t("Não consegui ligar.")} ${e.message || ""}`); }
   }
 
   /* ---------- the page: header, the Farol, the conversation and the box fixed at the bottom ---------- */
-  const BOT_STATE = { idle: "idle", listening: "listen", writing: "think", thinking: "think", speaking: "talk" };
+  const ORB_STATE = { idle: "idle", listening: "listening", writing: "thinking", thinking: "thinking", speaking: "speaking" };
+  // 18 dez, Marco: o robô era «nojento». No lugar dele o orbe do painel (farol-hud.html), pequeno e leve: 520 pontos,
+  // arrays fixos, ecrã a 1,5× no máximo, e o rAF pára quando a página se esconde ou sai do #/farol.
+  const ORB = { idle: [111, 168, 255], listening: [70, 140, 255], thinking: [227, 189, 107], speaking: [238, 245, 255] };
+  function orbMount(cv) {
+    const cx = cv.getContext("2d"), N = 520, P = new Float32Array(N * 4), L = [];
+    for (let i = 0; i < N; i++) {
+      const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * Math.PI * (3 - Math.sqrt(5));
+      P[i * 4] = Math.cos(th) * r; P[i * 4 + 1] = y; P[i * 4 + 2] = Math.sin(th) * r; P[i * 4 + 3] = Math.random() * 6.28;
+    }
+    for (let i = 0; i < N; i += 2) for (const d of [13, 21, 34]) if (i + d < N) L.push(i, i + d);
+    const LK = Uint16Array.from(L), X = new Float32Array(N), Y = new Float32Array(N), Z = new Float32Array(N);
+    const o = { level: 0, target: 0, state: "idle", rot: 0, col: ORB.idle.slice() };
+    let W = 0, H = 0, raf = 0, last = 0, tick = 0;
+    const size = () => { const d = Math.min(1.5, devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; cv.width = W * d | 0; cv.height = H * d | 0; cx.setTransform(d, 0, 0, d, 0, 0); };
+    function frame(now) {
+      if (!cv.isConnected) { stop(); return; }
+      if (document.hidden) { raf = 0; return; }
+      raf = requestAnimationFrame(frame);
+      const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+      if (W !== cv.clientWidth || H !== cv.clientHeight) size();
+      const lvl = parseFloat(cv.closest("[data-phase]")?.style.getPropertyValue("--lvl")) || 0;
+      o.target = Math.max(o.target * Math.pow(0.02, dt), lvl);
+      o.level += (o.target - o.level) * Math.min(1, dt * 14);
+      const want = ORB[o.state] || ORB.idle;
+      for (let i = 0; i < 3; i++) o.col[i] += (want[i] - o.col[i]) * Math.min(1, dt * 4);
+      o.rot += dt * ((o.state === "thinking" ? 1.4 : o.state === "speaking" ? 0.5 : o.state === "listening" ? 0.35 : 0.16) + o.level * 1.2);
+      const t = now / 1000, R = Math.min(W, H) * 0.4 * (1 + Math.sin(t * 1.3) * 0.015) * (1 + o.level * 0.15), ox = W / 2, oy = H / 2;
+      const r = o.col[0] | 0, g = o.col[1] | 0, b = o.col[2] | 0, lv = o.level * 0.22, think = o.state === "thinking" ? 0.03 : 0;
+      const cr = Math.cos(o.rot), sr = Math.sin(o.rot), ct = Math.cos(0.35), stl = Math.sin(0.35);
+      cx.clearRect(0, 0, W, H);
+      for (let i = 0; i < N; i++) {
+        const px = P[i * 4], py = P[i * 4 + 1], pz = P[i * 4 + 2], n = P[i * 4 + 3];
+        const wob = 1 + (lv ? lv * Math.sin(n + t * 6 + py * 5) : 0) + (think ? think * Math.sin(n + t * 9) : 0);
+        const x = px * cr - pz * sr; let z = px * sr + pz * cr;
+        const y = py * ct - z * stl; z = py * stl + z * ct;
+        const f = 2.6 / (2.6 + z) * R * wob;
+        X[i] = ox + x * f; Y[i] = oy + y * f; Z[i] = z;
+      }
+      cx.beginPath();
+      for (let j = 0; j < LK.length; j += 2) { const a = LK[j], c = LK[j + 1]; if (Z[a] > 0.2 || Z[c] > 0.2) continue; cx.moveTo(X[a], Y[a]); cx.lineTo(X[c], Y[c]); }
+      cx.lineWidth = 0.6; cx.strokeStyle = `rgba(${r},${g},${b},${0.08 + o.level * 0.2})`; cx.stroke();
+      for (let k = 0; k < 4; k++) {   // 4 camadas de profundidade: 4 cores por frame, não 520
+        const lo = 1 - (k + 1) / 2, hi = 1 - k / 2, depth = (k + 0.5) / 4, s = 0.9 + depth * 1.7, h = s / 2;
+        cx.fillStyle = `rgba(${r},${g},${b},${(0.2 + depth * 0.8).toFixed(2)})`; cx.beginPath();
+        for (let i = 0; i < N; i++) if (Z[i] > lo - 1e-6 && Z[i] <= hi) cx.rect(X[i] - h, Y[i] - h, s, s);
+        cx.fill();
+      }
+      if (o.level > 0.02) { cx.beginPath(); cx.arc(ox, oy, R * (1.18 + o.level * 0.3), 0, 6.283); cx.strokeStyle = `rgba(${r},${g},${b},${o.level * 0.5})`; cx.lineWidth = 1.2; cx.stroke(); }
+      if (++tick % 30 === 0) clock();
+    }
+    const clock = () => {
+      const d = new Date(), tm = $j("fr-time"), dt = $j("fr-date");
+      if (tm) tm.textContent = d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+      if (dt) dt.textContent = `${d.toLocaleDateString("pt-PT", { weekday: "long" })} · ${d.getDate()} ${"jan fev mar abr mai jun jul ago set out nov dez".split(" ")[d.getMonth()]}`;
+    };
+    const start = () => { if (!raf && !document.hidden && cv.isConnected) { last = 0; raf = requestAnimationFrame(frame); } };
+    const stop = () => { cancelAnimationFrame(raf); raf = 0; document.removeEventListener("visibilitychange", start); };
+    document.addEventListener("visibilitychange", start);
+    clock(); size(); start();
+    return { set(s) { o.state = ORB[s] ? s : "idle"; if (s !== "idle") o.target = Math.max(o.target, 0.25); }, stop };
+  }
   function shell() {
     return `<header class="fr-head">
         <div><h2>FAROL</h2><p>${esc(t("Cérebro da operação"))}</p></div>
@@ -58,12 +117,11 @@
         <button class="fr-new" type="button" data-fr-forget>${esc(t("Nova conversa"))}</button>
       </header>
       <section class="fr-hero" id="fr-stage" data-phase="idle">
-        <div class="fr-bot" id="fr-bot"></div>
+        <div class="fr-orb"><canvas id="fr-orb" aria-hidden="true"></canvas>
+          <div class="fr-clock"><b id="fr-time">--:--</b><small id="fr-date"></small></div></div>
         <div class="fr-speech">
           <p class="fr-say" id="fr-say" aria-live="polite"></p>
-          <span class="fr-state" id="fr-state">${esc(t(onMac() ? "Pronto" : PHASE.idle))}</span>
-          ${onMac() ? `<button class="fr-ring" id="fr-ring" type="button">${svg("phone")}<span>${esc(t("Ligar ao Farol"))}</span></button>
-          <small class="fr-hint">${esc(t("Atende no topo do ecrã. Para desligar: botão vermelho, Esc ou «tchau»."))}</small>` : ""}
+          <span class="fr-state" id="fr-state">${esc(t(onMac() ? "Diz «Farol» · ⌥J" : PHASE.idle))}</span>
         </div>
       </section>
       <section class="fr-chat">
@@ -84,7 +142,7 @@
     st.phase = p;
     const stage = $j("fr-stage"); if (!stage) return;
     stage.dataset.phase = p;
-    st.bot?.set(BOT_STATE[p] || "idle");
+    st.bot?.set(ORB_STATE[p] || "idle");
     $j("fr-talk").innerHTML = svg(p === "listening" || p === "speaking" ? "stop" : "mic");
     $j("fr-talk").classList.toggle("on", p === "listening");
     paint($j("fr-state"), esc(t(PHASE[p] || "A responder…")));
@@ -318,15 +376,14 @@
   HUB_VIEWS.farol = async function () {
     $("view").innerHTML = `<div class="page fr-page">${shell()}</div>`;
     st.card = null; st.links = []; st.turn++; st.pending = ""; st.rows = ""; turns = [];
-    st.bot = FarolBot.mount($j("fr-bot"), says);
-    says(FarolBot.quip());
+    st.bot?.stop?.();
+    st.bot = orbMount($j("fr-orb"));
     fit(); setTimeout(fit, 250);
     clearInterval(st.poll);
     st.poll = setInterval(() => { if (!$j("fr-log")) clearInterval(st.poll); else if (!document.hidden && st.phase === "idle") loadLog(); }, 5000);
-    $j("fr-q").addEventListener("input", () => st.bot.wake());
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {
-      if (e.target.closest("#fr-ring") || (onMac() && e.target.closest("#fr-talk"))) { ring(); return; }
+      if ((onMac() && e.target.closest("#fr-talk"))) { ring(); return; }
       if (e.target.closest("#fr-talk")) {
         audio();   // the tap unlocks the sound on iOS for the answer that comes later
         if (st.rec) { stopRec(); return; }
@@ -337,7 +394,7 @@
       const p = e.target.closest("[data-pick]");
       if (p) { audio(); ask("", Number(p.dataset.pick)); return; }
       if (e.target.closest("[data-fr-forget]")) {
-        st.turn++; stopRec(); stopTalking(); st.card = null; st.links = []; paintCard(); st.pending = ""; turns = []; says(FarolBot.quip()); phase("idle"); paintLog();
+        st.turn++; stopRec(); stopTalking(); st.card = null; st.links = []; paintCard(); st.pending = ""; turns = []; says(""); phase("idle"); paintLog();
         try { await post("/api/farol/forget", {}); } catch (err) { /* the list says what is left */ }
         loadLog();
         return;

@@ -148,6 +148,9 @@ def subagent_out(a: Subagent) -> dict:
 async def notify(db: AsyncSession, user_ids, kind: str, severity: str, title: str, body: str = "", href: str = "",
                  directed: bool = False):
     """Write a notification for each of these people. Only for events worth interrupting someone."""
+    from . import modulos
+    if modulos.muted(kind):   # avisos que ninguém lia, calados neste PC (#/arquivo)
+        return
     targets = set(user_ids)
     for user_id in targets:
         db.add(Notification(user_id=user_id, kind=kind, severity=severity, title=title[:200], body=body, href=href, directed=directed))

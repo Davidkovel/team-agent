@@ -16,6 +16,10 @@
     const on = M.mods.filter((m) => m.on).length;
     $("ar-body").innerHTML = `<p class="ar-lead">${esc(t(on ? "{n} a correr neste PC. O resto não arranca com o Hub nem gasta tokens." : "Nada daqui corre neste PC: o Hub arranca leve e não gasta tokens sozinho.", { n: on }))}</p>`
       + `<div class="ar-list">${M.mods.map(row).join("")}</div>`
+      + `<h3 class="ar-h">${esc(t("Avisos calados"))}</h3><p class="ar-lead">${esc(t("Ninguém os lia, por isso já não chegam ao sino, ao widget nem ao telemóvel."))}</p>`
+      + `<div class="ar-list">${(M.avisos || []).map((a) => `<article class="panel ar-row ar-mini ${a.on ? "is-on" : ""}"><div class="ar-txt"><b>${esc(t(a.name))}</b></div>
+          <div class="ar-act">${a.on ? `<span class="st ok"><i></i>${esc(t("Chegam"))}</span>` : `<span class="st off"><i></i>${esc(t("Calados"))}</span>`}
+          ${M.can ? `<button type="button" class="btn ${a.on ? "quiet" : ""}" data-mod="aviso:${esc(a.id)}" data-on="${a.on ? 0 : 1}">${esc(t(a.on ? "Calar" : "Ligar"))}</button>` : ""}</div></article>`).join("")}</div>`
       + (M.can ? "" : `<p class="ar-lead">${esc(t("Só a pessoa deste PC liga ou desliga."))}</p>`);
   }
 

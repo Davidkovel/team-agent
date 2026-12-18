@@ -26,6 +26,52 @@ MODS = {
     "anuncios": ("Anúncios em alta", "Volta a ligar o coletor dos anúncios da Meta.", "Um processo à parte no PC.", "anuncios"),
 }
 
+# avisos que ninguém lia (18 dez, de 18 out a 17 dez: memes 1 lido em 36 367, freelance 0 em 1515, gap 7 em 371, copytrade 0
+# em 104, etsy 0 em 5) - David: «se não os lemos, para que chegam?». Calados = o notify() não os escreve nem os manda ao
+# telemóvel; «Ligar» em #/arquivo volta a deixá-los chegar neste PC.
+AVISOS = {
+    "memes": "Memecoins: moedas com nota alta",
+    "freelance": "Freelance: encomendas novas do bot",
+    "gap": "Gap da manhã",
+    "copytrade": "Copy Trading: trades e níveis do 044",
+    "etsy": "Fábrica Etsy: lotes prontos",
+}
+
+
+def muted(kind: str) -> bool:
+    return kind in AVISOS and kind not in set(_read().get("avisos_on") or [])
+
+
+def switch_aviso(kind: str, value: bool) -> None:
+    if kind not in AVISOS:
+        raise KeyError(kind)
+    d = _read()
+    now = set(d.get("avisos_on") or [])
+    d["avisos_on"] = sorted((now | {kind}) if value else (now - {kind}))
+    _write(d)
+
+
+def _write(d: dict) -> None:
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    FILE.write_text(json.dumps(d), "utf-8")
+
+
+async def clear_muted() -> int:
+    """At the Hub's start: the unread backlog of the muted kinds is marked read, so the bell shows only what matters."""
+    from datetime import datetime, timezone
+    from sqlalchemy import update
+    from .db import SessionLocal
+    from .models import Notification
+    kinds = [k for k in AVISOS if muted(k)]
+    if not kinds:
+        return 0
+    async with SessionLocal() as db:
+        res = await db.execute(update(Notification).where(Notification.read_at.is_(None), Notification.kind.in_(kinds))
+                               .values(read_at=datetime.now(timezone.utc).replace(tzinfo=None)))
+        await db.commit()
+        return res.rowcount or 0
+
+
 _factories: dict[str, Callable[[], Awaitable]] = {}
 _tasks: dict[str, asyncio.Task] = {}
 
@@ -63,10 +109,10 @@ def _stop(name: str) -> None:
 def switch(name: str, value: bool) -> None:
     if name not in MODS:
         raise KeyError(name)
-    now = set(_read().get("on") or [])
-    now = (now | {name}) if value else (now - {name})
-    FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_text(json.dumps({"on": sorted(now)}), "utf-8")
+    d = _read()
+    now = set(d.get("on") or [])
+    d["on"] = sorted((now | {name}) if value else (now - {name}))
+    _write(d)
     _start(name) if value else _stop(name)
     log.info("módulo %s %s", name, "ligado" if value else "desligado")
 
@@ -75,6 +121,10 @@ def listing() -> list[dict]:
     return [{"id": k, "name": n, "what": w, "cost": c, "page": p, "on": on(k),
              "running": k in _tasks and not _tasks[k].done(), "here": k in _factories or k.endswith("_ia")}
             for k, (n, w, c, p) in MODS.items()]
+
+
+def avisos() -> list[dict]:
+    return [{"id": k, "name": n, "on": not muted(k)} for k, n in AVISOS.items()]
 
 
 def stop_all() -> None:

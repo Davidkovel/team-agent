@@ -152,6 +152,12 @@ async def lifespan(app: FastAPI):
         modulos.register("memes", memes_loop)
         if os.environ.get("MEMES") == "1" and not modulos.on("memes"):
             modulos._start("memes")
+    try:
+        cleared = await modulos.clear_muted()
+        if cleared:
+            log.info("avisos calados marcados como lidos: %s", cleared)
+    except Exception:
+        log.exception("clear_muted")
     yield
     modulos.stop_all()
     if angariando:

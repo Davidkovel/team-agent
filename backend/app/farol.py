@@ -17,6 +17,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -1000,13 +1001,67 @@ def spoken(text: str) -> str:
     return text.strip(" ,")
 
 
+# 18 Dez, Marco: «aquela voz do Farol... irritante... tens que melhorar essa merda». A voz boa é a ElevenLabs: com a
+# chave no Porta-chaves deste Mac (serviço «amg-elevenlabs»; ou ELEVENLABS_API_KEY), o Farol fala com ela; sem chave,
+# ou se ela falhar (créditos no fim, sem rede), fica a do Edge. config.json pode mudar a voz («eleven_voice», o ID) e o
+# modelo («eleven_model»). Por omissão: o George (calmo, grave, de mordomo, das vozes que qualquer conta tem) no Flash
+# v2.5, o modelo mais rápido (~0,1 s), a falar português.
+ELEVEN_VOICE, ELEVEN_MODEL = "JBFqnCBsd6RMkjVDRZzb", "eleven_flash_v2_5"
+_eleven_key: tuple[float, str] = (0.0, "")
+
+
+def eleven_key() -> str:
+    """A chave da ElevenLabs deste Mac (vista de 5 em 5 min, nunca escrita em ficheiros do repo)."""
+    global _eleven_key
+    import os
+    import subprocess
+    if os.environ.get("ELEVENLABS_API_KEY"):
+        return os.environ["ELEVENLABS_API_KEY"].strip()
+    if time.monotonic() - _eleven_key[0] < 300:
+        return _eleven_key[1]
+    key = ""
+    try:
+        key = subprocess.run(["security", "find-generic-password", "-s", "amg-elevenlabs", "-w"],
+                             capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _eleven_key = (time.monotonic(), key)
+    return key
+
+
+def eleven_choice() -> tuple[str, str]:
+    try:
+        c = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        c = {}
+    v = str(c.get("eleven_voice") or ELEVEN_VOICE)
+    m = str(c.get("eleven_model") or ELEVEN_MODEL)
+    return (v if re.fullmatch(r"[A-Za-z0-9]{10,40}", v) else ELEVEN_VOICE), (m if re.fullmatch(r"eleven_[a-z0-9_]+", m) else ELEVEN_MODEL)
+
+
+async def _eleven(text: str, key: str) -> bytes:
+    import httpx
+    voice_id, model = eleven_choice()
+    body = {"text": text, "model_id": model,
+            "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}}
+    if "flash" in model or "turbo" in model:
+        body["language_code"] = "pt"
+    async with httpx.AsyncClient(timeout=12) as c:
+        r = await c.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}", params={"output_format": "mp3_44100_128"},
+                         headers={"xi-api-key": key, "accept": "audio/mpeg"}, json=body)
+    if r.status_code != 200 or not r.content:
+        raise RuntimeError(f"elevenlabs {r.status_code}: {r.text[:120]}")
+    return r.content
+
+
 async def voice(text: str) -> bytes | None:
     """The answer in Duarte's voice (MP3), or None (no edge-tts, no internet): then the Mac speaks with its own voice.
     The same text asked twice at once (the Hub got ahead of the Mac, see voice_soon) is made only once."""
     text = spoken(text)[:1500]
     if not text:
         return None
-    key = hashlib.sha1(f"{chosen_voice()}|{VOICE_RATE}|{VOICE_PITCH}|{text}".encode()).hexdigest()[:24]
+    who = "eleven:" + ":".join(eleven_choice()) if eleven_key() else f"{chosen_voice()}|{VOICE_RATE}|{VOICE_PITCH}"
+    key = hashlib.sha1(f"{who}|{text}".encode()).hexdigest()[:24]
     cached = VOICES / f"{key}.mp3"
     if cached.exists():
         return cached.read_bytes()
@@ -1114,6 +1169,15 @@ async def _speak_line(text: str) -> bytes:
 
 
 async def _make(text: str, cached: Path) -> bytes | None:
+    k = eleven_key()
+    if k:
+        try:
+            audio = await _eleven(text, k)
+            VOICES.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(audio)
+            return audio
+        except Exception as e:   # sem créditos ou sem rede: a voz do Edge, para ele nunca ficar calado
+            logging.getLogger(__name__).warning("farol voz elevenlabs: %s", e)
     try:
         import edge_tts
     except ImportError:

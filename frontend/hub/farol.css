@@ -125,3 +125,8 @@ html.is-phone .fr-clock small { display: none; }
 .fr-mem-list h4 { margin: 0 0 4px; font: 600 10.5px var(--fr-mono); letter-spacing: .16em; text-transform: uppercase; color: #8e949d; }
 .fr-mem-list p { margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06);
   font: 500 13.5px/1.35 var(--fr-ui); color: #dfe4ec; }
+/* 20 dez: a chamada ao Farol no Windows/telemóvel (fr-call): verde para ligar, vermelho em chamada */
+.fr-call { color: #4ade80; }
+.fr-call.live { background: #e5534b; border-color: #e5534b; color: #fff; animation: fr-ring 1.6s ease-in-out infinite; }
+@keyframes fr-ring { 50% { box-shadow: 0 0 0 8px rgba(229, 83, 75, .18); } }
+@media (prefers-reduced-motion: reduce) { .fr-call.live { animation: none; } }

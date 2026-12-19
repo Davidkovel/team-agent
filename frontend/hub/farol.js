@@ -127,6 +127,7 @@
       <section class="fr-chat">
         <div class="fr-scroll" id="fr-scroll"><div class="fr-log" id="fr-log">${ui.skeleton(3)}</div><div class="fr-card" id="fr-card"></div></div>
         <form class="fr-type" id="fr-type" autocomplete="off">
+          ${onMac() ? "" : `<button class="fr-talk fr-call" id="fr-call" type="button" aria-label="${esc(t("Ligar ao Farol"))}" title="${esc(t("Ligar: ouve sem parar até desligares"))}">${svg("phone")}</button>`}
           <button class="fr-talk" id="fr-talk" type="button" aria-label="${esc(t("Falar com o Farol"))}">${svg("mic")}</button>
           <input id="fr-q" type="text" enterkeyhint="send" placeholder="${esc(t("Diz ao Farol…"))}" aria-label="${esc(t("Pedido ao Farol"))}">
           <label class="fr-cam" id="fr-cam" aria-label="${esc(t("Mostrar uma foto ao Farol"))}">${svg("camera")}<input id="fr-photo" type="file" accept="image/*" capture="environment" hidden></label>
@@ -220,8 +221,13 @@
     loadLog();
     await speak(out.say || "", mine);
     if (mine !== st.turn) return;
-    if (out.listen) startRec().catch(() => phase("idle", out.say)); else phase("idle", out.say || t("Feito."));
+    if (out.listen || st.call) startRec().catch(() => phase("idle", out.say)); else phase("idle", out.say || t("Feito."));
   }
+
+  // 20 dez, David (Windows): «ligar ao Jarvis» como no Mac: em chamada ouve, responde e volta a ouvir até desligares
+  function callPaint() { const b = $j("fr-call"); if (b) { b.classList.toggle("live", !!st.call); b.setAttribute("aria-pressed", st.call ? "true" : "false"); } }
+  function callStart() { audio(); st.call = true; callPaint(); if (!st.rec && st.phase !== "thinking" && st.phase !== "speaking") startRec(); }
+  function callEnd() { st.call = false; callPaint(); st.turn++; stopRec(); stopTalking(); phase("idle", t("Chamada terminada.")); }
 
   // What the phone can do itself, as a button (Safari opens nothing without a tap); what is the Mac's, said so.
   function phoneActions(list) {
@@ -314,15 +320,17 @@
       stream.getTracks().forEach((tr) => tr.stop()); mic.disconnect();
       if (st.rec === rec) st.rec = null;
       const blob = new Blob(parts, { type: rec.mimeType || type || "audio/mp4" });
-      if (blob.size < 1500 || heard < 3) { phase("idle"); return; }
+      const again = () => { if (st.call && !st.rec && $j("fr-call")) startRec(); };   // em chamada volta a ouvir
+      if (blob.size < 1500 || heard < 3) { phase("idle"); again(); return; }
       phase("writing");
       try {
         const r = await post("/api/cerebro/voice", blob, true);
         const j = await r.json();
         if (!r.ok) throw new Error(j.detail || r.status);
         const text = (j.text || "").trim();
-        if (text) ask(text); else phase("idle", t("Não ouvi nada. Carrega e fala outra vez."));
-      } catch (e) { phase("idle", t("Não percebi. Tenta outra vez ou escreve.")); }
+        if (st.call && /^(tchau|adeus|desliga|até logo)\b/i.test(text)) { callEnd(); return; }
+        if (text) ask(text); else { phase("idle", t("Não ouvi nada. Carrega e fala outra vez.")); again(); }
+      } catch (e) { phase("idle", t("Não percebi. Tenta outra vez ou escreve.")); again(); }
     };
     rec.start(250);
     phase("listening");
@@ -362,7 +370,7 @@
     if (!nome || nome === "Farol") return;
     const h = document.querySelector(".fr-head h2"); if (h) h.textContent = nome.toUpperCase();
     const s = $j("fr-state"); if (s && onMac() && /«Farol»/.test(s.textContent)) s.textContent = s.textContent.replace("Farol", nome);
-    document.querySelectorAll("#fr-talk, #fr-q, #fr-cam").forEach((el) => {
+    document.querySelectorAll("#fr-call, #fr-talk, #fr-q, #fr-cam").forEach((el) => {
       for (const a of ["aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) el.setAttribute(a, v.replace(/Farol/g, nome)); }
     });
   }
@@ -429,7 +437,7 @@
     // 18 dez, Marco: «tira esse chat, fica desnecessário». No Mac a página é só o Farol (orbe e horas): fala-se com ele
     // na cápsula do topo. No telemóvel fica só a caixa de falar e os cartões, sem o histórico.
     $("view").innerHTML = `<div class="page fr-page ${onMac() ? "fr-solo" : "fr-lite"}">${shell()}</div>`;
-    st.card = null; st.links = []; st.turn++; st.pending = ""; st.rows = ""; turns = [];
+    st.card = null; st.links = []; st.turn++; st.pending = ""; st.rows = ""; turns = []; st.call = false;
     st.bot?.stop?.();
     st.bot = orbMount($j("fr-orb"));
     fit(); setTimeout(fit, 250);
@@ -443,6 +451,7 @@
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {
       if ((onMac() && e.target.closest("#fr-talk"))) { ring(); return; }
+      if (e.target.closest("#fr-call")) { if (st.call) callEnd(); else callStart(); return; }
       if (e.target.closest("#fr-talk")) {
         audio();   // the tap unlocks the sound on iOS for the answer that comes later
         if (st.rec) { stopRec(); return; }

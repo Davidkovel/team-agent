@@ -37,6 +37,16 @@ from .motion import clock
 from .notice import Notices, Presence
 from .photos import photos
 
+def _agent_name() -> str:
+    """The agent's name on this computer: ~/.team-agent/farol/config.json «nome» (the same the Hub and the Mac app read), else Farol."""
+    import json
+    from pathlib import Path
+    try:
+        return str(json.loads((Path.home() / ".team-agent" / "farol" / "config.json").read_text(encoding="utf-8")).get("nome") or "").strip() or "Farol"
+    except (OSError, ValueError, AttributeError):
+        return "Farol"
+
+
 TEXT, MUTED, FAINT = "#f2f3f5", "#8d9198", "#4e5258"
 WHITE, RED = "#ffffff", "#e5534b"
 AMBIENT_REST = "#6fa8ff"   # the bubble's ambient light at rest: the blue of a Mercedes cabin at night
@@ -2769,7 +2779,10 @@ class WidgetWindow(QWidget):
         row.setContentsMargins(4, 8, 4, 0)
         row.setSpacing(0)
         # 14 Dec, David: the Farol (mac/farol.swift in the Agente AMG app): one click and he listens, the pill at the top
-        self.ctl_farol = Control("farol", "Farol", "Ligar ao Farol (⌥J); carrega outra vez para desligar") if MAC else None
+        # 20 dez, David (Windows): «não há o Jarvis para ligar»: fora do Mac a tecla abre o #/farol do Hub (microfone do browser)
+        name = _agent_name()
+        self.ctl_farol = Control("farol", name, f"Ligar ao {name} (⌥J); carrega outra vez para desligar" if MAC
+                                 else f"Falar com o {name} no Hub")
         if self.ctl_farol:
             self.ctl_farol.clicked.connect(self._talk_to_farol)
             row.addWidget(self.ctl_farol)
@@ -3714,7 +3727,13 @@ class WidgetWindow(QWidget):
             self.news.emit(fresh)
 
     def _talk_to_farol(self):
-        """The Mac app (Agente AMG) owns the Farol: the link wakes it and the pill listens at the top of the screen."""
+        """The Mac app (Agente AMG) owns the Farol: the link wakes it and the pill listens at the top of the screen.
+        Elsewhere (Windows) the Hub's #/farol page talks through the browser's microphone."""
+        if not MAC:
+            if not self._opening_hub:
+                self._hub_page = "/farol"
+                self._open_hub()
+            return
         import subprocess
         try:
             subprocess.Popen(["/usr/bin/open", "agenteamg://farol"])

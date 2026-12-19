@@ -6,10 +6,10 @@
 <title>Farol</title>
 <!--
   O painel do Farol (19 dez, Marco: «a mini dashboard que aparece quando clicas na parte de cima do Mac... funcional,
-  com a cor do nosso widget»). Abre do entalhe (mac/farol_panel.swift) num WKWebView. Cada secção é a sério:
-  conversa e WhatsApp pelo cérebro (/api/farol/ask), memória em grafo, tarefas do Hub, lembretes e timers que o Mac
-  avisa, hábitos, copiados e gaveta, rotinas, o Mac (limpar caches, fechar o que pesa) e o modelo do cérebro.
-  Leve: nada anima quando não está à vista; o grafo só desenha na secção Memória.
+  com a cor do nosso widget... não é pessoal, é empresarial: as nossas empresas e os três»). Abre do entalhe
+  (mac/farol_panel.swift) num WKWebView e lê a empresa de uma vez (/api/farol/empresa): comando, conversa (o cérebro),
+  equipa, empresas, negócios (CRM), Radar, tarefas, as sessões do Claude, WhatsApp, o Mac e o modelo do cérebro.
+  Leve: escondido não faz nada; à vista refresca de 20 em 20 s.
 -->
 <style>
 :root {
@@ -142,6 +142,12 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 .freed div { text-align: center; }
 .freed b { font: 800 64px/1 var(--disp); color: var(--green2); text-shadow: 0 0 30px rgba(63,224,127,.4); }
 .freed small { display: block; margin-top: 8px; font: 600 11px var(--mono); letter-spacing: .2em; color: var(--muted); }
+.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.grid4 .mini b { font-size: 22px; }
+select { background: var(--p3); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; font: 600 12px var(--ui); outline: 0; }
+.tag { font: 700 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; font-style: normal; padding: 2px 6px; border-radius: 5px; }
+.tag.bad { color: var(--red); background: rgba(239,111,94,.12); }
+.firm:hover, .firm.on { border-color: rgba(95,207,140,.45); }
 .models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .model { padding: 12px; border-radius: 12px; border: 1px solid var(--line2); text-align: left; }
 .model b { display: block; font-size: 13px; } .model small { color: var(--muted); font-size: 11px; }
@@ -156,7 +162,7 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 <div class="app">
   <aside class="side">
     <div class="me"><div class="orb"></div><div><b id="nm">Farol</b><small><i></i><span id="say-name">Diz «Farol»</span></small>
-      <div class="lvl" id="lvl">Nv 1 <span><i style="width:0"></i></span></div></div></div>
+      <div class="lvl" id="lvl">AMG <span><i style="width:0"></i></span></div></div></div>
     <nav id="nav"></nav>
     <div class="gap"></div>
   </aside>
@@ -177,6 +183,8 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 </div>
 <script>
 "use strict";
+// 19 dez, Marco: «não é uma cena pessoal, é empresarial... coisas das nossas empresas e dos três». O painel é o
+// Jarvis da empresa: comando, conversa, equipa, empresas, negócios (CRM), Radar, tarefas, o Claude, WhatsApp e o Mac.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const mac = (msg) => { try { window.webkit.messageHandlers.amg.postMessage(msg); } catch { /* fora do Mac */ } };
@@ -188,273 +196,212 @@ async function api(path, body, raw) {
       if (r?.ok) { token = (await r.json()).token; sessionStorage.setItem("token", token); }
     }
     const h = token ? { Authorization: `Bearer ${token}` } : {};
-    const opt = body === undefined ? { headers: h } : raw ? { method: "POST", headers: h, body } : { method: body?.__m || "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    const m = body?.__m; if (m) delete body.__m;
+    const opt = body === undefined ? { headers: h } : raw ? { method: "POST", headers: h, body } : { method: m || "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body) };
     const res = await fetch(path, opt).catch(() => null);
     if (res?.status === 401) { token = null; continue; }
-    if (!res?.ok) throw new Error((await res?.json().catch(() => null))?.detail || "Falhou");
+    if (!res?.ok) throw new Error((await res?.json().catch(() => null))?.detail || "O Hub não respondeu");
     return res.json();
   }
   throw new Error("Sem sessão");
 }
 const P = (what, b = {}) => api(`/api/farol/painel/${what}`, b);
-function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2200); }
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2400); }
 const ic = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const ICON = {
   inicio: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', conversa: '<path d="M4 5h16v11H9l-5 4z"/>',
-  whatsapp: '<path d="M5 19l1.3-3.8A7.5 7.5 0 1 1 9 18z"/><path d="M9.5 9.5c.5 2 2 3.5 4 4"/>',
-  memoria: '<circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="1.6"/><circle cx="19" cy="6" r="1.6"/><circle cx="6" cy="19" r="1.6"/><circle cx="18" cy="18" r="1.6"/><path d="M10 10.5L6.2 7.1M14 10.5l3.8-3.4M10.3 13.8l-3.2 4M13.8 13.8l3 3"/>',
+  equipa: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.2A5 5 0 0121 19"/>',
+  empresas: '<path d="M4 20V8l6-3v15M10 20V4l10 4v12M4 20h16M13.5 10h3M13.5 13.5h3M13.5 17h3"/>',
+  negocios: '<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>',
+  radar: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l5.5-5.5"/>',
   tarefas: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
-  lembretes: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/>',
-  habitos: '<path d="M12 3c2 4 6 5.5 6 10a6 6 0 01-12 0c0-2.5 1.5-4 3-5 0 2 1 3 2 3 0-3 0-5 1-8z"/>',
-  timers: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
-  copiados: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
-  rotinas: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  claude: '<path d="M12 3l2.2 6.2L20 12l-5.8 2.8L12 21l-2.2-6.2L4 12l5.8-2.8z"/>',
+  whatsapp: '<path d="M5 19l1.3-3.8A7.5 7.5 0 1 1 9 18z"/><path d="M9.5 9.5c.5 2 2 3.5 4 4"/>',
+  pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   definicoes: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
 };
-const PAGES = [["inicio", "Início"], ["conversa", "Conversa"], ["whatsapp", "WhatsApp"], ["memoria", "Memória"], ["tarefas", "Tarefas"],
-  ["lembretes", "Lembretes"], ["habitos", "Hábitos"], ["timers", "Timers"], ["copiados", "Copiados"], ["rotinas", "Rotinas"], ["pc", "Meu Mac"],
-  ["-"], ["definicoes", "Definições"]];
-let S = null, page = sessionStorage.getItem("fp-page") || "inicio", tasks = null, wx = null, pcs = null;
+const PAGES = [["inicio", "Comando"], ["conversa", "Conversa"], ["equipa", "Equipa"], ["empresas", "Empresas"], ["negocios", "Negócios"],
+  ["radar", "Radar"], ["tarefas", "Tarefas"], ["claude", "Claude"], ["whatsapp", "WhatsApp"], ["-"], ["pc", "Meu Mac"], ["definicoes", "Definições"]];
+let E = null, S = null, page = sessionStorage.getItem("fp-page") || "inicio", wx = null, pcs = null, tfilter = "minhas";
+if (!PAGES.some(([k]) => k === page)) page = "inicio";
+
+const STATE = { working: ["a trabalhar", "var(--green)"], question: ["à tua espera", "var(--amber)"], permission: ["precisa de ti", "var(--amber)"],
+  idle: ["parada", "var(--faint)"], failed: ["falhou", "var(--red)"], done: ["acabou", "var(--blue)"] };
+const st = (k) => STATE[k] || [k || "—", "var(--faint)"];
+const PEOPLE_ST = { ONLINE: ["online", "var(--green)"], PAUSED: ["em pausa", "var(--amber)"], OFFLINE: ["offline", "var(--faint)"] };
+const dot = (c) => `<i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${c};box-shadow:0 0 6px ${c};margin-right:6px"></i>`;
+const ago = (iso) => { if (!iso) return ""; const s = (Date.now() - new Date(iso).getTime()) / 1000; return s < 90 ? "agora" : s < 3600 ? `há ${Math.round(s / 60)} min` : s < 86400 ? `há ${Math.round(s / 3600)} h` : `há ${Math.round(s / 86400)} d`; };
+const firstName = (n) => (n || "").trim().split(" ")[0];
 
 function nav() {
+  const p = E?.pulse || {};
+  const working = (E?.claude || []).filter((c) => c.state === "working").length, waiting = (E?.claude || []).filter((c) => ["question", "permission"].includes(c.state)).length;
   const badge = {
+    equipa: E ? [E.people.filter((x) => x.status === "ONLINE").length + "/" + E.people.length, true] : null,
+    negocios: E ? [E.crm.resumo.atrasados || E.crm.resumo.abertos, E.crm.resumo.atrasados > 0] : null,
+    radar: E ? [E.crm.resumo.quentes, E.crm.resumo.quentes > 0] : null,
+    tarefas: E ? [p.mine, p.blocked > 0] : null,
+    claude: E ? [waiting ? `${waiting} ●` : working || "", waiting > 0 || working > 0] : null,
     whatsapp: S?.contacts ? [S.contacts > 999 ? "999+" : S.contacts] : null,
-    tarefas: tasks ? [tasks.filter(open).length, tasks.some((t) => open(t) && t.status === "BLOCKED")] : null,
-    lembretes: S ? [S.lembretes.filter((r) => !r.done).length || ""] : null,
-    habitos: S?.habitos.length ? [`${S.habitos.filter((h) => h.today).length}/${S.habitos.length}`] : null,
-    timers: S ? [running().length || "", running().length > 0] : null,
-    copiados: S?.copiados.length ? [S.copiados.length] : null,
     pc: pcs ? [pcs.score, pcs.score >= 80] : null,
   };
   $("nav").innerHTML = PAGES.map(([k, name]) => k === "-" ? '<div class="sep"></div>' :
-    `<button class="nav${k === page ? " on" : ""}" data-go="${k}">${ic(ICON[k])}${esc(name)}${badge[k] && badge[k][0] !== "" ? `<em class="${badge[k][1] ? "hot" : ""}">${esc(badge[k][0])}</em>` : ""}</button>`).join("");
+    `<button class="nav${k === page ? " on" : ""}" data-go="${k}">${ic(ICON[k])}${esc(name)}${badge[k] && badge[k][0] !== "" && badge[k][0] != null ? `<em class="${badge[k][1] ? "hot" : ""}">${esc(badge[k][0])}</em>` : ""}</button>`).join("");
 }
-const open = (t) => !["COMPLETED"].includes(t.status) && !t.trashed_at && t.assignee === S?.login;
-const running = () => (S?.timers || []).filter((t) => t.end > Date.now() / 1000);
 
 async function load() {
-  try { S = await api("/api/farol/painel"); } catch (e) { $("body").innerHTML = `<div class="empty">O Hub não respondeu: ${esc(e.message)}</div>`; return; }
+  try { [E, S] = await Promise.all([api("/api/farol/empresa"), api("/api/farol/painel")]); }
+  catch (e) { $("body").innerHTML = `<div class="empty">O Hub não respondeu: ${esc(e.message)}</div>`; return; }
   $("nm").textContent = S.nome || "Farol";
   $("say-name").textContent = `Diz «${S.nome || "Farol"}» · ⌥J`;
-  $("lvl").innerHTML = `Nv ${S.level} <span><i style="width:${S.xp * 4}%"></i></span>`;
-  nav();
-  render();
-  api("/api/tasks").then((t) => { tasks = t; nav(); if (page === "tarefas" || page === "inicio") render(); }).catch(() => {});
+  $("lvl").innerHTML = `AMG <span><i style="width:${Math.min(100, (E.pulse.tasks || 0) * 6)}%"></i></span>`;
+  nav(); render();
   api("/api/farol/notch").then((w) => { wx = w; if (page === "inicio") render(); }).catch(() => {});
-  P("pc").then((p) => { pcs = p; nav(); if (page === "pc" || page === "inicio") render(); }).catch(() => {});
+  P("pc").then((p) => { pcs = p; nav(); if (page === "pc") render(); }).catch(() => {});
 }
-async function refresh() { try { S = await api("/api/farol/painel"); nav(); } catch {} }
-
-function go(k) {
-  page = k; sessionStorage.setItem("fp-page", k); stopGraph(); nav(); render();
-}
+async function refresh() { try { E = await api("/api/farol/empresa"); nav(); } catch {} }
+function go(k) { page = k; sessionStorage.setItem("fp-page", k); nav(); render(); }
 function head(t, sub = "") { $("ttl").textContent = t; $("sub").textContent = sub; }
-
 function render() {
-  if (!S) return;
+  if (!E) return;
   $("dock").hidden = !["inicio", "conversa"].includes(page);
-  const f = VIEWS[page] || VIEWS.inicio;
-  $("body").innerHTML = f();
+  $("body").innerHTML = (VIEWS[page] || VIEWS.inicio)();
   AFTER[page]?.();
 }
 
 const WMO = (c, h) => { const night = h >= 20 || h < 7; if (c <= 1) return night ? "🌙" : "☀️"; if (c <= 3) return night ? "☁️" : "⛅"; if (c <= 48) return "🌫"; if (c <= 67 || (c >= 80 && c <= 82)) return "🌧"; if (c <= 77) return "❄️"; return "⛈"; };
-const until = (ts) => { const s = Math.max(0, ts - Date.now() / 1000); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.floor(s % 60); return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
-const when = (ts) => { if (!ts) return "sem hora"; const d = new Date(ts * 1000), now = new Date(); const day = d.toDateString() === now.toDateString() ? "hoje" : d.toDateString() === new Date(Date.now() + 864e5).toDateString() ? "amanhã" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" }); return `${day} · ${d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}`; };
-function xmas() { const n = new Date(); let x = new Date(n.getFullYear(), 11, 25); if (n > x) x = new Date(n.getFullYear() + 1, 11, 25); return Math.ceil((x - n) / 864e5); }
+const kpi = (n, label, go, hot) => `<button class="card mini" data-go="${go}" style="text-align:left"><b style="${hot ? `color:${hot}` : ""}">${n ?? "—"}</b><small>${label}</small></button>`;
+const sess = (c) => { const [w, col] = st(c.state); return `<div class="row"><div class="t"><b>${esc(c.name)}</b><small>${dot(col)}${w} · ${esc(c.folder)}</small>${c.summary ? `<small style="display:block;margin-top:3px;color:#aeb4bd;white-space:normal">${esc(c.summary.slice(0, 220))}</small>` : ""}</div>${["question", "permission", "idle", "working"].includes(c.state) ? `<button class="btn" data-msg="${esc(c.id)}">Recado</button>` : ""}</div>`; };
+const taskRow = (t, who = true) => `<div class="row"><button class="chk" data-tdone="${t.id}" title="Feita"></button><div class="t"><b>${esc(t.title)}</b><small>${t.stage === "blocked" ? '<span style="color:var(--red)">⛔ bloqueada</span>' : t.stage === "review" ? "por rever" : "por fazer"}${who && t.who ? ` · ${esc(firstName(t.who))}` : ""}${t.company ? ` · ${esc(t.company)}` : ""}${t.deadline ? " · até " + new Date(t.deadline).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : ""}</small></div></div>`;
+const daysLate = (q) => q ? Math.floor((Date.now() / 1000 - q) / 86400) : 0;
 
 const VIEWS = {
   inicio() {
-    const h = new Date().getHours();
-    head("Início", new Date().toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" }));
+    const h = new Date().getHours(), p = E.pulse, r = E.crm.resumo;
+    head("Comando", new Date().toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" }) + (wx ? ` · ${WMO(wx.code, h)} ${wx.t}° ${wx.place || ""}` : ""));
     const hi = h < 6 ? "Boa noite" : h < 13 ? "Bom dia" : h < 20 ? "Boa tarde" : "Boa noite";
-    const last = [...(S.turns || [])].reverse().find((t) => t.who === "farol" && t.text);
-    const hab = S.habitos, t = running()[0], rem = S.lembretes.find((r) => !r.done);
-    return `<div class="hello"><h2>${hi}, <span>${esc((S.user || "").split(" ")[0])}</span>.</h2>
-      <p>Escreve, fala ou carrega ⌥J. Faltam ${xmas()} dias para o Natal.</p></div>
-      ${wx ? `<div class="card wx"><span style="font-size:28px">${WMO(wx.code, h)}</span><div><div class="n">${wx.t}°</div><small style="color:var(--muted)">${esc(wx.place || "")}</small></div>
-        <div class="hrs">${wx.hours.map((x) => `<div>${x.h}h<br>${WMO(x.code, +x.h)}<b>${x.t}°</b></div>`).join("")}</div></div>` : ""}
-      <div class="grid3" style="margin-top:10px">
-        <button class="card mini" data-go="habitos" style="text-align:left"><b>${hab.length ? `${hab.filter((x) => x.today).length}/${hab.length}` : "—"}</b><small>hábitos hoje</small></button>
-        <button class="card mini" data-go="timers" style="text-align:left"><b data-count="${t ? t.end : ""}">${t ? until(t.end) : "—"}</b><small>${t ? esc(t.label || "timer") : "sem timers"}</small></button>
-        <button class="card mini" data-go="pc" style="text-align:left"><b style="color:${pcs && pcs.score < 70 ? "var(--amber)" : "var(--green)"}">${pcs ? pcs.score : "…"}</b><small>saúde do Mac</small></button>
-      </div>
-      ${rem ? `<div class="lab">Próximo lembrete</div><div class="row"><div class="t"><b>${esc(rem.text)}</b><small>${when(rem.due)}</small></div></div>` : ""}
-      ${tasks ? `<div class="lab">As tuas tarefas</div>${tasks.filter(open).slice(0, 3).map(taskRow).join("") || '<div class="empty">Nada pendente.</div>'}` : ""}
-      ${last ? `<div class="lab">Última resposta</div><div class="msg fa" style="max-width:100%">${esc(last.text)}</div>` : ""}`;
+    const needs = [
+      ...E.claude.filter((c) => ["question", "permission"].includes(c.state)).map((c) => ["claude", `O Claude espera por ti: ${c.name}`, c.summary]),
+      ...E.tasks.filter((t) => t.stage === "blocked").map((t) => ["tarefas", `Bloqueada: ${t.title}`, `${firstName(t.who)}${t.company ? " · " + t.company : ""}`]),
+      ...E.approvals.map((a) => ["tarefas", `Aprovação: ${a.action}`, a.detail]),
+      ...E.notices.map((n) => ["inicio", n.title, n.body]),
+      ...(r.atrasados ? [["negocios", `${r.atrasados} negócios com a próxima ação atrasada`, `${r.parados} parados no CRM`]] : []),
+    ].slice(0, 5);
+    const now = [...E.claude.filter((c) => c.state === "working").map((c) => ["Claude", c.name, c.summary]),
+      ...E.live.filter((x) => x.state === "working").map((x) => [x.who, x.project, x.what])].slice(0, 4);
+    return `<div class="hello"><h2>${hi}, <span>${esc(firstName(E.user))}</span>.</h2><p>O ${esc(S.nome)} está ligado à empresa. Pergunta, manda ou carrega ⌥J.</p></div>
+      <div class="grid4">${kpi(p.tasks, `tarefas abertas${p.blocked ? ` · ${p.blocked} bloqueada${p.blocked > 1 ? "s" : ""}` : ""}`, "tarefas", p.blocked ? "var(--amber)" : "")}
+        ${kpi(r.abertos, `negócios abertos · ${r.atrasados} atrasados`, "negocios", r.atrasados ? "var(--amber)" : "")}
+        ${kpi(r.quentes, "empresas quentes no Radar", "radar", "var(--green)")}
+        ${kpi(E.people.filter((x) => x.status === "ONLINE").length + "/" + E.people.length, "da equipa online", "equipa")}</div>
+      <div class="lab">Precisa de ti</div>${needs.map(([g, t, s]) => `<button class="row" data-go="${g}" style="width:100%;text-align:left"><span style="width:6px;height:28px;border-radius:3px;background:var(--amber);flex:none"></span><div class="t"><b>${esc(t)}</b>${s ? `<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s)}</small>` : ""}</div></button>`).join("") || '<div class="empty">Nada à tua espera. 👌</div>'}
+      <div class="lab">Agora mesmo</div>${now.map(([w, t, s]) => `<div class="row"><div class="t"><b>${dot("var(--green)")}${esc(w)} · ${esc(t)}</b><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s || "")}</small></div></div>`).join("") || '<div class="empty">Ninguém a trabalhar com o Claude agora.</div>'}
+      ${E.agenda.length ? `<div class="lab">Agenda</div>${E.agenda.slice(0, 4).map((a) => `<div class="row"><div class="t"><b>${esc(a.title || a.titulo || "")}</b><small>${esc(a.when || a.quando || a.start || "")}</small></div></div>`).join("")}` : ""}`;
   },
   conversa() {
-    head("Conversa", "O mesmo Farol da voz: o que pedires aqui ele faz.");
+    head("Conversa", `O mesmo ${S.nome} da voz: o que pedires aqui ele faz.`);
     const rows = (S.turns || []).filter((t) => t.text).slice(-24);
     return `<div class="chat" id="chat">${rows.map((t) => `<div class="msg ${t.who === "farol" ? "fa" : "me"}">${esc(t.text)}</div>`).join("") || '<div class="empty">Ainda não falaram hoje.</div>'}</div>`;
   },
-  whatsapp() {
-    head("WhatsApp", `${S.contacts} contactos neste Mac · envia pelo Farol, com confirmação`);
-    if (!S.contacts) return `<div class="card" style="margin-top:4px"><b>O WhatsApp ainda não está ligado a este Mac.</b>
-      <p style="color:var(--muted);margin:6px 0 0">O Farol lê os contactos e as conversas do WhatsApp do Mac (uma cópia, só aqui, nunca vai para a nuvem).
-      Abre o WhatsApp no Mac e, quando o macOS perguntar se o <b>Agente AMG</b> pode aceder aos dados de outras apps, diz que sim.
-      Depois volta a abrir este painel.</p></div>`;
-    return `<div class="in"><input id="wq" placeholder="Pesquisar conversa ou contacto…" autocomplete="off"></div>
-      <div id="wl" style="margin-top:10px"></div>
-      <div id="wc" hidden style="margin-top:10px"><div class="lab" id="wto"></div>
-        <div class="in"><textarea id="wt" placeholder="A mensagem… (ou diz só a ideia e o Farol escreve)"></textarea></div>
-        <div class="chips"><button class="btn go" data-act="wsend">Enviar</button><button class="btn" data-act="wcancel">Cancelar</button></div>
-        <div id="wr" style="margin-top:10px"></div></div>`;
+  equipa() {
+    head("Equipa", "Os três, o que cada um está a fazer e o Claude de cada um");
+    return E.people.map((x) => {
+      const [w, col] = PEOPLE_ST[x.status] || [x.status, "var(--faint)"];
+      const mine = E.tasks.filter((t) => t.who === x.name), live = E.live.filter((l) => l.who === x.name);
+      return `<div class="card" style="margin-bottom:10px"><div style="display:flex;align-items:center;gap:12px">
+        <span class="orb" style="width:38px;height:38px;display:grid;place-items:center;font:700 15px var(--disp);color:#fff">${esc((x.name || "?")[0])}</span>
+        <div style="flex:1"><b style="font-size:15px">${esc(x.name)}</b><div style="color:var(--muted);font-size:11.5px">${dot(col)}${w}${x.status !== "ONLINE" && x.last_seen ? ` · visto ${ago(x.last_seen)}` : ""} · ${mine.length} tarefa${mine.length === 1 ? "" : "s"}</div></div>
+        <button class="btn" data-give="${esc(x.login)}" data-gname="${esc(x.name)}">+ Tarefa</button></div>
+        ${x.task ? `<div style="margin-top:9px;font-size:12.5px"><span style="color:var(--muted)">A fazer:</span> ${esc(x.task)}</div>` : ""}
+        ${live.length ? `<div style="margin-top:8px;display:grid;gap:4px">${live.slice(0, 3).map((l) => `<small style="color:#aeb4bd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dot(st(l.state === "waiting" ? "question" : l.state)[1])}Claude · ${esc(l.project)}: ${esc(l.what)}</small>`).join("")}</div>` : ""}
+        <div class="give" id="give-${esc(x.login)}" hidden style="margin-top:9px"><div class="in"><input placeholder="Tarefa para ${esc(firstName(x.name))} e Enter" data-gin="${esc(x.login)}" autocomplete="off"></div></div></div>`;
+    }).join("");
   },
-  memoria() {
-    head("Memória", `${S.nos.length} coisas que o Farol sabe de ti`);
-    return `<div class="mem" id="mem"><canvas id="g"></canvas><div class="tip" id="tip"></div></div>
-      <div class="in" style="margin-top:10px"><input id="mq" placeholder="Guardar algo importante (ex.: a minha namorada chama-se Ana)" autocomplete="off"><button class="btn go" data-act="mput">Guardar</button></div>
-      <div class="chips" id="mcats">${S.cats.filter((c) => S.nos.some((n) => n.cat === c)).map((c) => `<button class="chip" data-cat="${c}">${CAT[c].n} · ${S.nos.filter((n) => n.cat === c).length}</button>`).join("")}</div>
-      <div id="ml" style="margin-top:10px"></div>`;
+  empresas() {
+    head("Empresas", "Tudo o que está em curso em cada uma");
+    return `<div class="grid2">${E.firms.map((f, i) => `<button class="card firm" data-firm="${i}" style="text-align:left">
+      <div style="display:flex;align-items:baseline;gap:8px"><b style="font-size:15px">${esc(f.name)}</b>${f.blocked ? '<em class="tag bad">bloqueada</em>' : ""}</div>
+      <small style="color:var(--muted)">${esc(f.what)}</small>
+      <div style="display:flex;gap:14px;margin-top:10px"><span><b style="font:600 18px var(--disp)">${f.open}</b> <small style="color:var(--muted)">tarefas</small></span><span><b style="font:600 18px var(--disp)">${f.claude.length}</b> <small style="color:var(--muted)">no Claude</small></span></div></button>`).join("")}</div>
+      <div id="fd" style="margin-top:12px"></div>`;
+  },
+  negocios() {
+    const r = E.crm.resumo, f = E.crm.fases, max = Math.max(1, ...f.map((x) => x.n));
+    head("Negócios", `CRM · ${r.abertos} abertos${r.previsao ? ` · previsão ${r.previsao} €` : ""}`);
+    return `<div class="card"><div style="display:flex;gap:6px;align-items:flex-end;height:74px">${f.map((x) => `<div style="flex:1;text-align:center"><div style="height:${8 + 50 * x.n / max}px;border-radius:6px 6px 2px 2px;background:${x.k === "fechou" ? "var(--green)" : "linear-gradient(180deg,#6fa8ff,#2a4f8f)"};opacity:${x.n ? 1 : .25}"></div><small style="display:block;margin-top:4px;font-size:10px;color:var(--muted)">${esc(x.nome)}</small><b style="font-size:12px">${x.n}</b></div>`).join("")}</div></div>
+      <div class="chips"><span class="chip">${r.atrasados} atrasados</span><span class="chip">${r.parados} parados</span><span class="chip">${r.hoje} para hoje</span><span class="chip">${r.ganhos} ganhos${r.taxa != null ? ` · ${r.taxa}%` : ""}</span><button class="chip" data-hub="crm">Abrir o CRM ↗</button></div>
+      <div class="lab">Por onde pegar primeiro</div>${E.crm.leads.map((c) => `<div class="row"><div class="t"><b>${esc(c.nome)}</b><small>${esc(c.stage)}${c.ramo ? " · " + esc(c.ramo) : ""}${c.local ? " · " + esc(c.local) : ""}${c.proxima ? ` · <span style="color:${daysLate(c.quando) > 0 ? "var(--amber)" : "inherit"}">${esc(c.proxima)}${daysLate(c.quando) > 0 ? ` (${daysLate(c.quando)} d atrasado)` : ""}</span>` : ""}</small></div>
+        ${c.tel ? `<button class="btn go" data-tel="${esc(c.tel)}" data-tname="${esc(c.nome)}">Ligar</button>` : ""}${c.site ? `<button class="btn" data-url="${esc(c.site)}">Site</button>` : ""}</div>`).join("") || '<div class="empty">CRM vazio.</div>'}`;
+  },
+  radar() {
+    head("Radar", "As empresas com mais hipótese de comprar, ainda fora do CRM");
+    return E.crm.radar.map((q) => `<div class="row" style="align-items:flex-start"><div class="ring" style="--p:${q.pontos};width:40px;height:40px"><b>${q.pontos}</b></div><div class="t"><b>${esc(q.nome)}</b><small>${esc(q.local)}${q.ramo ? " · " + esc(q.ramo) : ""}</small>
+      ${(Array.isArray(q.porque) ? q.porque : [q.porque]).filter(Boolean).slice(0, 2).map((w) => `<small style="display:block;color:#aeb4bd;white-space:normal">· ${esc(w)}</small>`).join("")}</div><button class="btn go" data-crm="${esc(q.nome)}">Pôr no CRM</button></div>`).join("") || '<div class="empty">O Radar não tem empresas quentes fora do CRM.</div>';
   },
   tarefas() {
-    head("Tarefas", "As tuas tarefas no Hub");
-    const mine = (tasks || []).filter(open);
-    return `<div class="in"><input id="tq" placeholder="Nova tarefa e Enter" autocomplete="off"></div>
-      <div style="margin-top:10px">${tasks ? mine.map(taskRow).join("") || '<div class="empty">Tudo em dia.</div>' : '<div class="empty">A carregar…</div>'}</div>`;
+    const all = E.tasks, list = tfilter === "minhas" ? all.filter((t) => t.mine) : tfilter === "bloqueadas" ? all.filter((t) => t.stage === "blocked") : all;
+    head("Tarefas", `${E.pulse.tasks} abertas na equipa · ${E.pulse.mine} tuas`);
+    return `<div class="in"><input id="tq" placeholder="Nova tarefa e Enter" autocomplete="off"><select id="twho">${E.people.map((x) => `<option value="${esc(x.login)}"${x.name === E.user ? " selected" : ""}>${esc(firstName(x.name))}</option>`).join("")}</select><select id="tco"><option value="">Empresa</option>${E.firms.map((f) => `<option>${esc(f.name)}</option>`).join("")}</select></div>
+      <div class="chips">${[["minhas", "Minhas"], ["equipa", "Equipa"], ["bloqueadas", "Bloqueadas"]].map(([k, n]) => `<button class="chip${tfilter === k ? " on" : ""}" data-tf="${k}">${n}</button>`).join("")}</div>
+      <div style="margin-top:10px">${list.map((t) => taskRow(t, tfilter !== "minhas")).join("") || '<div class="empty">Nada aqui.</div>'}</div>
+      ${E.approvals.length ? `<div class="lab">Aprovações à espera</div>${E.approvals.map((a) => `<div class="row"><div class="t"><b>${esc(a.action)}</b><small>${esc(a.detail)}</small></div><button class="btn" data-hub="aprovacoes">Ver ↗</button></div>`).join("")}` : ""}
+      ${E.plans.length ? `<div class="lab">Planos abertos</div>${E.plans.slice(0, 5).map((p) => `<div class="row"><div class="t"><b>${esc(p.title)}</b></div></div>`).join("")}` : ""}`;
   },
-  lembretes() {
-    head("Lembretes", "Avisam no Mac à hora e ficam nos Lembretes do iPhone");
-    const act = S.lembretes.filter((r) => !r.done), done = S.lembretes.filter((r) => r.done);
-    return `<div class="in"><input id="lq" placeholder="Lembrar de…" autocomplete="off"></div>
-      <div class="chips" id="lw">${[["10", "10 min"], ["30", "30 min"], ["60", "1 hora"], ["180", "3 horas"], ["am", "Amanhã 9h"], ["", "Sem hora"]].map(([v, n], i) => `<button class="chip${i === 1 ? " on" : ""}" data-when="${v}">${n}</button>`).join("")}</div>
-      <div class="lab">Por fazer</div>${act.map((r) => `<div class="row"><button class="chk" data-rdone="${r.id}"></button><div class="t"><b>${esc(r.text)}</b><small>${when(r.due)}${r.due && r.due > Date.now() / 1000 ? ` · daqui a ${until(r.due)}` : ""}</small></div><button class="del" data-rdel="${r.id}">×</button></div>`).join("") || '<div class="empty">Tudo tranquilo por agora.</div>'}
-      ${done.length ? `<div class="lab">Já passaram</div>${done.map((r) => `<div class="row" style="opacity:.55"><span class="chk on"></span><div class="t"><b>${esc(r.text)}</b><small>${when(r.due)}</small></div><button class="del" data-rdel="${r.id}">×</button></div>`).join("")}` : ""}`;
+  claude() {
+    head("Claude", "As sessões deste Mac e o que o Claude da equipa está a fazer");
+    return `${E.claude.map(sess).join("") || '<div class="empty">Nenhuma sessão.</div>'}
+      <div id="msgbox" hidden class="card" style="margin-top:8px"><div class="lab" id="msgto" style="margin-top:0"></div><div class="in"><input id="msgt" placeholder="O recado (ex.: continua; responde que sim)" autocomplete="off"><button class="btn go" data-act="msgsend">Mandar</button></div><div id="msgr"></div></div>
+      ${E.live.length ? `<div class="lab">A equipa no Claude</div>${E.live.map((l) => `<div class="row"><div class="t"><b>${dot(st(l.state === "waiting" ? "question" : l.state)[1])}${esc(l.who)} · ${esc(l.project)}</b><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.what)}</small></div></div>`).join("")}` : ""}`;
   },
-  habitos() {
-    const hs = S.habitos;
-    head("Hábitos", hs.length ? `${hs.filter((h) => h.today).length} de ${hs.length} feitos hoje` : "Coisas para fazer todos os dias");
-    return `<div class="in"><input id="hq" placeholder="Novo hábito (ex.: ginásio, ler 20 páginas) e Enter" autocomplete="off"></div>
-      <div style="margin-top:10px">${hs.map((h) => `<div class="row"><button class="chk${h.today ? " on" : ""}" data-hab="${esc(h.name)}" data-on="${h.today ? 1 : 0}"></button>
-        <div class="t"><b style="text-transform:capitalize">${esc(h.name)}</b><small>${h.streak ? `🔥 ${h.streak} ${h.streak === 1 ? "dia" : "dias"} seguidos` : "começa hoje"}</small></div>
-        <button class="del" data-hdel="${esc(h.name)}">×</button></div>`).join("") || '<div class="empty">Ainda sem hábitos. Diz ao Farol «fui ao ginásio» e ele marca.</div>'}</div>`;
-  },
-  timers() {
-    head("Timers", "O Mac avisa quando acaba");
-    const rs = running();
-    return `<div class="in"><input id="tl" placeholder="Para quê? (opcional)" autocomplete="off"><input id="tmin" placeholder="min" style="max-width:54px;text-align:right" inputmode="numeric"><button class="btn go" data-act="tgo">Começar</button></div>
-      <div class="chips">${[1, 5, 10, 15, 25, 45, 60].map((m) => `<button class="chip" data-min="${m}">${m} min</button>`).join("")}</div>
-      <div class="lab">A contar</div>${rs.map((t) => `<div class="row tm"><div class="ring" data-ring="${t.end}" data-secs="${t.secs}"><b></b></div><div class="t"><div class="clk" data-count="${t.end}">${until(t.end)}</div><small>${esc(t.label || "Timer")} · ${Math.round(t.secs / 60)} min</small></div><button class="btn bad" data-tstop="${t.id}">Parar</button></div>`).join("") || '<div class="empty">Nenhum timer a contar.</div>'}`;
-  },
-  copiados() {
-    head("Copiados", "A tua gaveta e tudo o que copiaste");
-    return `<div class="drop" id="drop"><b>Larga aqui o que quiseres guardar</b>Ficheiros e imagens vão para Transferências › Gaveta do Farol</div>
-      <div id="gl"></div>
-      <div class="lab">Textos copiados · toca para copiar de novo</div>
-      ${S.copiados.map((c, i) => `<div class="row"><button class="t" data-copy="${i}" style="text-align:left"><b>${esc(c.text.replace(/\s+/g, " "))}</b><small>${esc(c.app || "")}${c.at ? " · " + when(c.at) : ""}</small></button><button class="del" data-cdel="${i}">×</button></div>`).join("") || '<div class="empty">Copia algum texto (⌘C) e ele aparece aqui.</div>'}`;
-  },
-  rotinas() {
-    head("Rotinas", "Vários passos com uma frase: «Farol, faz a rotina…»");
-    return `${S.rotinas.map((r) => `<div class="row"><div class="t"><b style="text-transform:capitalize">${esc(r.name)}</b><small>${r.steps.map(esc).join(" → ")}</small></div><button class="btn go" data-rrun="${esc(r.name)}">▶ Correr</button><button class="del" data-rodel="${esc(r.name)}">×</button></div>`).join("") || '<div class="empty">Ainda sem rotinas.</div>'}
-      <div class="lab">Nova rotina</div>
-      <div class="in"><input id="rn" placeholder="Nome (ex.: começar o dia)" autocomplete="off"></div>
-      <div class="in" style="margin-top:6px"><textarea id="rs" placeholder="Um passo por linha:&#10;abre o Spotify e põe música calma&#10;abre o Hub nas tarefas"></textarea></div>
-      <div class="chips"><button class="btn go" data-act="rsave">Guardar rotina</button></div>`;
+  whatsapp() {
+    head("WhatsApp", S.contacts ? `${S.contacts} contactos · envia pelo ${S.nome}, com confirmação` : "Ainda não ligado a este Mac");
+    if (!S.contacts) return `<div class="card"><b>O WhatsApp ainda não está ligado a este Mac.</b>
+      <p style="color:var(--muted);margin:6px 0 0">O ${esc(S.nome)} lê os contactos e as conversas do WhatsApp do Mac (uma cópia, só aqui, nunca vai para a nuvem).
+      Abre o WhatsApp no Mac e, quando o macOS perguntar se o <b>Agente AMG</b> pode aceder aos dados de outras apps, diz que sim. Depois volta a abrir este painel.</p></div>`;
+    return `<div class="in"><input id="wq" placeholder="Pesquisar conversa ou contacto…" autocomplete="off"></div><div id="wl" style="margin-top:10px"></div>
+      <div id="wc" hidden style="margin-top:10px"><div class="lab" id="wto"></div><div class="in"><textarea id="wt" placeholder="A mensagem… (ou diz só a ideia e o ${esc(S.nome)} escreve)"></textarea></div>
+        <div class="chips"><button class="btn go" data-act="wsend">Enviar</button><button class="btn" data-act="wcancel">Cancelar</button></div><div id="wr" style="margin-top:10px"></div></div>`;
   },
   pc() {
     head("Meu Mac", pcs ? `${pcs.host} · ligado há ${pcs.up_h ?? "?"} h` : "A ver o Mac…");
     if (!pcs) return '<div class="empty">A olhar para a memória, o processador e o disco…</div>';
     const p = pcs, good = p.score >= 80;
     return `<div class="score"><div class="ring" style="--p:${p.score}"><b>${p.score}</b></div><div>
-        <h3>${good ? "O teu Mac está ótimo" : p.score >= 60 ? "O teu Mac podia estar melhor" : "O teu Mac está a sofrer"} <span style="color:var(--green)">${good ? "●" : ""}</span></h3>
+        <h3>${good ? "O teu Mac está ótimo" : p.score >= 60 ? "O teu Mac podia estar melhor" : "O teu Mac está a sofrer"}</h3>
         <div class="stats"><span><i style="background:#e78ad0"></i>Memória ${p.mem}%</span><span><i style="background:var(--amber)"></i>CPU ${p.cpu}%</span>
           <span><i style="background:var(--blue)"></i>${p.disk_free_gb} GB livres</span>${p.battery != null ? `<span><i style="background:var(--green)"></i>Bateria ${p.battery}%${p.charging ? " ⚡" : ""}</span>` : ""}</div></div>
         <button class="ib" data-act="pcre" title="Ver de novo" style="margin-left:auto"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button></div>
-      <button class="opt" data-act="pcall">${ic('<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>').replace("<svg", '<svg style="width:22px;height:22px;stroke:var(--green);fill:none;stroke-width:1.8"')}<div><b>Otimizar tudo</b><small>Limpa as caches das apps e mostra o que mais pesa</small></div></button>
-      <div class="lab">O que eu achei</div>
-      <div class="row"><div class="t"><b>${p.caches_h} de caches das apps</b><small>Ficheiros temporários que as apps deixam para trás. Refazem-se sozinhos.</small></div><button class="btn go" data-act="pcclean">Limpar ${p.caches_h}</button></div>
-      <div class="row"><div class="t"><b>${p.agents.length} programas a arrancar com o Mac</b><small>${esc(p.agents.slice(0, 4).join(", ") || "nenhum")}${p.agents.length > 4 ? "…" : ""}</small></div></div>
+      <button class="opt" data-act="pcall">${ic('<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>').replace("<svg", '<svg style="width:22px;height:22px;stroke:var(--green);fill:none;stroke-width:1.8"')}<div><b>Otimizar</b><small>Limpa ${p.caches_h} de caches das apps (refazem-se sozinhas)</small></div></button>
       <div class="lab">Quem mais pesa agora</div>
       ${p.heavy.map((h, i) => `<div class="row"><div class="t"><b>${esc(h.name)}</b><small>CPU ${h.cpu}% · ${h.pids.length} ${h.pids.length === 1 ? "processo" : "processos"}</small></div><span style="font:600 12px var(--mono);color:var(--muted)">${h.mem}</span><button class="del" data-kill="${i}" title="Fechar">×</button></div>`).join("")}`;
   },
   definicoes() {
-    head("Definições", "O cérebro, o atalho e o resto");
-    return `<div class="lab">O cérebro</div><div class="models">${Object.entries(S.models).map(([k, v]) => `<button class="model${S.model === k ? " on" : ""}" data-model="${k}"><b>${esc(v.split(" · ")[0])}</b><small>${esc(v.split(" · ")[1] || "")}</small></button>`).join("")}</div>
+    head("Definições", "O cérebro e o atalho");
+    return `<div class="lab">O cérebro (para ti e para quem usa este Mac)</div><div class="models">${Object.entries(S.models).map(([k, v]) => `<button class="model${S.model === k ? " on" : ""}" data-model="${k}"><b>${esc(v.split(" · ")[0])}</b><small>${esc(v.split(" · ")[1] || "")}</small></button>`).join("")}</div>
       <div class="lab">Atalho</div><div class="row"><div class="t"><b>Chamar o ${esc(S.nome)}</b><small>Ou diz «${esc(S.nome)}» em voz alta</small></div><span class="key">⌥</span>+<span class="key">J</span></div>
       <div class="lab">Mais</div>
       <div class="row"><div class="t"><b>Painel em ecrã inteiro</b><small>O orbe grande, a empresa ao vivo, mercados e notícias</small></div><button class="btn" data-act="hud">Abrir</button></div>
-      <div class="row"><div class="t"><b>O Hub da AMG</b><small>Tudo o resto da empresa</small></div><button class="btn" data-act="hub">Abrir</button></div>
-      <div class="row"><div class="t"><b>Nova conversa</b><small>O Farol esquece a conversa de hoje (não a memória)</small></div><button class="btn bad" data-act="forget">Limpar</button></div>`;
+      <div class="row"><div class="t"><b>O Hub da AMG</b><small>Tudo o resto da empresa</small></div><button class="btn" data-hub="">Abrir</button></div>
+      <div class="row"><div class="t"><b>Nova conversa</b><small>O ${esc(S.nome)} esquece a conversa de hoje</small></div><button class="btn bad" data-act="forget">Limpar</button></div>`;
   },
 };
-const taskRow = (t) => `<div class="row"><button class="chk" data-tdone="${t.id}"></button><div class="t"><b>${esc(t.title)}</b><small>${t.status === "BLOCKED" ? "⛔ bloqueada" : t.status === "REVIEW" ? "por rever" : t.priority === "high" || t.priority === "urgent" ? "prioridade alta" : "por fazer"}${t.deadline ? " · até " + new Date(t.deadline).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : ""}</small></div></div>`;
-
-// ---------------------------------------------------------------------------------------------- o grafo da memória
-const CAT = { rotina: { n: "Rotina", c: "#f5d547" }, trabalho: { n: "Trabalho", c: "#43c6e8" }, pessoas: { n: "Pessoas", c: "#ef86c9" },
-  lugares: { n: "Lugares", c: "#5fcf8c" }, gostos: { n: "Gostos", c: "#ef6f5e" }, metas: { n: "Metas", c: "#b18cff" }, outras: { n: "Outras coisas", c: "#c9ced6" } };
-let graphRAF = 0;
-function stopGraph() { cancelAnimationFrame(graphRAF); graphRAF = 0; }
-function drawGraph(filter = "") {
-  const cv = $("g"); if (!cv) return;
-  const box = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
-  cv.width = box.width * dpr; cv.height = box.height * dpr;
-  const x = cv.getContext("2d"); x.scale(dpr, dpr);
-  const W = box.width, H = box.height, cx = W / 2, cy = H / 2;
-  const cats = S.cats.filter((c) => S.nos.some((n) => n.cat === c));
-  const f = filter.toLowerCase();
-  const nodes = [{ x: cx, y: cy, r: 9, c: "#ffffff", label: (S.user || "").split(" ")[0], hub: true }];
-  cats.forEach((c, i) => {
-    const a = -Math.PI / 2 + i * 2 * Math.PI / cats.length, R = Math.min(W, H) * .3;
-    const hx = cx + Math.cos(a) * R * 1.35, hy = cy + Math.sin(a) * R;
-    nodes.push({ x: hx, y: hy, r: 7, c: CAT[c].c, label: CAT[c].n, cat: c, from: 0 });
-    const hubI = nodes.length - 1;
-    const items = S.nos.filter((n) => n.cat === c);
-    items.forEach((n, j) => {
-      const b = a + (j - (items.length - 1) / 2) * .32, rr = 38 + (j % 2) * 16;
-      nodes.push({ x: hx + Math.cos(b) * rr, y: hy + Math.sin(b) * rr * .9, r: 2.6, c: CAT[c].c, text: n.text, from: hubI,
-        dim: f && !n.text.toLowerCase().includes(f) });
-    });
-  });
-  const t0 = performance.now();
-  function frame(t) {
-    const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
-    x.clearRect(0, 0, W, H);
-    for (const n of nodes) if (n.from !== undefined) {
-      const p = nodes[n.from], nx = p.x + (n.x - p.x) * e, ny = p.y + (n.y - p.y) * e;
-      x.strokeStyle = n.text ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.22)"; x.lineWidth = n.text ? .8 : 1.2;
-      x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(nx, ny); x.stroke();
-    }
-    for (const n of nodes) {
-      const p = n.from !== undefined ? nodes[n.from] : n, nx = p.x + (n.x - p.x) * e, ny = p.y + (n.y - p.y) * e;
-      n.sx = nx; n.sy = ny;
-      x.globalAlpha = n.dim ? .15 : 1;
-      x.fillStyle = n.c; x.shadowColor = n.c; x.shadowBlur = n.hub ? 22 : n.text ? 4 : 12;
-      x.beginPath(); x.arc(nx, ny, n.r, 0, 7); x.fill(); x.shadowBlur = 0;
-      if (n.label) { x.fillStyle = "#e8ecf2"; x.font = `${n.hub ? 700 : 600} ${n.hub ? 12 : 11.5}px -apple-system, system-ui`; x.textAlign = "center"; x.fillText(n.label, nx, ny + n.r + 15); }
-      x.globalAlpha = 1;
-    }
-    if (k < 1) graphRAF = requestAnimationFrame(frame); else graphRAF = 0;   // desenha a entrada e pára: zero CPU depois
-  }
-  stopGraph(); graphRAF = requestAnimationFrame(frame);
-  cv.onmousemove = (ev) => {
-    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
-    const hit = nodes.find((n) => n.text && Math.hypot(n.sx - mx, n.sy - my) < 8);
-    const tip = $("tip");
-    if (hit) { tip.style.display = "block"; tip.textContent = hit.text; tip.style.left = Math.min(mx + 12, W - 270) + "px"; tip.style.top = (my + 12) + "px"; }
-    else tip.style.display = "none";
-  };
-}
-function memList(cat) {
-  const items = S.nos.filter((n) => n.cat === cat).slice().reverse();
-  $("ml").innerHTML = items.map((n) => `<div class="row"><span style="width:8px;height:8px;border-radius:50%;background:${CAT[cat].c};flex:none"></span><div class="t"><b style="white-space:normal">${esc(n.text)}</b></div><button class="del" data-forget="${esc(n.text)}">×</button></div>`).join("");
-}
 
 // ---------------------------------------------------------------------------------------------- depois de desenhar
 const AFTER = {
-  conversa() { const c = $("body"); c.scrollTop = c.scrollHeight; $("q").focus(); },
+  conversa() { $("body").scrollTop = 1e6; $("q").focus(); },
   inicio() { $("q")?.focus(); },
-  memoria() { drawGraph(); $("mq").oninput = (e) => drawGraph(e.target.value); },
   whatsapp() { const q = $("wq"); if (!q) return; chats = null; q.oninput = () => contacts(q.value.trim()); contacts(""); q.focus(); },
-  tarefas() { $("tq").onkeydown = async (e) => { if (e.key !== "Enter" || !e.target.value.trim()) return; const title = e.target.value.trim(); e.target.value = "";
-    try { await api("/api/tasks", { title, assignee: S.login, for_ai: false }); tasks = await api("/api/tasks"); nav(); render(); toast("Tarefa criada"); } catch (er) { toast(er.message); } }; $("tq").focus(); },
-  lembretes() { $("lq").onkeydown = (e) => { if (e.key === "Enter") addReminder(); }; $("lq").focus(); },
-  habitos() { $("hq").onkeydown = async (e) => { if (e.key !== "Enter" || !e.target.value.trim()) return; await P("habito", { name: e.target.value.trim(), done: false }); await refresh(); render(); }; },
-  copiados() { drawer(); },
+  tarefas() { $("tq").onkeydown = async (e) => { if (e.key !== "Enter" || !e.target.value.trim()) return; await newTask(e.target.value.trim(), $("twho").value, $("tco").value); e.target.value = ""; }; },
+  equipa() { document.querySelectorAll("[data-gin]").forEach((i) => i.onkeydown = async (e) => { if (e.key === "Enter" && i.value.trim()) { await newTask(i.value.trim(), i.dataset.gin, ""); i.value = ""; } }); },
 };
-
+async function newTask(title, who, company) {
+  try {
+    await api("/api/tasks", { title, assignee: who, company: company ? company.toLowerCase().replace(/\s+/g, "") : null, for_ai: false });
+    await refresh(); render(); toast("Tarefa criada");
+  } catch (er) { toast(er.message); }
+}
 let chats = null;
-const ago = (ts) => { const s = Date.now() / 1000 - ts; return s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? new Date(ts * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) : new Date(ts * 1000).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }); };
+const wago = (ts) => { const s = Date.now() / 1000 - ts; return s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? new Date(ts * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) : new Date(ts * 1000).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }); };
 const avatar = (n, g) => `<span class="orb" style="width:34px;height:34px;display:grid;place-items:center;font:700 13px var(--disp);color:#04140a;background:radial-gradient(circle at 35% 30%,#bff0cf,${g ? "#43c6e8" : "#25d366"} 45%,#0b3a1f)">${esc((n || "?").trim()[0] || "?")}</span>`;
 async function contacts(q) {
   if (!q) {
@@ -462,7 +409,7 @@ async function contacts(q) {
     if (chats.length) {
       $("wl").innerHTML = `<div class="lab">Conversas recentes</div>` + chats.slice(0, 25).map((c) => `<button class="row" style="width:100%;text-align:left" data-wpick="${esc(c.name)}">${avatar(c.name, c.group)}
         <div class="t"><b>${esc(c.name)}</b><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.text || "")}</small></div>
-        <span style="text-align:right;font-size:10.5px;color:var(--muted)">${ago(c.at)}${c.unread ? `<br><em style="font-style:normal;display:inline-block;margin-top:3px;min-width:18px;padding:1px 6px;border-radius:9px;background:var(--green);color:#04140a;font-weight:700">${c.unread}</em>` : ""}</span></button>`).join("");
+        <span style="text-align:right;font-size:10.5px;color:var(--muted)">${wago(c.at)}${c.unread ? `<br><em style="font-style:normal;display:inline-block;margin-top:3px;min-width:18px;padding:1px 6px;border-radius:9px;background:var(--green);color:#04140a;font-weight:700">${c.unread}</em>` : ""}</span></button>`).join("");
       return;
     }
   }
@@ -471,29 +418,7 @@ async function contacts(q) {
     $("wl").innerHTML = r.contacts.map((c) => `<button class="row" style="width:100%;text-align:left" data-wpick="${esc(c.name)}">${avatar(c.name)}<div class="t"><b>${esc(c.name)}</b></div></button>`).join("") || '<div class="empty">Ninguém com esse nome.</div>';
   } catch (e) { $("wl").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
-let wTo = "";
-async function addReminder() {
-  const text = $("lq").value.trim(); if (!text) return;
-  const w = document.querySelector("#lw .on")?.dataset.when ?? "30";
-  const body = { text };
-  if (w === "am") { const d = new Date(Date.now() + 864e5); d.setHours(9, 0, 0, 0); body.due = d.getTime() / 1000; }
-  else if (w) body.minutes = Number(w);
-  await P("lembrete", body); await refresh(); render(); toast("Lembrete marcado");
-}
-async function drawer() {
-  const d = $("drop"); if (!d) return;
-  const list = async () => { try { const g = await P("gaveta_lista"); $("gl").innerHTML = g.files.slice(0, 6).map((f) => `<div class="row"><div class="t"><b>${esc(f.name)}</b><small>${f.size}</small></div><button class="btn" data-reveal="${esc(f.path)}">Mostrar</button></div>`).join(""); } catch {} };
-  d.ondragover = (e) => { e.preventDefault(); d.classList.add("over"); };
-  d.ondragleave = () => d.classList.remove("over");
-  d.ondrop = async (e) => {
-    e.preventDefault(); d.classList.remove("over");
-    const files = [...e.dataTransfer.files];
-    if (!files.length) { const t = e.dataTransfer.getData("text/plain"); if (t) { mac({ copy: t }); toast("Guardado nos copiados"); setTimeout(async () => { await refresh(); render(); }, 1300); } return; }
-    for (const f of files) { try { await api(`/api/farol/gaveta?name=${encodeURIComponent(f.name)}`, f, true); toast(`${f.name} guardado`); } catch (er) { toast(er.message); } }
-    list();
-  };
-  list();
-}
+let wTo = "", msgTo = "";
 
 // ---------------------------------------------------------------------------------------------- falar com o cérebro
 let busy = false;
@@ -507,15 +432,15 @@ async function ask(text, pick) {
   $("body").scrollTop = 1e6;
   try {
     const r = await api("/api/farol/ask", { text: text || "", pick, device: "phone", here: "no painel do entalhe do Mac" });
-    $("think").outerHTML = `<div class="msg fa">${esc(r.say || "Feito.")}</div>${optsHTML(r)}`;
-    await refresh();
+    $("think").outerHTML = `<div class="msg fa">${esc(r.say || "Feito.")}</div>${confirmHTML(r)}`;
+    S = await api("/api/farol/painel");
   } catch (e) { $("think").outerHTML = `<div class="msg fa">Não consegui: ${esc(e.message)}</div>`; }
   $("body").scrollTop = 1e6; busy = false;
 }
-function optsHTML(r) {
+// só o «sim/não» de uma mensagem ou de uma tarefa tem botões: o resto responde-se a escrever ou a falar
+function confirmHTML(r) {
   const c = r.card || {};
-  const opts = c.kind === "confirm" ? [c.yes || "Sim", c.no || "Não"].map((t, i) => [t, i === 0 ? 1 : 0]) : (c.options || r.options || []).map((o, i) => [o.name || o, i]);
-  return opts.length ? `<div class="chips">${opts.map(([t, i]) => `<button class="chip" data-pick="${i}">${esc(t)}</button>`).join("")}</div>` : "";
+  return c.kind === "confirm" ? `<div class="chips"><button class="btn go" data-pick="1">${esc(c.yes || "Sim")}</button><button class="btn" data-pick="0">${esc(c.no || "Não")}</button></div>` : "";
 }
 
 // ---------------------------------------------------------------------------------------------- cliques
@@ -524,19 +449,20 @@ document.addEventListener("click", async (e) => {
   let b;
   if ((b = el("[data-go]"))) return go(b.dataset.go);
   if ((b = el("[data-pick]"))) { b.parentElement.remove(); return ask("", Number(b.dataset.pick)); }
+  if ((b = el("[data-hub]"))) return mac({ hub: b.dataset.hub });
+  if ((b = el("[data-url]"))) { let u = b.dataset.url; if (!/^https?:/.test(u)) u = "https://" + u; return mac({ url: u }); }
+  if ((b = el("[data-tel]"))) return mac({ tel: b.dataset.tel.replace(/\s+/g, ""), name: b.dataset.tname });
   if ((b = el("[data-act]"))) {
     const a = b.dataset.act;
     if (a === "close" || a === "hud" || a === "talk") return mac(a);
-    if (a === "hub") return mac({ hub: "" });
-    if (a === "forget") { await api("/api/farol/forget", {}); await refresh(); return toast("Conversa limpa"); }
-    if (a === "mput") { const t = $("mq").value.trim(); if (!t) return; await P("memoria", { text: t }); $("mq").value = ""; await refresh(); render(); return toast("Guardado na memória"); }
+    if (a === "forget") { await api("/api/farol/forget", {}); S = await api("/api/farol/painel"); return toast("Conversa limpa"); }
     if (a === "wsend") { const t = $("wt").value.trim(); if (!t) return; $("wr").innerHTML = '<div class="msg fa think">A preparar…</div>';
-      try { const r = await api("/api/farol/ask", { text: `manda whatsapp ao ${wTo}: ${t}`, device: "phone" }); $("wr").innerHTML = `<div class="msg fa">${esc(r.say)}</div>${optsHTML(r)}`; } catch (er) { $("wr").innerHTML = `<div class="msg fa">${esc(er.message)}</div>`; } return; }
+      try { const r = await api("/api/farol/ask", { text: `manda whatsapp ao ${wTo}: ${t}`, device: "phone" }); $("wr").innerHTML = `<div class="msg fa">${esc(r.say)}</div>${confirmHTML(r)}`; } catch (er) { $("wr").innerHTML = `<div class="msg fa">${esc(er.message)}</div>`; } return; }
     if (a === "wcancel") { $("wc").hidden = true; return; }
-    if (a === "tgo") { const m = Number($("tmin").value) || 5; await P("timer", { seconds: m * 60, label: $("tl").value.trim() }); await refresh(); render(); return toast(`Timer de ${m} min`); }
-    if (a === "rsave") { const n = $("rn").value.trim(), st = $("rs").value.split("\n").map((s) => s.trim()).filter(Boolean); if (!n || !st.length) return toast("Dá-lhe um nome e pelo menos um passo"); await P("rotina", { name: n, steps: st }); await refresh(); render(); return toast("Rotina guardada"); }
+    if (a === "msgsend") { const t = $("msgt").value.trim(); if (!t) return; $("msgr").innerHTML = '<div class="msg fa think">A mandar…</div>';
+      try { const r = await P("recado", { id: msgTo, text: t }); $("msgr").innerHTML = `<div class="msg fa">${esc(r.say || "Mandado.")}</div>`; $("msgt").value = ""; } catch (er) { $("msgr").innerHTML = `<div class="msg fa">${esc(er.message)}</div>`; } return; }
     if (a === "pcre") { pcs = null; render(); pcs = await P("pc"); nav(); return render(); }
-    if (a === "pcclean" || a === "pcall") {
+    if (a === "pcall") {
       b.disabled = true; b.style.opacity = .6;
       const r = await P("pc_limpar");
       $("freed-n").textContent = r.freed_h.replace(".", ","); $("freed").classList.add("on");
@@ -544,25 +470,24 @@ document.addEventListener("click", async (e) => {
       pcs = await P("pc"); nav(); return render();
     }
   }
+  if ((b = el("[data-firm]"))) {
+    const f = E.firms[+b.dataset.firm];
+    document.querySelectorAll("[data-firm]").forEach((x) => x.classList.toggle("on", x === b));
+    $("fd").innerHTML = `<div class="lab">${esc(f.name)}</div>${f.tasks.map((t) => taskRow(t)).join("") || '<div class="empty">Sem tarefas abertas.</div>'}
+      ${f.claude.length ? `<div class="lab">No Claude</div>${f.claude.map((c) => `<div class="row"><div class="t"><b>${esc(c)}</b></div></div>`).join("")}` : ""}
+      <div class="in" style="margin-top:8px"><input id="fq" placeholder="Nova tarefa para a ${esc(f.name)} e Enter" autocomplete="off"></div>`;
+    $("fq").onkeydown = async (ev) => { if (ev.key === "Enter" && ev.target.value.trim()) { const me = E.people.find((x) => x.name === E.user); await newTask(ev.target.value.trim(), me?.login || "", f.name); } };
+    return;
+  }
+  if ((b = el("[data-give]"))) { const g = $(`give-${b.dataset.give}`); g.hidden = !g.hidden; g.querySelector("input")?.focus(); return; }
+  if ((b = el("[data-tf]"))) { tfilter = b.dataset.tf; return render(); }
+  if ((b = el("[data-crm]"))) { b.disabled = true; b.textContent = "A pôr…"; const r = await P("crm_add", { names: [b.dataset.crm] }); toast(r.done.length ? `${r.done[0]} está no CRM` : "Não encontrei no Radar"); await refresh(); return render(); }
+  if ((b = el("[data-msg]"))) { msgTo = b.dataset.msg; const c = E.claude.find((x) => x.id === msgTo); $("msgto").textContent = `Recado para «${c?.name || ""}»`; $("msgbox").hidden = false; $("msgt").focus(); return; }
   if ((b = el("[data-wpick]"))) { wTo = b.dataset.wpick; $("wto").textContent = `Para ${wTo}`; $("wc").hidden = false; $("wt").focus(); return; }
-  if ((b = el("[data-cat]"))) { document.querySelectorAll("[data-cat]").forEach((x) => x.classList.toggle("on", x === b)); return memList(b.dataset.cat); }
-  if ((b = el("[data-forget]"))) { await P("esquecer", { text: b.dataset.forget }); await refresh(); render(); return toast("Esquecido"); }
-  if ((b = el("[data-tdone]"))) { b.classList.add("on"); try { await api(`/api/tasks/${b.dataset.tdone}`, { __m: "PATCH", status: "COMPLETED" }); tasks = await api("/api/tasks"); nav(); setTimeout(render, 250); toast("Feita ✓"); } catch (er) { toast(er.message); } return; }
-  if ((b = el("[data-when]"))) { document.querySelectorAll("[data-when]").forEach((x) => x.classList.toggle("on", x === b)); if ($("lq").value.trim()) addReminder(); return; }
-  if ((b = el("[data-rdone]"))) { await P("lembrete_feito", { id: b.dataset.rdone }); await refresh(); return render(); }
-  if ((b = el("[data-rdel]"))) { await P("lembrete_feito", { id: b.dataset.rdel, drop: true }); await refresh(); return render(); }
-  if ((b = el("[data-hab]"))) { await P("habito", { name: b.dataset.hab, done: b.dataset.on !== "1" }); await refresh(); return render(); }
-  if ((b = el("[data-hdel]"))) { await P("habito_apagar", { name: b.dataset.hdel }); await refresh(); return render(); }
-  if ((b = el("[data-min]"))) { const m = Number(b.dataset.min); await P("timer", { seconds: m * 60, label: $("tl")?.value.trim() || "" }); await refresh(); render(); return toast(`Timer de ${m} min`); }
-  if ((b = el("[data-tstop]"))) { await P("timer_parar", { id: b.dataset.tstop }); await refresh(); return render(); }
-  if ((b = el("[data-copy]"))) { mac({ copy: S.copiados[+b.dataset.copy].text }); return toast("Copiado"); }
-  if ((b = el("[data-cdel]"))) { await P("copiado_apagar", { text: S.copiados[+b.dataset.cdel].text }); await refresh(); return render(); }
-  if ((b = el("[data-reveal]"))) return mac({ reveal: b.dataset.reveal });
-  if ((b = el("[data-rrun]"))) return ask(`faz a rotina ${b.dataset.rrun}`);
-  if ((b = el("[data-rodel]"))) { await P("rotina", { name: b.dataset.rodel, steps: [] }); await refresh(); return render(); }
+  if ((b = el("[data-tdone]"))) { b.classList.add("on"); try { await api(`/api/tasks/${b.dataset.tdone}`, { __m: "PATCH", status: "COMPLETED" }); await refresh(); setTimeout(render, 250); toast("Feita ✓"); } catch (er) { b.classList.remove("on"); toast(er.message); } return; }
   if ((b = el("[data-kill]"))) {
     const h = pcs.heavy[+b.dataset.kill];
-    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "?"; b.title = `Fechar ${h.name}? Toca outra vez`; return toast(`Toca outra vez para fechar ${h.name}`); }
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "?"; return toast(`Toca outra vez para fechar ${h.name}`); }
     const r = await P("pc_fechar", { name: h.name, pids: h.pids }); toast(r.ok ? `${h.name} fechado` : "Esse não se fecha daqui");
     setTimeout(async () => { pcs = await P("pc"); render(); }, 900); return;
   }
@@ -570,19 +495,13 @@ document.addEventListener("click", async (e) => {
 });
 $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.value.trim()) { const t = e.target.value.trim(); e.target.value = ""; ask(t); } });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") mac("close"); });
-
-// os relógios (timers, lembretes): só enquanto o painel está à vista
-setInterval(() => {
-  if (document.hidden) return;
-  document.querySelectorAll("[data-count]").forEach((el) => { const end = +el.dataset.count; if (end) el.textContent = until(end); });
-  document.querySelectorAll("[data-ring]").forEach((el) => { const end = +el.dataset.ring, secs = +el.dataset.secs || 1; el.style.setProperty("--p", Math.max(0, (end - Date.now() / 1000) / secs * 100)); });
-  if (page === "timers" && running().length !== document.querySelectorAll("[data-ring]").length) render();
-}, 500);
+// enquanto está à vista, a empresa refresca-se de 20 em 20 s (escondido não faz nada)
+setInterval(() => { if (!document.hidden && !busy && ["inicio", "equipa", "claude"].includes(page) && !document.activeElement?.matches("input,textarea")) refresh().then(render); }, 20000);
 window.farolPanel = { show(p) {
   if (p) page = p;
   const a = document.querySelector(".app"); a.style.animation = "none"; void a.offsetWidth; a.style.animation = "";
   load();
-} };   // o Mac chama isto a cada vez que abre
+} };
 load();
 </script>
 </body>

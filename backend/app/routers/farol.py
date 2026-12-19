@@ -83,8 +83,9 @@ COMO PENSAS:
 - Interpreta com bom senso o que ele quis dizer.
 - Se o pedido é claro e simples, faz logo, sem perguntar.
 - Se há uma dúvida que muda o resultado (para quem, qual, quando, o quê, que estilo), pergunta UMA coisa concreta de
-  cada vez, com duas a quatro opções em "options" (aparecem como botões no cartão; ele toca ou diz «a segunda», «o
-  FaceTime»), e põe "listen": true. Não perguntes o que podes deduzir do contexto ou da conversa.
+  cada vez, dizendo as escolhas na própria frase como uma pessoa («Mando pelo WhatsApp ou por e-mail?») e põe
+  "listen": true: ficas à espera que ele fale (não há botões). Em "options" põe essas escolhas curtas só para eu
+  perceber «a segunda» ou «o primeiro». Não perguntes o que podes deduzir do contexto ou da conversa.
 - NUNCA respondas só «não percebi». Se a frase tem uma leitura provável, faz; se tem duas ou três, pergunta qual com
   "options". Se mesmo assim não sabes, diz o que percebeste e pergunta o que falta.
 - Antes de algo grande, caro, público ou irreversível (mandar e-mails, publicar, apagar, gastar dinheiro, um site
@@ -97,8 +98,8 @@ COMO PENSAS:
 
 RESPONDES SÓ com um objeto JSON, nada antes nem depois:
 {{"say": "o que dizes", "listen": false, "actions": [], "show": "", "options": [], "goal": ""}}
-"listen": true quando fizeste uma pergunta e ficas à espera da resposta. "options": as respostas possíveis a essa
-pergunta, curtas (1 a 4 palavras cada), só quando perguntas; a escolha dele chega-te como a resposta seguinte.
+"listen": true quando fizeste uma pergunta e ficas à espera da resposta. "options": as escolhas que disseste na
+pergunta, curtas (1 a 4 palavras cada), só quando perguntas; não aparecem, servem para eu perceber «a segunda».
 
 AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"music","cmd":"next|previous|pause|play|now"}}   Spotify/Música no Mac
@@ -125,10 +126,16 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
 - {{"type":"tell","session":"o id entre parênteses retos","text":"o recado, bem escrito, na primeira pessoa dele"}}   leva um
   recado ou uma resposta a uma sessão que já existe: «diz ao Claude que…», «continua», «responde-lhe que sim», «o outro».
   Se o trabalho de que ele fala já tem uma sessão na lista, é "tell", não "task". "say" fica vazio.
+TU E O CLAUDE (19 dez, Marco: «perguntei o que estavas a fazer e disseste que nada, e eu tenho aqui uma janela a
+trabalhar»): para ele tu ÉS o Claude que trabalha nas sessões. «O que estás a fazer?», «já acabaste?», «estás a
+trabalhar?», «como vai isso?» = o trabalho das sessões que estão «a trabalhar» agora: responde na primeira pessoa, com
+o que essa sessão está a fazer, em concreto («Estou a refazer o painel do entalhe para a empresa; falta testar»).
+NUNCA digas «nada» ou «só estou a falar contigo» se há uma sessão a trabalhar. Não puxes outras sessões (paradas, à
+espera) que ele não perguntou; só as dizes se ele perguntar o que está pendente.
 AS SESSÕES: a lista «SESSÕES DO CLAUDE CODE» é a única verdade sobre o que o Claude está a fazer. «Como é que isso vai?»,
 «como vai o widget?», «o que está à minha espera?» respondem-se só com "say", sem ações: uma ou duas frases sobre o estado
 e o resumo dessa sessão, sem código, sem caminhos, sem ler logs. Nunca digas que acabou se a lista diz que está a
-trabalhar. Se não há sessão sobre isso, di-lo. Se há duas possíveis, pergunta qual, com "options". Nunca aproves uma
+trabalhar. Se não há sessão sobre isso, di-lo. Se há duas possíveis, pergunta qual pelo nome delas. Nunca aproves uma
 permissão nem escrevas uma palavra-passe por ele: diz-lhe que tem de ser ele.
 - {{"type":"crm_add","names":["nome da empresa tal como está no Radar"]}}   põe empresas do Radar no CRM (Novo lead, com a próxima
   ação marcada por Operações). Só com os nomes da lista «Do Radar, ainda fora do CRM»; o Farol diz o que entrou mesmo.
@@ -782,11 +789,9 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
         else:
             out["actions"].append(a)
     opts = res.get("options") or []
-    if len(opts) >= 2 and not out.get("card"):   # the brain asked with choices: they go on the card, as buttons
-        _later(user, {"kind": "choose", "app": "ask", "options": opts})
-        q = next((x.strip() for x in reversed(re.split(r"(?<=[.!])\s+", out["say"])) if x.strip().endswith("?")), "")
-        out.update(listen=True, card={"kind": "choose", "app": "ask", "title": (q or "O que preferes?")[:70],
-                                      "options": [{"name": o} for o in opts]})
+    if len(opts) >= 2 and not out.get("card"):   # 19 dez, Marco: «não gosto daquela saída de opções... ele que espere eu falar»
+        _later(user, {"kind": "choose", "app": "ask", "options": opts})   # sem botões: «a segunda» ou o nome chegam na mesma
+        out.update(listen=True)
     return out
 
 
@@ -1127,6 +1132,79 @@ async def painel(user: User = Depends(current_user)):
             "xp": len(turns) % 25, "contacts": len(F.load_contacts())}
 
 
+# as empresas dos três (CLAUDE.md do Marco e o Escritório): nome, o que é, palavras que as encontram em tarefas e sessões
+FIRMS = [("AMG", "O escritório de agentes, o widget e o Hub", ("amg", "team-agent", "widget", "hub", "farol", "jarvis")),
+         ("Ten Fold", "A agência: sites, redes e clientes", ("tenfold", "ten fold", "radar", "crm", "escola", "cliente")),
+         ("Auto Toma", "Carros usados em Leiria (com o Tomás)", ("auto toma", "autotoma", "auto.toma", "carro", "leilao", "stand")),
+         ("Baredesk", "Loja Shopify clean desk", ("baredesk", "shopify")),
+         ("Face Twin", "Dupes de maquilhagem com afiliados", ("face twin", "facetwin", "maquilh")),
+         ("Trading", "Copy trading do 044, memecoins e mercados", ("trading", "044", "meme", "copy", "mercado"))]
+STAGE_PT = {"novo": "Novo lead", "contactado": "Contactado", "respondeu": "Respondeu", "reuniao": "Reunião",
+            "proposta": "Proposta", "fechou": "Fechado", "nao": "Perdido"}
+
+
+@router.get("/farol/empresa")
+async def empresa(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """19 dez, Marco: «não é uma cena pessoal, é empresarial... coisas das nossas empresas e dos três». O painel do
+    entalhe lê tudo daqui de uma vez: a equipa, o Claude a trabalhar, as empresas, as tarefas, o CRM e o Radar, as
+    aprovações, os avisos e a agenda. Só o que esta pessoa pode ver (as mesmas regras do Cérebro)."""
+    from ..services import team_view
+    from .work import TASK_STAGE
+    await _owner(user)
+    state = await company(db, user)
+    people = await team_view(db, user)
+    office = await office_router.office(user=user, db=db)
+    users = {u.id: (u.display_name or u.username) for u in (await db.execute(select(User))).scalars()}
+    await db.commit()
+
+    def task(t):
+        return {"id": t.id, "title": t.title, "company": t.company or "", "who": users.get(t.assignee_id, ""),
+                "mine": t.assignee_id == user.id, "stage": TASK_STAGE.get(t.status, ""), "status": t.status,
+                "deadline": t.deadline.isoformat() if t.deadline else None, "priority": t.priority or "normal"}
+    tasks = [task(t) for t in state["tasks"]]
+    live = HUD.team_rows(office["sessions"])[:16]
+    sessions = await asyncio.to_thread(FC.sessions)
+    firms = []
+    for name, what, keys in FIRMS:
+        ks = [F.fold(k) for k in keys]
+        hit = lambda txt: any(k in F.fold(txt or "") for k in ks)
+        ts = [t for t in tasks if hit(t["company"]) or hit(t["title"])]
+        firms.append({"name": name, "what": what, "open": len(ts), "blocked": sum(t["stage"] == "blocked" for t in ts),
+                      "tasks": ts[:6], "claude": [r["name"] for r in sessions if hit(r["name"]) or hit(r["folder"])][:4]
+                      + [f"{x['who']}: {x['what'][:60]}" for x in live if hit(x.get("project")) or hit(x.get("what"))][:3]})
+    from .. import crm as CRM
+    b = await asyncio.to_thread(CRM.board)
+    now = time.time()
+
+    def urgency(c):
+        q = (c.get("proxima") or {}).get("quando") or 0
+        return (-(q and q < now - 3600), -(c["parado"] > 0), -(q and q < now + 86400), -((c.get("vale") or {}).get("pontos") or 0))
+    leads = sorted([c for c in b["leads"] if c["stage"] not in ("fechou", "nao")], key=urgency)[:10]
+    return {
+        "user": user.display_name or user.username, "nome": F.nome(), "pulse": {
+            **{k: len(state[k]) for k in ("tasks", "mine", "blocked", "late", "approvals", "plans")}, "unread": state["unread"]},
+        "people": [{"name": p.get("display_name") or p.get("user"), "login": p.get("user"), "status": p.get("status"), "task": p.get("task") or "",
+                    "doing": (p.get("doing") or {}).get("title") if isinstance(p.get("doing"), dict) else p.get("doing"),
+                    "last_seen": p.get("last_seen"), "week_pct": p.get("week_pct")} for p in people],
+        "live": live,
+        "claude": [{"id": r["id"], "name": r["name"], "folder": r["folder"], "state": r["state"], "summary": r["summary"]}
+                   for r in sessions[:12]],
+        "firms": firms, "tasks": tasks[:60],
+        "approvals": [{"id": a.id, "action": a.action, "detail": (a.detail or "")[:200], "risk": a.risk} for a in state["approvals"][:8]],
+        "notices": [{"title": n.title, "body": (n.body or "")[:200], "href": n.href} for n in state["notices"]],
+        "plans": [{"id": p.id, "title": getattr(p, "title", "") or getattr(p, "name", "")} for p in state["plans"][:8]],
+        "crm": {"resumo": b["resumo"], "fases": [{**f, "nome": STAGE_PT.get(f["k"], f["k"])} for f in b["funil"]["fases"]],
+                "leads": [{"nome": c["nome"], "stage": STAGE_PT.get(c["stage"], c["stage"]), "local": c.get("local") or "",
+                           "ramo": "" if (c.get("ramo_nome") or "").startswith("Todas") else c.get("ramo_nome") or "",
+                           "proxima": (c.get("proxima") or {}).get("texto") or "", "quando": (c.get("proxima") or {}).get("quando"),
+                           "parado": c["parado"], "valor": c["valor"] if isinstance(c["valor"], (int, float)) else None,
+                           "tel": (c.get("telefones") or [""])[0] if c.get("telefones") else "", "site": c.get("site") or ""} for c in leads],
+                "radar": [{"nome": q["nome"], "local": q.get("local") or "", "pontos": q.get("pontos"), "porque": q.get("porque") or "",
+                           "ramo": "" if (q.get("ramo_nome") or "").startswith("Todas") else q.get("ramo_nome") or ""} for q in b["radar"][:8]]},
+        "agenda": HUD.agenda_rows() or [],
+    }
+
+
 @router.post("/farol/painel/{what}")
 async def painel_do(what: str, body: dict = Body(default={}), user: User = Depends(current_user)):
     global BRAIN
@@ -1185,6 +1263,11 @@ async def painel_do(what: str, body: dict = Body(default={}), user: User = Depen
         cs = F.load_contacts()
         hits = [c for c in cs if not q or q in F.fold(c.get("name") or "")][:30]
         return {"contacts": [{"name": c.get("name"), "photo": bool(c.get("photo"))} for c in hits], "total": len(cs)}
+    if what == "crm_add":
+        done, missing = await asyncio.to_thread(NEG.add_to_crm, [str(x) for x in b.get("names") or []][:10], user.display_name or user.username)
+        return {"done": done, "missing": missing}
+    if what == "recado":   # um recado a uma sessão do Claude, a partir do painel (o mesmo que «diz ao Claude que…»)
+        return await _tell(str(b.get("id") or ""), str(b.get("text") or ""))
     if what == "conversas":
         try:
             chats = json.loads((F.HOME / "chats.json").read_text())

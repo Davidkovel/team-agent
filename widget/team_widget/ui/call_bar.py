@@ -30,6 +30,29 @@ QPushButton#mute:checked { background: #e8ebef; }
 """
 
 
+def orb(size: int, dpr: float) -> QPixmap:
+    """O orbe azul do Farol: esfera com luz em cima à esquerda e um aro ténue."""
+    from PySide6.QtGui import QColor, QRadialGradient
+    from PySide6.QtCore import QPointF
+    pix = QPixmap(int(size * dpr), int(size * dpr))
+    pix.fill(Qt.transparent)
+    pix.setDevicePixelRatio(dpr)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing)
+    r = size / 2
+    g = QRadialGradient(QPointF(r * 0.7, r * 0.6), r * 1.1)
+    for at, c in ((0, "#d6e6ff"), (0.28, "#6fa8ff"), (0.62, "#1d3a6e"), (1, "#0a0f1a")):
+        g.setColorAt(at, QColor(c))
+    p.setPen(Qt.NoPen)
+    p.setBrush(g)
+    p.drawEllipse(QPointF(r, r), r - 3, r - 3)
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QColor(111, 168, 255, 70))
+    p.drawEllipse(QPointF(r, r), r - 1, r - 1)
+    p.end()
+    return pix
+
+
 def read_state(path: Path = STATE) -> dict:
     """The call as the app last wrote it; no call when there is no file, or the app stopped writing (it was closed)."""
     try:
@@ -74,9 +97,7 @@ class CallBar(QFrame):
         row.setSpacing(10)
         face = QLabel()
         dpr = self.devicePixelRatioF()
-        pix = QPixmap(str(ROBOT)).scaledToHeight(int(46 * dpr), Qt.SmoothTransformation)
-        pix.setDevicePixelRatio(dpr)
-        face.setPixmap(pix)
+        face.setPixmap(orb(40, dpr))   # 19 dez, Marco: o robô antigo saiu; o Farol é o orbe (o mesmo da cápsula e do #/farol)
         row.addWidget(face)
         words = QVBoxLayout()
         words.setSpacing(1)

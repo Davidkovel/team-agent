@@ -14,7 +14,7 @@ final class FarolPanelWindow: NSPanel {
 
 final class FarolDash: NSObject, WKScriptMessageHandler, NSWindowDelegate {
     static let shared = FarolDash()
-    static let size = NSSize(width: 800, height: 540)
+    static let size = NSSize(width: 840, height: 560)
 
     private var win: FarolPanelWindow?
     private var web: WKWebView?
@@ -119,5 +119,13 @@ final class FarolDash: NSObject, WKScriptMessageHandler, NSWindowDelegate {
         if let t = d["copy"] as? String { FarolNotch.shared.copyBack(t) }
         if let p = d["hub"] as? String { hide(back: false); (NSApp.delegate as? AppDelegate)?.openHub(p) }
         if let p = d["reveal"] as? String { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+        if let u = d["url"] as? String, let url = URL(string: u), ["http", "https"].contains(url.scheme ?? "") {
+            hide(back: false); NSWorkspace.shared.open(url)
+        }
+        if let t = d["tel"] as? String {   // «Ligar» num negócio: o Mac liga pelo iPhone (FaceTime), como o tel: de sempre
+            var digits = t.filter { $0.isNumber || $0 == "+" }
+            if digits.count == 9 { digits = "+351" + digits }
+            if let url = URL(string: "tel:" + digits) { hide(back: false); NSWorkspace.shared.open(url) }
+        }
     }
 }

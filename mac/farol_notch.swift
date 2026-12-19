@@ -5,6 +5,8 @@ import SwiftUI
 // Uma pílula preta sempre no topo do ecrã, ao centro: o orbe pequeno e o que está a tocar. Passa-se o rato e abre:
 // as horas, a música com capa e botões, e o microfone que abre a chamada. Some quando a cápsula da chamada está aberta
 // e quando uma app está em ecrã inteiro (jogos, vídeos). Leve: a música lê-se de 3 em 3 s, só com o Spotify/Música abertos.
+// 19 dez (o reel): o tempo agora e nas próximas horas (do Hub, de 30 em 30 min) e os copiados (o que se copia fica
+// guardado em ~/.team-agent/farol/copiados.json, menos palavras-passe; tocar num volta a copiá-lo).
 
 final class FNotchModel: ObservableObject {
     @Published var open = false
@@ -14,8 +16,23 @@ final class FNotchModel: ObservableObject {
     @Published var playing = false
     @Published var app = ""
     @Published var hit = CGRect.zero
+    @Published var temp: Int?
+    @Published var code = 0
+    @Published var hours: [FHour] = []
+    @Published var clips: [String] = []
     var notchWidth: CGFloat = 0   // a largura do entalhe do MacBook (0 sem entalhe)
     var notchHeight: CGFloat = 30
+}
+
+struct FHour: Hashable {
+    var h: String; var t: Int; var code: Int
+    /// O símbolo do tempo, com lua de noite (das 20h às 7h) quando está limpo ou pouco nublado.
+    static func symbol(_ code: Int, _ hour: Int) -> String {
+        let night = hour >= 20 || hour < 7
+        if night && code <= 1 { return "moon.stars.fill" }
+        if night && code <= 3 { return "cloud.moon.fill" }
+        return FCardView.weatherSymbol(code)
+    }
 }
 
 struct FNotchButton: View {
@@ -74,6 +91,12 @@ struct FNotchView: View {
                 }
             }
             if n.playing { FNotchBars().frame(width: 16, height: 12) }
+            else if let t = n.temp {
+                HStack(spacing: 3) {
+                    Image(systemName: FHour.symbol(n.code, Calendar.current.component(.hour, from: Date()))).symbolRenderingMode(.multicolor).font(.system(size: 10.5))
+                    Text("\(t)°").font(.system(size: 11.5, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.85))
+                }
+            }
         }
         .padding(.horizontal, 12)
         .frame(width: closedWidth, height: n.notchHeight)
@@ -82,15 +105,25 @@ struct FNotchView: View {
     var opened: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                TimelineView(.periodic(from: .now, by: 5)) { c in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(c.date, format: .dateTime.hour().minute()).font(.system(size: 30, weight: .light)).monospacedDigit()
-                            .foregroundStyle(FC.chrome)
-                        Text(Self.day(c.date)).font(.system(size: 10.5, weight: .semibold)).kerning(1.6)
-                            .foregroundColor(.white.opacity(0.5))
+                Button { FarolNotch.shared.dash() } label: {   // tocar nas horas abre o painel (como no reel)
+                    TimelineView(.periodic(from: .now, by: 5)) { c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.date, format: .dateTime.hour().minute()).font(.system(size: 30, weight: .light)).monospacedDigit()
+                                .foregroundStyle(FC.chrome)
+                            Text(Self.day(c.date)).font(.system(size: 10.5, weight: .semibold)).kerning(1.6)
+                                .foregroundColor(.white.opacity(0.5))
+                        }
                     }
-                }
+                }.buttonStyle(.plain)
                 Spacer()
+                Button { FarolNotch.shared.dash() } label: {
+                    Image(systemName: "square.grid.2x2.fill").font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.9))
+                        .frame(width: 34, height: 32)
+                        .background(Capsule().fill(Color.white.opacity(0.1)))
+                }
+                .buttonStyle(FPress())
+                .help("Abrir o painel")
                 Button { FarolNotch.shared.talk() } label: {
                     HStack(spacing: 7) {
                         Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold))
@@ -101,6 +134,22 @@ struct FNotchView: View {
                     .background(Capsule().fill(LinearGradient(colors: [.white, Color(white: 0.7)], startPoint: .top, endPoint: .bottom)))
                 }
                 .buttonStyle(.plain)
+            }
+            if let t = n.temp {
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        Image(systemName: FHour.symbol(n.code, Calendar.current.component(.hour, from: Date()))).symbolRenderingMode(.multicolor).font(.system(size: 18))
+                        Text("\(t)°").font(.system(size: 20, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.94))
+                    }
+                    Spacer(minLength: 10)
+                    ForEach(n.hours, id: \.self) { h in
+                        VStack(spacing: 3) {
+                            Text(h.h + "h").font(.system(size: 9.5, weight: .semibold)).foregroundColor(.white.opacity(0.45))
+                            Image(systemName: FHour.symbol(h.code, Int(h.h) ?? 12)).symbolRenderingMode(.multicolor).font(.system(size: 11))
+                            Text("\(h.t)°").font(.system(size: 10.5, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.8))
+                        }.frame(width: 34)
+                    }
+                }
             }
             if !n.title.isEmpty {
                 HStack(spacing: 11) {
@@ -120,7 +169,22 @@ struct FNotchView: View {
                         FNotchButton(symbol: "forward.fill", size: 12) { FarolNotch.shared.music("next track") }
                     }
                 }
-            } else {
+            }
+            if !n.clips.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("COPIADOS").font(.system(size: 9.5, weight: .bold)).kerning(1.4).foregroundColor(.white.opacity(0.4))
+                    ForEach(n.clips.prefix(3), id: \.self) { c in
+                        Button { FarolNotch.shared.copyBack(c) } label: {
+                            Text(c.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 11.5, weight: .medium))
+                                .foregroundColor(.white.opacity(0.75)).lineLimit(1).truncationMode(.tail)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 9).padding(.vertical, 5)
+                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.06)))
+                        }.buttonStyle(FPress())
+                    }
+                }
+            }
+            if n.title.isEmpty && n.clips.isEmpty {
                 Text("Diz «\(AgentName.value)» ou ⌥J").font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.45))
             }
         }
@@ -168,7 +232,7 @@ struct FNotchBars: View {
 
 final class FarolNotch {
     static let shared = FarolNotch()
-    static let size = NSSize(width: 440, height: 160)
+    static let size = NSSize(width: 440, height: 330)
     let n = FNotchModel()
     var panel: NSPanel?
     var lastTrack = ""
@@ -196,7 +260,11 @@ final class FarolNotch {
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.place() }
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.tick() }
         Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.readMusic() }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.readClip() }
+        Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in self?.readWeather() }
         readMusic()
+        loadClips()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.readWeather() }   // o Hub já arrancou
     }
 
     func place() {
@@ -213,7 +281,7 @@ final class FarolNotch {
     /// O rato: dentro do entalho abre; fora (0,35 s) fecha; fora dele os cliques passam para o que está por baixo.
     func tick() {
         guard let p = panel else { return }
-        let callUp = Farol.shared.isOpen
+        let callUp = Farol.shared.isOpen || FarolDash.shared.isOpen
         let target: CGFloat = callUp ? 0 : 1
         if p.alphaValue != target { NSAnimationContext.runAnimationGroup { $0.duration = 0.15; p.animator().alphaValue = target } }
         if callUp { p.ignoresMouseEvents = true; if n.open { n.open = false }; return }
@@ -233,6 +301,11 @@ final class FarolNotch {
     var peekUntil = Date.distantPast
     func peek() { peekUntil = Date().addingTimeInterval(4); n.open = true; readMusic() }
 
+    func dash() {
+        n.open = false
+        FarolDash.shared.show()
+    }
+
     func talk() {
         n.open = false
         Farol.shared.toggle()
@@ -246,6 +319,58 @@ final class FarolNotch {
             Thread.sleep(forTimeInterval: 0.35)
             self.readMusic()
         }
+    }
+
+    /// O tempo do Hub (Open-Meteo, guardado lá 30 min).
+    func readWeather() {
+        Farol.shared.call("api/farol/notch", nil, timeout: 12) { j in
+            guard let j, let t = FCard.int(j["t"]) else { return }
+            self.n.temp = t
+            self.n.code = FCard.int(j["code"]) ?? 0
+            self.n.hours = (j["hours"] as? [[String: Any]] ?? []).prefix(6).map {
+                FHour(h: $0["h"] as? String ?? "", t: FCard.int($0["t"]) ?? 0, code: FCard.int($0["code"]) ?? 0)
+            }
+        }
+    }
+
+    // MARK: copiados
+    static let clipFile = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".team-agent/farol/copiados.json")
+    var clipCount = NSPasteboard.general.changeCount
+    var clipRows: [[String: Any]] = []
+
+    func loadClips() {
+        if let d = try? Data(contentsOf: Self.clipFile), let rows = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] {
+            clipRows = rows
+            n.clips = rows.reversed().compactMap { $0["text"] as? String }
+        }
+    }
+
+    /// Só olha para o contador do sistema (barato); lê o texto quando muda. Palavras-passe (marcadas pelos gestores) ficam de fora.
+    func readClip() {
+        let pb = NSPasteboard.general
+        guard pb.changeCount != clipCount else { return }
+        clipCount = pb.changeCount
+        let types = (pb.types ?? []).map { $0.rawValue }
+        if types.contains(where: { $0.contains("Concealed") || $0.contains("Transient") || $0.contains("AutoGenerated") }) { return }
+        guard var text = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+        if text.count > 2000 { text = String(text.prefix(2000)) }
+        clipRows.removeAll { ($0["text"] as? String) == text }
+        clipRows.append(["text": text, "at": Int(Date().timeIntervalSince1970),
+                         "app": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
+        if clipRows.count > 30 { clipRows.removeFirst(clipRows.count - 30) }
+        n.clips = clipRows.reversed().compactMap { $0["text"] as? String }
+        let rows = clipRows
+        background {
+            try? FileManager.default.createDirectory(at: Self.clipFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let d = try? JSONSerialization.data(withJSONObject: rows) { try? d.write(to: Self.clipFile, options: .atomic) }
+        }
+    }
+
+    func copyBack(_ text: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        readClip()   // sobe para o topo
     }
 
     /// O que está a tocar (Spotify primeiro, senão a Música). Nunca abre uma app que esteja fechada.

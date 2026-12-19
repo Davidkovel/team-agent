@@ -65,12 +65,13 @@ melhores para pegar já (Via Dinâmica 92, IMT Leiria 83) e escolhas em botões.
 | No vídeo | No AMG |
 |---|---|
 | Pílula no topo a ouvir, «manda mensagem à X» → «o que lhe mando?» | Feito (Farol, cápsula no entalhe) |
-| Widgets a cair do topo: horas, tempo por horas | Horas no entalhe; tempo falta |
-| «Otimiza o meu PC» → memória, CPU, lixo, otimização profunda | Falta |
-| Memória em grafo (tu ao centro: rotina, trabalho, pessoas, lugares, gostos) | Falta (prioridade 2) |
-| WhatsApp dentro da app, iPhone ligado | Mensagens pelo Farol; caixa dentro da app falta |
-| Tarefas, lembretes, hábitos, timers, copiados, rotinas | Tarefas, lembretes, timers sim; hábitos, copiados, rotinas faltam |
-| Escolha de modelo (Claude, Grok, Groq, Gemini, automático) | Falta (prioridade 3) |
+| Clicar no topo abre a app (Início, Conversa, WhatsApp, Memória, Tarefas, Lembretes, Hábitos, Timers, Copiados, Rotinas, Meu PC, Definições) | **Feito 19 dez**: `mac/farol_panel.swift` + `frontend/hub/farol-painel.html` (botão de grelha ou tocar nas horas do entalhe; `agenteamg://painel`) |
+| Widgets a cair do topo: horas, tempo por horas, «faltam X dias» | Feito: entalhe com horas, tempo agora e 6 horas (`/api/farol/notch`), copiados; Natal no painel |
+| «Otimiza o meu PC» → nota, memória, CPU, lixo, limpar, quem pesa | Feito: ação `pc` do cérebro (pergunta antes de limpar) e secção Meu Mac (limpar caches das apps, fechar o que pesa com toque duplo). Sem «otimização profunda» de sistema |
+| Memória em grafo (tu ao centro: rotina, trabalho, pessoas, lugares, gostos) | Feito: `backend/app/farol_vida.py` (~/.team-agent/farol/vida.json, por PC), o cérebro lê-a e junta sozinho (`lembrar`); grafo no painel e no #/farol |
+| WhatsApp dentro da app | Conversas recentes e enviar pelo Farol com confirmação; precisa que o macOS deixe o Agente AMG ler o WhatsApp |
+| Tarefas, lembretes, hábitos, timers, copiados, rotinas | Feito: tarefas do Hub; lembretes e timers que o Mac avisa (`vida_watch`); hábitos com dias seguidos; copiados (menos palavras-passe) e gaveta (Transferências/Gaveta do Farol); rotinas corridas passo a passo |
+| Escolha de modelo (Claude, Grok, Groq, Gemini, automático) | Haiku / Sonnet / Opus nas Definições (outros fornecedores precisam de chaves) |
 
 ## Próximo passo
 

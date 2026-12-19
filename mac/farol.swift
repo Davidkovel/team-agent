@@ -97,6 +97,7 @@ struct FCard {
     var contact: FContact?
     var options: [FContact] = []
     var now: Int?, max: Int?, min: Int?, rain: Int?, code = 0
+    var heavy: [String] = []   // kind "pc": o que mais pesa («Chrome · 2.3 GB»)
     var art: NSImage?, position = 0.0, duration = 0.0, since = Date()
 
     init(kind: String) { self.kind = kind }
@@ -116,6 +117,11 @@ struct FCard {
         options = (d["options"] as? [[String: Any]] ?? []).map(FCard.person)
         now = FCard.int(d["now"]); max = FCard.int(d["max"]); min = FCard.int(d["min"]); rain = FCard.int(d["rain"])
         code = FCard.int(d["code"]) ?? 0
+        if k == "pc" {   // o Mac: memória, CPU e disco nas barras; o lixo em "sky"
+            now = FCard.int(d["mem"]); max = FCard.int(d["cpu"]); min = FCard.int(d["disk"])
+            sky = d["junk"] as? String ?? ""
+            heavy = (d["heavy"] as? [[String: Any]] ?? []).map { "\($0["name"] as? String ?? "") · \($0["mem"] as? String ?? "")" }
+        }
     }
 
     static func int(_ v: Any?) -> Int? { (v as? NSNumber).map { Int($0.doubleValue.rounded()) } }
@@ -607,7 +613,8 @@ struct FCardView: View {
             } else if c.app == "call" {
                 Text(m.calling.isEmpty ? "a ligar…" : m.calling).foregroundColor(FC.green)
             } else {
-                Text(c.app == "task" ? "a trabalhar ✓" : "guardado ✓").foregroundColor(FC.green)
+                Text(c.app == "task" ? "a trabalhar ✓" : c.app == "habit" ? c.text : c.app == "pc" ? "\(c.text) libertados ✓"
+                     : c.app == "routine" ? "rotina ✓" : "guardado ✓").foregroundColor(FC.green)
             }
         default:
             EmptyView()
@@ -730,6 +737,17 @@ struct FCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(c.text).font(.system(size: 13.5, weight: .bold)).foregroundColor(FC.text)
                     if !c.sub.isEmpty { Text(c.sub).font(.system(size: 11.5)).foregroundColor(FC.dim) }
+                }
+            }
+        case "pc":
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    FGauge(label: "Memória", value: c.now ?? 0)
+                    FGauge(label: "CPU", value: c.max ?? 0)
+                    FGauge(label: "Disco", value: c.min ?? 0)
+                }
+                ForEach(c.heavy, id: \.self) { h in
+                    Text(h).font(.system(size: 11.5, weight: .medium)).foregroundColor(FC.dim).lineLimit(1)
                 }
             }
         case "weather":
@@ -2622,10 +2640,15 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     // MARK: contactos do WhatsApp (ficam neste Mac: ~/.team-agent/farol, nunca na base de dados nem na nuvem)
 
+    var waChats: [[String: Any]] = []   // as conversas recentes (o painel do entalhe mostra-as, como o WhatsApp)
+    var waSyncedAt = Date.distantPast
+
     func syncContacts() {
+        waSyncedAt = Date()
         background {
-            guard let rows = self.readWhatsApp(), !rows.isEmpty else { return }
-            DispatchQueue.main.async { self.call("api/farol/contacts", ["contacts": rows], timeout: 30) { _ in } }
+            guard let rows = self.readWhatsApp(), !rows.isEmpty else { flog("whatsapp: sem contactos (o macOS deixou ler o WhatsApp?)"); return }
+            let chats = self.waChats
+            DispatchQueue.main.async { self.call("api/farol/contacts", ["contacts": rows, "chats": chats], timeout: 30) { _ in } }
         }
     }
 
@@ -2638,6 +2661,17 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         for db in ["ContactsV2.sqlite", "ChatStorage.sqlite"] {      // cópia: nunca mexer na base do WhatsApp
             for ext in ["", "-wal", "-shm"] { try? fm.copyItem(atPath: "\(wa)/\(db)\(ext)", toPath: "\(tmp)/\(db)\(ext)") }
         }
+        var chats: [[String: Any]] = []
+        query("\(tmp)/ChatStorage.sqlite", """
+              select ZPARTNERNAME, ZLASTMESSAGETEXT, ZLASTMESSAGEDATE, ZUNREADCOUNT, ZCONTACTJID, ZSESSIONTYPE from ZWACHATSESSION
+              where ZLASTMESSAGEDATE is not null order by ZLASTMESSAGEDATE desc limit 40
+              """) { r in
+            guard let name = r[0] as? String else { return }
+            chats.append(["name": name, "text": (r[1] as? String ?? "").prefix(160).description,
+                          "at": ((r[2] as? Double) ?? 0) + 978_307_200, "unread": Int((r[3] as? Double) ?? 0),
+                          "phone": String((r[4] as? String ?? "").split(separator: "@").first ?? ""), "group": ((r[5] as? Double) ?? 0) == 1])
+        }
+        waChats = chats
         var last: [String: Double] = [:]
         query("\(tmp)/ChatStorage.sqlite", "select ZCONTACTJID, ZLASTMESSAGEDATE from ZWACHATSESSION where ZSESSIONTYPE = 0") { r in
             if let jid = r[0] as? String { last[jid] = ((r[1] as? Double) ?? 0) + 978_307_200 }
@@ -2770,5 +2804,25 @@ enum FarolEarTest {
                 ear = nil
             }
         }
+    }
+}
+
+
+/// Uma barra do Mac (cartão «pc»): o número grande, o nome e a barra; vermelha acima de 85 %.
+struct FGauge: View {
+    var label: String
+    var value: Int
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(value)%").font(.system(size: 20, weight: .bold)).monospacedDigit().foregroundColor(FC.text)
+            Text(label).font(.system(size: 10.5, weight: .semibold)).foregroundColor(FC.dim)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(value > 85 ? Color(red: 0.88, green: 0.02, blue: 0) : Color(red: 0.435, green: 0.659, blue: 1.0))
+                        .frame(width: g.size.width * CGFloat(min(100, max(0, value))) / 100)
+                }
+            }.frame(height: 4)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }

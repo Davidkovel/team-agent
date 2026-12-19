@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+from pathlib import Path
 from datetime import datetime
 from urllib.parse import quote_plus
 
@@ -33,6 +34,7 @@ from .. import farol_claude as FC
 from .. import farol_ear as ear
 from .. import farol_mind as mind
 from .. import negocios_brain as NEG
+from .. import farol_vida as V
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
@@ -43,7 +45,7 @@ from .local import only_local
 router = APIRouter(prefix="/api")
 log = logging.getLogger("team.farol")
 
-BRAIN = "sonnet"   # 14 Dec, David: «quero que seja uma inteligência artificial esperta... não quero que seja uma burra»
+BRAIN = V.cfg("model", "sonnet")   # 19 dez: escolhe-se no painel (Definições); 14 Dec, David: «quero que seja uma inteligência artificial esperta... não quero que seja uma burra»
 WRITER = "haiku"   # turns a dictated message into the text to send, in two or three seconds
 TTL = 240          # seconds an open question (which one, what message, may I) waits for its answer
 KEEP = 24          # turns of the conversation kept on disk; the brain rereads the last 10 of the last three hours
@@ -130,6 +132,16 @@ trabalhar. Se não há sessão sobre isso, di-lo. Se há duas possíveis, pergun
 permissão nem escrevas uma palavra-passe por ele: diz-lhe que tem de ser ele.
 - {{"type":"crm_add","names":["nome da empresa tal como está no Radar"]}}   põe empresas do Radar no CRM (Novo lead, com a próxima
   ação marcada por Operações). Só com os nomes da lista «Do Radar, ainda fora do CRM»; o Farol diz o que entrou mesmo.
+- {{"type":"lembrar","cat":"rotina|trabalho|pessoas|lugares|gostos|metas","text":"facto curto sobre ele"}}   a TUA memória
+  dele (o grafo à volta do orbe): quando ele conta algo dele que vale a pena saber depois (quem é alguém, um sítio, um
+  gosto, uma rotina, uma meta), junta-o sem anunciar. «Esquece isso» → {{"type":"esquecer","text":"palavras do facto"}}.
+- {{"type":"habito","name":"ginásio","done":true}}   marca um hábito como feito hoje (false desmarca); cria-o se não existe.
+- {{"type":"rotina","name":"bom dia","steps":["abre o Spotify e põe música","abre o Hub na página de tarefas"]}}   guarda
+  uma rotina (passos que tu próprio sabes fazer); "steps":[] apaga-a. {{"type":"rotina_corre","name":"bom dia"}} faz uma
+  rotina guardada, passo a passo.
+- {{"type":"pc"}}   como está o Mac (memória, CPU, disco, o que pesa, lixo): «otimiza o meu PC», «o Mac está lento».
+  {{"type":"pc","clean":true}} oferece limpar caches e lixo (pergunta-lhe antes; o Farol diz quanto). Para fechar uma
+  app pesada usa quit_app.
 - {{"type":"note","title":"...","text":"..."}}   guardar na Memória pessoal dele no Hub («lembra-te que...», «toma nota»)
 - {{"type":"weather","day":0|1|2}}   previsão do tempo onde ele está (0 hoje, 1 amanhã); o Farol diz os números
 - {{"type":"lock"}}   bloquear o Mac
@@ -472,6 +484,10 @@ async def _do(user: User, p: dict) -> dict:
         return await _start(p.get("title") or p["brief"][:60], p["brief"], p.get("folder") or "")
     if p["app"] == "tell":
         return await _tell(p["session"], p["text"])
+    if p["app"] == "pc_clean":
+        freed = await asyncio.to_thread(V.pc_clean)
+        return {"say": f"Feito. Libertei {V._gb(freed)}." if freed > 5e7 else "Limpei, mas quase nada saiu: as caches estavam em uso.",
+                "card": {"kind": "sent", "app": "pc", "title": "Limpeza", "text": V._gb(freed)}}
     if p["app"] == "delete_event":
         return {"say": "", "show": "🗑 A apagar", "actions": [p["action"]]}
     if p["app"] == "mail":   # Gmail's own «send» (⌘↩) in the message he just read
@@ -557,6 +573,26 @@ async def _tell(key: str, text: str) -> dict:
     return {"say": say, "card": {"kind": "sent", "app": "task", "ok": False, "title": "Claude", "text": "Recado não entregue"}}
 
 
+def _dur(secs: float) -> str:
+    m, sec = divmod(round(secs), 60)
+    h, m = divmod(m, 60)
+    return " e ".join(x for x in (f"{h} h" if h else "", f"{m} min" if m else "", f"{sec} s" if sec and not h else "") if x) or "0 s"
+
+
+async def vida_watch():
+    """De segundo a segundo: um timer que acabou ou um lembrete que chegou à hora é dito pelo Mac (e fica na conversa)."""
+    while True:
+        await asyncio.sleep(1)
+        try:
+            for line in await asyncio.to_thread(V.due_now):
+                QUEUE.append({"type": "announce", "text": line, "at": time.time()})
+                del QUEUE[:-20]
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.warning("farol vida: %s", e)
+
+
 async def watch():
     """Every few seconds: a session that finished, failed or needs him is said by the Mac and kept in the conversation."""
     while True:
@@ -608,6 +644,20 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
             else:
                 out.update(await _message(user, hits[0], msg, app, dictated))
             break   # one message at a time: the next order waits for this one's yes
+        elif kind == "timer":   # 19 dez: os timers ficam no Farol (o painel mostra-os e o Mac diz quando acabam)
+            secs = float(a.get("seconds") or 0)
+            if secs > 0:
+                t = await asyncio.to_thread(V.timer_add, secs, str(a.get("label") or ""))
+                out.setdefault("card", {"kind": "sent", "app": "timer", "title": "Timer", "text": t["label"] or _dur(secs)})
+                out["say"] = out["say"] or f"Timer de {_dur(secs)} a contar."
+        elif kind == "reminder":   # nos Lembretes do Mac (chegam ao iPhone) e no painel, que avisa à hora
+            due = None
+            try:
+                due = datetime.fromisoformat(str(a.get("due"))).timestamp() if a.get("due") else None
+            except ValueError:
+                pass
+            await asyncio.to_thread(V.reminder_add, str(a.get("text") or ""), due)
+            out["actions"].append(a)
         elif kind == "call":
             to = " ".join(str(a.get("to") or "").split())
             via = str(a.get("via") or "").strip().lower()
@@ -664,6 +714,35 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
             out["say"] = told.strip() or out["say"]
             if done:
                 out.setdefault("card", {"kind": "sent", "app": "crm", "title": "CRM", "text": ", ".join(done)})
+        elif kind == "lembrar":
+            await asyncio.to_thread(V.remember, str(a.get("cat") or ""), str(a.get("text") or ""))
+        elif kind == "esquecer":
+            gone = await asyncio.to_thread(V.forget, str(a.get("text") or ""))
+            if not gone:
+                out["say"] = "Não tinha isso guardado."
+        elif kind == "habito":
+            name, streak = await asyncio.to_thread(V.habit, str(a.get("name") or ""), a.get("done") is not False)
+            out["say"] = out["say"] or (f"Marcado. {streak} dias seguidos." if streak > 1 else "Marcado.")
+            out.setdefault("card", {"kind": "sent", "app": "habit", "title": name.capitalize(), "text": f"{streak} dia{'' if streak == 1 else 's'} seguido{'' if streak == 1 else 's'}"})
+        elif kind == "rotina":
+            name = await asyncio.to_thread(V.routine_save, str(a.get("name") or ""), list(a.get("steps") or []))
+            out.setdefault("card", {"kind": "sent", "app": "routine", "title": "Rotina", "text": name})
+        elif kind == "rotina_corre":
+            r = await asyncio.to_thread(V.routine, str(a.get("name") or ""))
+            if not r:
+                out["say"] = "Não tenho essa rotina guardada. Diz-me os passos e eu guardo-a."
+            else:
+                out["goal"] = f"Rotina «{r[0]}»: " + "; ".join(f"{i + 1}) {x}" for i, x in enumerate(r[1]))
+                out["say"] = out["say"] or f"Vou fazer a rotina {r[0]}."
+                out["card"] = {"kind": "sent", "app": "routine", "title": "Rotina", "text": r[0]}
+        elif kind == "pc":
+            p = await asyncio.to_thread(V.pc)
+            out["say"] = V.pc_say(p)
+            out["card"] = {"kind": "pc", "title": "Este Mac", "mem": p.get("mem"), "cpu": p.get("cpu"), "disk": p.get("disk"),
+                           "heavy": p["heavy"][:3], "junk": V._gb(p["caches"] + p["trash"])}
+            if p["caches"] + p["trash"] > 3e8:
+                _later(user, {"kind": "confirm", "app": "pc_clean"})
+                out["listen"] = True
         elif kind == "youtube":
             out["actions"].append({"type": "open_url", "url": await _first_video(str(a.get("query") or ""))})
         elif kind == "trick":
@@ -840,6 +919,7 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
               + f"\nContactos do WhatsApp neste Mac: {n} (encontro-os eu pelo nome; tu só pões o nome como ele o disse)."
               + (f"\n\nAGENDA (Calendário do Mac, próximos 14 dias):\n{F.agenda_for_brain()}" if cal else "")
               + (f"\n\n{await asyncio.to_thread(NEG.for_brain)}" if biz else "")
+              + (f"\n\n{life}" if (life := await asyncio.to_thread(V.for_brain, f"{text} {goal}")) else "")
               + (f"\n\nO QUE ESTÁ NO ECRÃ (janela da frente, o que se pode clicar):\n{seen}" if seen else "")
               + (f"\n\nIMAGENS acabadas de tirar (abre cada uma com a ferramenta Read e olha com atenção antes de "
                  f"responder; é isto que ele te pede para ver):\n{pics}" if pics else "")
@@ -1024,6 +1104,143 @@ async def hud(user: User = Depends(current_user), db: AsyncSession = Depends(get
     return await _hud_state(user, db)
 
 
+@router.get("/farol/vida")
+async def vida(user: User = Depends(current_user)):
+    """A memória do Farol em grafo (a página #/farol desenha-a à volta do orbe), os hábitos, as rotinas e os copiados."""
+    await _owner(user)
+    return await asyncio.to_thread(V.graph)
+
+
+# ------------------------------------------------------------------------------------- o painel do entalhe (farol-painel.html)
+# 19 dez, Marco (o reel do Kobi): clicar no topo do ecrã abre a app do Farol: início, conversa, WhatsApp, memória, tarefas,
+# lembretes, hábitos, timers, copiados, rotinas, o Mac e as definições. Tudo a sério, nada de fachada.
+MODELS = {"haiku": "Haiku · o mais rápido", "sonnet": "Sonnet · rápido e esperto", "opus": "Opus · o mais esperto"}
+
+
+@router.get("/farol/painel")
+async def painel(user: User = Depends(current_user)):
+    await _owner(user)
+    v = await asyncio.to_thread(V.graph)
+    turns = history(user)
+    return {**v, "nome": F.nome(), "user": user.display_name or user.username, "login": user.username,
+            "model": BRAIN, "models": MODELS, "turns": turns[-30:], "level": 1 + len(turns) // 25,
+            "xp": len(turns) % 25, "contacts": len(F.load_contacts())}
+
+
+@router.post("/farol/painel/{what}")
+async def painel_do(what: str, body: dict = Body(default={}), user: User = Depends(current_user)):
+    global BRAIN
+    await _owner(user)
+    b = body or {}
+    if what == "memoria":
+        return {"text": await asyncio.to_thread(V.remember, str(b.get("cat") or ""), str(b.get("text") or ""))}
+    if what == "esquecer":
+        return {"gone": await asyncio.to_thread(V.forget, str(b.get("text") or ""))}
+    if what == "habito":
+        name, streak = await asyncio.to_thread(V.habit, str(b.get("name") or ""), b.get("done") is not False)
+        return {"name": name, "streak": streak}
+    if what == "habito_apagar":
+        v = V.load(); v["habitos"].pop(str(b.get("name") or ""), None); V.save(v)
+        return {"ok": True}
+    if what == "rotina":
+        return {"name": await asyncio.to_thread(V.routine_save, str(b.get("name") or ""), list(b.get("steps") or []))}
+    if what == "timer":
+        return await asyncio.to_thread(V.timer_add, float(b.get("seconds") or 60), str(b.get("label") or ""))
+    if what == "timer_parar":
+        await asyncio.to_thread(V.timer_stop, str(b.get("id") or ""))
+        return {"ok": True}
+    if what == "lembrete":
+        mins = b.get("minutes")
+        due = time.time() + float(mins) * 60 if mins else (float(b["due"]) if b.get("due") else None)
+        r = await asyncio.to_thread(V.reminder_add, str(b.get("text") or ""), due)
+        mac = {"type": "reminder", "text": r["text"], "at": time.time()}   # também nos Lembretes do Mac (chegam ao iPhone)
+        if due:
+            mac["due"] = datetime.fromtimestamp(due).strftime("%Y-%m-%dT%H:%M")
+        QUEUE.append(mac)
+        return r
+    if what == "lembrete_feito":
+        await asyncio.to_thread(V.reminder_done, str(b.get("id") or ""), bool(b.get("drop")))
+        return {"ok": True}
+    if what == "copiado_apagar":
+        await asyncio.to_thread(V.clip_drop, str(b.get("text") or ""))
+        return {"ok": True}
+    if what == "pc":
+        return await asyncio.to_thread(V.pc)
+    if what == "pc_limpar":
+        freed = await asyncio.to_thread(V.pc_clean)
+        return {"freed": freed, "freed_h": V._gb(freed)}
+    if what == "pc_fechar":
+        ok = await asyncio.to_thread(V.kill, str(b.get("name") or ""), [int(x) for x in b.get("pids") or []])
+        return {"ok": ok}
+    if what == "modelo":
+        m = str(b.get("model") or "")
+        if m not in MODELS:
+            raise HTTPException(400, "Modelo desconhecido")
+        BRAIN = m
+        await asyncio.to_thread(V.cfg_set, "model", m)
+        mind.warm(BRAIN, _system(user), F.HOME / "brain")
+        return {"model": BRAIN}
+    if what == "contactos":
+        q = F.fold(str(b.get("q") or ""))
+        cs = F.load_contacts()
+        hits = [c for c in cs if not q or q in F.fold(c.get("name") or "")][:30]
+        return {"contacts": [{"name": c.get("name"), "photo": bool(c.get("photo"))} for c in hits], "total": len(cs)}
+    if what == "conversas":
+        try:
+            chats = json.loads((F.HOME / "chats.json").read_text())
+        except (OSError, ValueError):
+            chats = []
+        return {"chats": chats, "contacts": len(F.load_contacts())}
+    if what == "gaveta_lista":
+        GAVETA.mkdir(parents=True, exist_ok=True)
+        fs = sorted(GAVETA.iterdir(), key=lambda x: -x.stat().st_mtime)[:30]
+        return {"dir": str(GAVETA), "files": [{"name": x.name, "size": V._gb(x.stat().st_size), "path": str(x)} for x in fs]}
+    raise HTTPException(404, "Não existe")
+
+
+GAVETA = Path.home() / "Downloads" / "Gaveta do Farol"
+
+
+@router.post("/farol/gaveta")
+async def gaveta(request: Request, name: str, user: User = Depends(current_user)):
+    """A gaveta do painel: o que se larga lá fica em Transferências/Gaveta do Farol (até 500 MB por ficheiro)."""
+    await _owner(user)
+    safe = re.sub(r"[/\\:]+", "_", name).strip(". ")[:120] or "ficheiro"
+    GAVETA.mkdir(parents=True, exist_ok=True)
+    dest = GAVETA / safe
+    if dest.exists():
+        dest = GAVETA / f"{dest.stem} ({int(time.time())}){dest.suffix}"
+    size = 0
+    with dest.open("wb") as f:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > 500 * 2**20:
+                f.close(); dest.unlink(missing_ok=True)
+                raise HTTPException(413, "Grande demais (500 MB no máximo)")
+            f.write(chunk)
+    return {"name": dest.name, "path": str(dest), "size": V._gb(size)}
+
+
+_hours: dict = {}
+
+
+@router.get("/farol/notch")
+async def notch(user: User = Depends(current_user)):
+    """O tempo para o entalhe do Mac: agora e as próximas horas (Open-Meteo, sem chave; guardado 30 min)."""
+    hit = _hours.get("x")
+    if not hit or time.time() - hit[0] > 1800:
+        async with httpx.AsyncClient(timeout=8) as client:
+            lat, lon, place = await _place(client)
+            f = (await client.get("https://api.open-meteo.com/v1/forecast", params={
+                "latitude": lat, "longitude": lon, "current": "temperature_2m,weather_code", "timezone": "auto",
+                "hourly": "temperature_2m,weather_code", "forecast_hours": 7})).json()
+        hours = [{"h": t[11:13], "t": round(v), "code": c} for t, v, c in
+                 zip(f["hourly"]["time"], f["hourly"]["temperature_2m"], f["hourly"]["weather_code"])][1:7]
+        hit = _hours["x"] = (time.time(), {"place": place, "t": round(f["current"]["temperature_2m"]),
+                                          "code": f["current"]["weather_code"], "hours": hours})
+    return hit[1]
+
+
 @router.post("/farol/warm")
 async def warm(user: User = Depends(current_user)):
     """The pill opened to listen: a brain already started and the line to the voice open, so the answer is quick
@@ -1065,6 +1282,9 @@ async def contacts(body: dict = Body(...), user: User = Depends(current_user)):
     rows = body.get("contacts")
     if not isinstance(rows, list):
         raise HTTPException(422, "contacts: lista")
+    chats = body.get("chats")
+    if isinstance(chats, list):   # as conversas recentes do WhatsApp deste Mac (só aqui, para o painel do entalhe)
+        (F.HOME / "chats.json").write_text(json.dumps(chats[:40], ensure_ascii=False))
     return {"ok": True, "count": F.save_contacts(rows[:5000])}
 
 

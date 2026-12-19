@@ -941,7 +941,8 @@ def first_name(c: dict) -> str:
 # ------------------------------------------------------------------------------------------------- the brain's answer
 ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "tell", "note",
            "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen",
-           "call", "message", "skip_ad", "look", "trick", "event", "move_event", "delete_event", "shot", "mail", "point", "speed"}
+           "call", "message", "skip_ad", "look", "trick", "event", "move_event", "delete_event", "shot", "mail", "point", "speed",
+           "crm_add", "lembrar", "esquecer", "habito", "rotina", "rotina_corre", "pc"}
 
 
 MEDIA_URL = re.compile(r"youtube\.com/(?:watch|shorts)|youtu\.be/|music\.youtube|open\.spotify|netflix\.com|twitch\.tv")

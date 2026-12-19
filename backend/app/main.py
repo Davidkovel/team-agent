@@ -165,9 +165,11 @@ async def lifespan(app: FastAPI):
         log.exception("clear_muted")
     # Farol: warns when a Claude session on this PC finishes, fails or needs its person
     farol_watch = asyncio.create_task(farol.watch()) if settings.sync or os.environ.get("FAROL_WATCH") == "1" else None
+    vida_watch = asyncio.create_task(farol.vida_watch())   # timers e lembretes do Farol (lê um ficheiro pequeno; nada sem Farol)
     yield
     if farol_watch:
         farol_watch.cancel()
+    vida_watch.cancel()
     modulos.stop_all()
     if memeing:
         memeing.cancel()

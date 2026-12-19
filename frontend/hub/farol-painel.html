@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Farol</title>
+<!--
+  O painel do Farol (19 dez, Marco: «a mini dashboard que aparece quando clicas na parte de cima do Mac... funcional,
+  com a cor do nosso widget»). Abre do entalhe (mac/farol_panel.swift) num WKWebView. Cada secção é a sério:
+  conversa e WhatsApp pelo cérebro (/api/farol/ask), memória em grafo, tarefas do Hub, lembretes e timers que o Mac
+  avisa, hábitos, copiados e gaveta, rotinas, o Mac (limpar caches, fechar o que pesa) e o modelo do cérebro.
+  Leve: nada anima quando não está à vista; o grafo só desenha na secção Memória.
+-->
+<style>
+:root {
+  --bg: #0a0b0d; --p1: #111317; --p2: #171a1f; --p3: #1f232a; --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
+  --text: #eceef1; --muted: #8b929c; --faint: #5b626c; --green: #5fcf8c; --green2: #3fe07f; --blue: #6fa8ff; --amber: #e2b55c;
+  --red: #ef6f5e; --amg: #e10600;
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  --disp: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", monospace;
+  --chrome: linear-gradient(180deg, #ffffff 0%, #d9dde3 45%, #8f969f 55%, #e9ecf0 100%);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: transparent; color: var(--text); font: 13px/1.4 var(--ui); -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+input, textarea { font: inherit; color: var(--text); user-select: text; }
+.app { position: absolute; inset: 0; display: grid; grid-template-columns: 196px 1fr; background: var(--bg);
+  border: 1px solid var(--line2); border-top: 0; border-radius: 0 0 22px 22px; overflow: hidden;
+  animation: drop .32s cubic-bezier(.2,.8,.2,1); }
+@keyframes drop { from { opacity: 0; transform: translateY(-14px) scale(.985); } }
+/* ---------------- sidebar */
+.side { background: linear-gradient(180deg, #0d0f12, #0a0b0d); border-right: 1px solid var(--line); padding: 16px 10px 12px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.me { display: flex; gap: 10px; align-items: center; padding: 2px 6px 12px; }
+.orb { width: 34px; height: 34px; border-radius: 50%; flex: none; position: relative;
+  background: radial-gradient(circle at 35% 30%, #cfe1ff 0%, #6fa8ff 28%, #1d3a6e 62%, #0a0f1a 100%);
+  box-shadow: 0 0 18px rgba(111,168,255,.35), inset 0 0 6px rgba(255,255,255,.25); }
+.orb::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid rgba(111,168,255,.25); animation: pulse 3.2s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.12); opacity: .2; } }
+.me b { display: block; font: 700 14px var(--disp); letter-spacing: .02em; }
+.me small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
+.me small i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
+.lvl { display: flex; align-items: center; gap: 6px; margin-top: 4px; font: 600 10px var(--mono); color: var(--amber); }
+.lvl span { flex: 1; height: 3px; border-radius: 2px; background: var(--p3); overflow: hidden; }
+.lvl span i { display: block; height: 100%; background: var(--amber); }
+.nav { display: flex; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 8px; color: #c4c9d1; font-weight: 500; text-align: left; width: 100%; }
+.nav svg { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .85; }
+.nav:hover { background: rgba(255,255,255,.04); }
+.nav.on { background: rgba(95,207,140,.1); color: #fff; box-shadow: inset 2px 0 0 var(--green); }
+.nav.on svg { color: var(--green); opacity: 1; }
+.nav em { margin-left: auto; font: 600 10px var(--mono); font-style: normal; color: var(--faint); }
+.nav em.hot { color: var(--green); }
+.side .gap { flex: 1; }
+.sep { height: 1px; background: var(--line); margin: 6px 6px; }
+/* ---------------- main */
+.main { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.top { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px; }
+.top h1 { margin: 0; font: 700 19px var(--disp); letter-spacing: -.01em; }
+.top p { margin: 0; color: var(--muted); font-size: 11.5px; }
+.top .x { margin-left: auto; display: flex; gap: 6px; }
+.ib { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--line); }
+.ib:hover { color: #fff; border-color: var(--line2); }
+.ib svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; }
+.body { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 16px; }
+.body::-webkit-scrollbar { width: 8px; } .body::-webkit-scrollbar-thumb { background: var(--p3); border-radius: 4px; }
+.card { background: var(--p1); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.lab { font: 600 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin: 14px 0 7px; }
+.lab:first-child { margin-top: 2px; }
+.row { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; background: var(--p1); border: 1px solid var(--line); margin-bottom: 6px; }
+.row .t { flex: 1; min-width: 0; }
+.row .t b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .t small { color: var(--muted); font-size: 11px; }
+.del { color: var(--faint); width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 14px; }
+.del:hover { color: var(--red); background: rgba(239,111,94,.1); }
+.in { display: flex; gap: 8px; align-items: center; background: var(--p1); border: 1px solid var(--line2); border-radius: 12px; padding: 4px 4px 4px 12px; }
+.in:focus-within { border-color: rgba(95,207,140,.55); box-shadow: 0 0 0 3px rgba(95,207,140,.08); }
+.in input, .in textarea { flex: 1; background: none; border: 0; outline: 0; padding: 7px 0; min-width: 0; }
+.in textarea { resize: none; height: 54px; }
+.btn { padding: 7px 13px; border-radius: 9px; font-weight: 600; font-size: 12px; background: var(--p3); border: 1px solid var(--line2); white-space: nowrap; }
+.btn:hover { border-color: rgba(255,255,255,.25); }
+.btn.go { background: linear-gradient(180deg, #6fe39c, #3fbf72); color: #04140a; border-color: transparent; }
+.btn.go:hover { filter: brightness(1.08); }
+.btn.bad { color: var(--red); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line2); font-size: 11.5px; color: #c9ced6; }
+.chip:hover, .chip.on { border-color: var(--green); color: #fff; background: rgba(95,207,140,.1); }
+.empty { color: var(--faint); font-size: 12px; padding: 14px 2px; text-align: center; }
+.chk { width: 20px; height: 20px; border-radius: 6px; border: 1.5px solid var(--line2); display: grid; place-items: center; flex: none; }
+.chk.on { background: var(--green); border-color: var(--green); }
+.chk.on::after { content: ""; width: 9px; height: 5px; border: 2px solid #04140a; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px,-1px); }
+.big { font: 200 40px/1 var(--disp); letter-spacing: -.02em; background: var(--chrome); -webkit-background-clip: text; color: transparent; font-variant-numeric: tabular-nums; }
+.toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: #0f1a13; border: 1px solid rgba(95,207,140,.4);
+  color: #c9f3d8; padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 5; }
+.toast.on { opacity: 1; }
+/* início */
+.hello h2 { margin: 6px 0 2px; font: 600 24px var(--disp); letter-spacing: -.02em; }
+.hello h2 span { background: var(--chrome); -webkit-background-clip: text; color: transparent; }
+.hello p { margin: 0 0 12px; color: var(--muted); }
+.wx { display: flex; align-items: center; gap: 12px; }
+.wx .n { font: 300 32px var(--disp); }
+.hrs { display: flex; gap: 4px; margin-left: auto; }
+.hrs div { width: 36px; text-align: center; font-size: 10.5px; color: var(--muted); padding: 4px 0; border-radius: 8px; background: var(--p2); }
+.hrs div b { display: block; color: var(--text); font-size: 12px; }
+.mini b { font: 600 20px var(--disp); display: block; }
+.mini small { color: var(--muted); font-size: 11px; }
+/* conversa */
+.chat { display: flex; flex-direction: column; gap: 8px; }
+.msg { max-width: 84%; padding: 8px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; user-select: text; }
+.msg.me { align-self: flex-end; background: #1d3b2a; border: 1px solid rgba(95,207,140,.25); border-bottom-right-radius: 4px; }
+.msg.fa { align-self: flex-start; background: var(--p2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg.think { color: var(--muted); }
+.msg.think::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); margin-right: 7px; animation: pulse 1s infinite; }
+.dock { padding: 10px 18px 14px; border-top: 1px solid var(--line); }
+.mic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--p3); color: var(--green); flex: none; }
+.mic svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; }
+/* memória */
+.mem { position: relative; height: 300px; border-radius: 14px; background: radial-gradient(circle at 50% 50%, #12161d 0%, #0b0d10 70%); border: 1px solid var(--line); overflow: hidden; }
+.mem canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tip { position: absolute; pointer-events: none; background: rgba(15,17,21,.95); border: 1px solid var(--line2); padding: 5px 9px; border-radius: 8px; font-size: 11.5px; max-width: 260px; display: none; z-index: 2; }
+/* timers */
+.tm { display: flex; align-items: center; gap: 12px; }
+.ring { --p: 0; width: 46px; height: 46px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  background: conic-gradient(var(--green) calc(var(--p) * 1%), var(--p3) 0); }
+.ring::before { content: ""; width: 38px; height: 38px; border-radius: 50%; background: var(--p1); grid-area: 1/1; }
+.ring b { grid-area: 1/1; font: 600 10px var(--mono); }
+.tm .clk { font: 300 26px var(--disp); font-variant-numeric: tabular-nums; }
+/* pc */
+.score { display: flex; align-items: center; gap: 16px; }
+.score .ring { width: 74px; height: 74px; }
+.score .ring::before { width: 62px; height: 62px; }
+.score .ring b { font: 600 22px var(--disp); }
+.score h3 { margin: 0; font: 600 17px var(--disp); }
+.stats { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
+.stats i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+.opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(95,207,140,.3); background: rgba(95,207,140,.06); margin-top: 12px; }
+.opt:hover { background: rgba(95,207,140,.11); }
+.opt b { display: block; } .opt small { color: var(--muted); }
+.freed { position: absolute; inset: 0; display: none; place-items: center; background: rgba(10,11,13,.92); z-index: 4; }
+.freed.on { display: grid; }
+.freed div { text-align: center; }
+.freed b { font: 800 64px/1 var(--disp); color: var(--green2); text-shadow: 0 0 30px rgba(63,224,127,.4); }
+.freed small { display: block; margin-top: 8px; font: 600 11px var(--mono); letter-spacing: .2em; color: var(--muted); }
+.models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.model { padding: 12px; border-radius: 12px; border: 1px solid var(--line2); text-align: left; }
+.model b { display: block; font-size: 13px; } .model small { color: var(--muted); font-size: 11px; }
+.model.on { border-color: var(--green); background: rgba(95,207,140,.08); }
+.drop { border: 1.5px dashed var(--line2); border-radius: 14px; padding: 18px; text-align: center; color: var(--muted); }
+.drop.over { border-color: var(--green); background: rgba(95,207,140,.06); color: #fff; }
+.drop b { display: block; color: var(--text); margin-bottom: 3px; }
+.key { display: inline-grid; place-items: center; min-width: 30px; height: 28px; padding: 0 8px; border-radius: 7px; background: var(--p3); border: 1px solid var(--line2); font-weight: 700; box-shadow: 0 2px 0 rgba(0,0,0,.5); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="me"><div class="orb"></div><div><b id="nm">Farol</b><small><i></i><span id="say-name">Diz «Farol»</span></small>
+      <div class="lvl" id="lvl">Nv 1 <span><i style="width:0"></i></span></div></div></div>
+    <nav id="nav"></nav>
+    <div class="gap"></div>
+  </aside>
+  <main class="main">
+    <header class="top"><div><h1 id="ttl">Início</h1><p id="sub"></p></div>
+      <div class="x">
+        <button class="ib" data-act="hud" title="Painel em ecrã inteiro"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        <button class="ib" data-act="close" title="Fechar (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div></header>
+    <section class="body" id="body"></section>
+    <div class="dock" id="dock" hidden>
+      <div class="in"><input id="q" placeholder="Escreve ao Farol…" autocomplete="off">
+        <button class="mic" data-act="talk" title="Falar (⌥J)"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button></div>
+    </div>
+    <div class="toast" id="toast"></div>
+    <div class="freed" id="freed"><div><b id="freed-n">0 GB</b><small>LIBERTADOS DO TEU MAC</small></div></div>
+  </main>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const mac = (msg) => { try { window.webkit.messageHandlers.amg.postMessage(msg); } catch { /* fora do Mac */ } };
+let token = window.AMG_TOKEN || sessionStorage.getItem("token");
+async function api(path, body, raw) {
+  for (let i = 0; i < 2; i++) {
+    if (!token) {
+      const r = await fetch("/api/auth/auto", { method: "POST" }).catch(() => null);
+      if (r?.ok) { token = (await r.json()).token; sessionStorage.setItem("token", token); }
+    }
+    const h = token ? { Authorization: `Bearer ${token}` } : {};
+    const opt = body === undefined ? { headers: h } : raw ? { method: "POST", headers: h, body } : { method: body?.__m || "POST", headers: { ...h, "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    const res = await fetch(path, opt).catch(() => null);
+    if (res?.status === 401) { token = null; continue; }
+    if (!res?.ok) throw new Error((await res?.json().catch(() => null))?.detail || "Falhou");
+    return res.json();
+  }
+  throw new Error("Sem sessão");
+}
+const P = (what, b = {}) => api(`/api/farol/painel/${what}`, b);
+function toast(t) { const e = $("toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove("on"), 2200); }
+const ic = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const ICON = {
+  inicio: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', conversa: '<path d="M4 5h16v11H9l-5 4z"/>',
+  whatsapp: '<path d="M5 19l1.3-3.8A7.5 7.5 0 1 1 9 18z"/><path d="M9.5 9.5c.5 2 2 3.5 4 4"/>',
+  memoria: '<circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="1.6"/><circle cx="19" cy="6" r="1.6"/><circle cx="6" cy="19" r="1.6"/><circle cx="18" cy="18" r="1.6"/><path d="M10 10.5L6.2 7.1M14 10.5l3.8-3.4M10.3 13.8l-3.2 4M13.8 13.8l3 3"/>',
+  tarefas: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  lembretes: '<path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 004 0"/>',
+  habitos: '<path d="M12 3c2 4 6 5.5 6 10a6 6 0 01-12 0c0-2.5 1.5-4 3-5 0 2 1 3 2 3 0-3 0-5 1-8z"/>',
+  timers: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 2.5h5"/>',
+  copiados: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
+  rotinas: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>', pc: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  definicoes: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+};
+const PAGES = [["inicio", "Início"], ["conversa", "Conversa"], ["whatsapp", "WhatsApp"], ["memoria", "Memória"], ["tarefas", "Tarefas"],
+  ["lembretes", "Lembretes"], ["habitos", "Hábitos"], ["timers", "Timers"], ["copiados", "Copiados"], ["rotinas", "Rotinas"], ["pc", "Meu Mac"],
+  ["-"], ["definicoes", "Definições"]];
+let S = null, page = sessionStorage.getItem("fp-page") || "inicio", tasks = null, wx = null, pcs = null;
+
+function nav() {
+  const badge = {
+    whatsapp: S?.contacts ? [S.contacts > 999 ? "999+" : S.contacts] : null,
+    tarefas: tasks ? [tasks.filter(open).length, tasks.some((t) => open(t) && t.status === "BLOCKED")] : null,
+    lembretes: S ? [S.lembretes.filter((r) => !r.done).length || ""] : null,
+    habitos: S?.habitos.length ? [`${S.habitos.filter((h) => h.today).length}/${S.habitos.length}`] : null,
+    timers: S ? [running().length || "", running().length > 0] : null,
+    copiados: S?.copiados.length ? [S.copiados.length] : null,
+    pc: pcs ? [pcs.score, pcs.score >= 80] : null,
+  };
+  $("nav").innerHTML = PAGES.map(([k, name]) => k === "-" ? '<div class="sep"></div>' :
+    `<button class="nav${k === page ? " on" : ""}" data-go="${k}">${ic(ICON[k])}${esc(name)}${badge[k] && badge[k][0] !== "" ? `<em class="${badge[k][1] ? "hot" : ""}">${esc(badge[k][0])}</em>` : ""}</button>`).join("");
+}
+const open = (t) => !["COMPLETED"].includes(t.status) && !t.trashed_at && t.assignee === S?.login;
+const running = () => (S?.timers || []).filter((t) => t.end > Date.now() / 1000);
+
+async function load() {
+  try { S = await api("/api/farol/painel"); } catch (e) { $("body").innerHTML = `<div class="empty">O Hub não respondeu: ${esc(e.message)}</div>`; return; }
+  $("nm").textContent = S.nome || "Farol";
+  $("say-name").textContent = `Diz «${S.nome || "Farol"}» · ⌥J`;
+  $("lvl").innerHTML = `Nv ${S.level} <span><i style="width:${S.xp * 4}%"></i></span>`;
+  nav();
+  render();
+  api("/api/tasks").then((t) => { tasks = t; nav(); if (page === "tarefas" || page === "inicio") render(); }).catch(() => {});
+  api("/api/farol/notch").then((w) => { wx = w; if (page === "inicio") render(); }).catch(() => {});
+  P("pc").then((p) => { pcs = p; nav(); if (page === "pc" || page === "inicio") render(); }).catch(() => {});
+}
+async function refresh() { try { S = await api("/api/farol/painel"); nav(); } catch {} }
+
+function go(k) {
+  page = k; sessionStorage.setItem("fp-page", k); stopGraph(); nav(); render();
+}
+function head(t, sub = "") { $("ttl").textContent = t; $("sub").textContent = sub; }
+
+function render() {
+  if (!S) return;
+  $("dock").hidden = !["inicio", "conversa"].includes(page);
+  const f = VIEWS[page] || VIEWS.inicio;
+  $("body").innerHTML = f();
+  AFTER[page]?.();
+}
+
+const WMO = (c, h) => { const night = h >= 20 || h < 7; if (c <= 1) return night ? "🌙" : "☀️"; if (c <= 3) return night ? "☁️" : "⛅"; if (c <= 48) return "🌫"; if (c <= 67 || (c >= 80 && c <= 82)) return "🌧"; if (c <= 77) return "❄️"; return "⛈"; };
+const until = (ts) => { const s = Math.max(0, ts - Date.now() / 1000); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = Math.floor(s % 60); return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
+const when = (ts) => { if (!ts) return "sem hora"; const d = new Date(ts * 1000), now = new Date(); const day = d.toDateString() === now.toDateString() ? "hoje" : d.toDateString() === new Date(Date.now() + 864e5).toDateString() ? "amanhã" : d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" }); return `${day} · ${d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}`; };
+function xmas() { const n = new Date(); let x = new Date(n.getFullYear(), 11, 25); if (n > x) x = new Date(n.getFullYear() + 1, 11, 25); return Math.ceil((x - n) / 864e5); }
+
+const VIEWS = {
+  inicio() {
+    const h = new Date().getHours();
+    head("Início", new Date().toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" }));
+    const hi = h < 6 ? "Boa noite" : h < 13 ? "Bom dia" : h < 20 ? "Boa tarde" : "Boa noite";
+    const last = [...(S.turns || [])].reverse().find((t) => t.who === "farol" && t.text);
+    const hab = S.habitos, t = running()[0], rem = S.lembretes.find((r) => !r.done);
+    return `<div class="hello"><h2>${hi}, <span>${esc((S.user || "").split(" ")[0])}</span>.</h2>
+      <p>Escreve, fala ou carrega ⌥J. Faltam ${xmas()} dias para o Natal.</p></div>
+      ${wx ? `<div class="card wx"><span style="font-size:28px">${WMO(wx.code, h)}</span><div><div class="n">${wx.t}°</div><small style="color:var(--muted)">${esc(wx.place || "")}</small></div>
+        <div class="hrs">${wx.hours.map((x) => `<div>${x.h}h<br>${WMO(x.code, +x.h)}<b>${x.t}°</b></div>`).join("")}</div></div>` : ""}
+      <div class="grid3" style="margin-top:10px">
+        <button class="card mini" data-go="habitos" style="text-align:left"><b>${hab.length ? `${hab.filter((x) => x.today).length}/${hab.length}` : "—"}</b><small>hábitos hoje</small></button>
+        <button class="card mini" data-go="timers" style="text-align:left"><b data-count="${t ? t.end : ""}">${t ? until(t.end) : "—"}</b><small>${t ? esc(t.label || "timer") : "sem timers"}</small></button>
+        <button class="card mini" data-go="pc" style="text-align:left"><b style="color:${pcs && pcs.score < 70 ? "var(--amber)" : "var(--green)"}">${pcs ? pcs.score : "…"}</b><small>saúde do Mac</small></button>
+      </div>
+      ${rem ? `<div class="lab">Próximo lembrete</div><div class="row"><div class="t"><b>${esc(rem.text)}</b><small>${when(rem.due)}</small></div></div>` : ""}
+      ${tasks ? `<div class="lab">As tuas tarefas</div>${tasks.filter(open).slice(0, 3).map(taskRow).join("") || '<div class="empty">Nada pendente.</div>'}` : ""}
+      ${last ? `<div class="lab">Última resposta</div><div class="msg fa" style="max-width:100%">${esc(last.text)}</div>` : ""}`;
+  },
+  conversa() {
+    head("Conversa", "O mesmo Farol da voz: o que pedires aqui ele faz.");
+    const rows = (S.turns || []).filter((t) => t.text).slice(-24);
+    return `<div class="chat" id="chat">${rows.map((t) => `<div class="msg ${t.who === "farol" ? "fa" : "me"}">${esc(t.text)}</div>`).join("") || '<div class="empty">Ainda não falaram hoje.</div>'}</div>`;
+  },
+  whatsapp() {
+    head("WhatsApp", `${S.contacts} contactos neste Mac · envia pelo Farol, com confirmação`);
+    if (!S.contacts) return `<div class="card" style="margin-top:4px"><b>O WhatsApp ainda não está ligado a este Mac.</b>
+      <p style="color:var(--muted);margin:6px 0 0">O Farol lê os contactos e as conversas do WhatsApp do Mac (uma cópia, só aqui, nunca vai para a nuvem).
+      Abre o WhatsApp no Mac e, quando o macOS perguntar se o <b>Agente AMG</b> pode aceder aos dados de outras apps, diz que sim.
+      Depois volta a abrir este painel.</p></div>`;
+    return `<div class="in"><input id="wq" placeholder="Pesquisar conversa ou contacto…" autocomplete="off"></div>
+      <div id="wl" style="margin-top:10px"></div>
+      <div id="wc" hidden style="margin-top:10px"><div class="lab" id="wto"></div>
+        <div class="in"><textarea id="wt" placeholder="A mensagem… (ou diz só a ideia e o Farol escreve)"></textarea></div>
+        <div class="chips"><button class="btn go" data-act="wsend">Enviar</button><button class="btn" data-act="wcancel">Cancelar</button></div>
+        <div id="wr" style="margin-top:10px"></div></div>`;
+  },
+  memoria() {
+    head("Memória", `${S.nos.length} coisas que o Farol sabe de ti`);
+    return `<div class="mem" id="mem"><canvas id="g"></canvas><div class="tip" id="tip"></div></div>
+      <div class="in" style="margin-top:10px"><input id="mq" placeholder="Guardar algo importante (ex.: a minha namorada chama-se Ana)" autocomplete="off"><button class="btn go" data-act="mput">Guardar</button></div>
+      <div class="chips" id="mcats">${S.cats.filter((c) => S.nos.some((n) => n.cat === c)).map((c) => `<button class="chip" data-cat="${c}">${CAT[c].n} · ${S.nos.filter((n) => n.cat === c).length}</button>`).join("")}</div>
+      <div id="ml" style="margin-top:10px"></div>`;
+  },
+  tarefas() {
+    head("Tarefas", "As tuas tarefas no Hub");
+    const mine = (tasks || []).filter(open);
+    return `<div class="in"><input id="tq" placeholder="Nova tarefa e Enter" autocomplete="off"></div>
+      <div style="margin-top:10px">${tasks ? mine.map(taskRow).join("") || '<div class="empty">Tudo em dia.</div>' : '<div class="empty">A carregar…</div>'}</div>`;
+  },
+  lembretes() {
+    head("Lembretes", "Avisam no Mac à hora e ficam nos Lembretes do iPhone");
+    const act = S.lembretes.filter((r) => !r.done), done = S.lembretes.filter((r) => r.done);
+    return `<div class="in"><input id="lq" placeholder="Lembrar de…" autocomplete="off"></div>
+      <div class="chips" id="lw">${[["10", "10 min"], ["30", "30 min"], ["60", "1 hora"], ["180", "3 horas"], ["am", "Amanhã 9h"], ["", "Sem hora"]].map(([v, n], i) => `<button class="chip${i === 1 ? " on" : ""}" data-when="${v}">${n}</button>`).join("")}</div>
+      <div class="lab">Por fazer</div>${act.map((r) => `<div class="row"><button class="chk" data-rdone="${r.id}"></button><div class="t"><b>${esc(r.text)}</b><small>${when(r.due)}${r.due && r.due > Date.now() / 1000 ? ` · daqui a ${until(r.due)}` : ""}</small></div><button class="del" data-rdel="${r.id}">×</button></div>`).join("") || '<div class="empty">Tudo tranquilo por agora.</div>'}
+      ${done.length ? `<div class="lab">Já passaram</div>${done.map((r) => `<div class="row" style="opacity:.55"><span class="chk on"></span><div class="t"><b>${esc(r.text)}</b><small>${when(r.due)}</small></div><button class="del" data-rdel="${r.id}">×</button></div>`).join("")}` : ""}`;
+  },
+  habitos() {
+    const hs = S.habitos;
+    head("Hábitos", hs.length ? `${hs.filter((h) => h.today).length} de ${hs.length} feitos hoje` : "Coisas para fazer todos os dias");
+    return `<div class="in"><input id="hq" placeholder="Novo hábito (ex.: ginásio, ler 20 páginas) e Enter" autocomplete="off"></div>
+      <div style="margin-top:10px">${hs.map((h) => `<div class="row"><button class="chk${h.today ? " on" : ""}" data-hab="${esc(h.name)}" data-on="${h.today ? 1 : 0}"></button>
+        <div class="t"><b style="text-transform:capitalize">${esc(h.name)}</b><small>${h.streak ? `🔥 ${h.streak} ${h.streak === 1 ? "dia" : "dias"} seguidos` : "começa hoje"}</small></div>
+        <button class="del" data-hdel="${esc(h.name)}">×</button></div>`).join("") || '<div class="empty">Ainda sem hábitos. Diz ao Farol «fui ao ginásio» e ele marca.</div>'}</div>`;
+  },
+  timers() {
+    head("Timers", "O Mac avisa quando acaba");
+    const rs = running();
+    return `<div class="in"><input id="tl" placeholder="Para quê? (opcional)" autocomplete="off"><input id="tmin" placeholder="min" style="max-width:54px;text-align:right" inputmode="numeric"><button class="btn go" data-act="tgo">Começar</button></div>
+      <div class="chips">${[1, 5, 10, 15, 25, 45, 60].map((m) => `<button class="chip" data-min="${m}">${m} min</button>`).join("")}</div>
+      <div class="lab">A contar</div>${rs.map((t) => `<div class="row tm"><div class="ring" data-ring="${t.end}" data-secs="${t.secs}"><b></b></div><div class="t"><div class="clk" data-count="${t.end}">${until(t.end)}</div><small>${esc(t.label || "Timer")} · ${Math.round(t.secs / 60)} min</small></div><button class="btn bad" data-tstop="${t.id}">Parar</button></div>`).join("") || '<div class="empty">Nenhum timer a contar.</div>'}`;
+  },
+  copiados() {
+    head("Copiados", "A tua gaveta e tudo o que copiaste");
+    return `<div class="drop" id="drop"><b>Larga aqui o que quiseres guardar</b>Ficheiros e imagens vão para Transferências › Gaveta do Farol</div>
+      <div id="gl"></div>
+      <div class="lab">Textos copiados · toca para copiar de novo</div>
+      ${S.copiados.map((c, i) => `<div class="row"><button class="t" data-copy="${i}" style="text-align:left"><b>${esc(c.text.replace(/\s+/g, " "))}</b><small>${esc(c.app || "")}${c.at ? " · " + when(c.at) : ""}</small></button><button class="del" data-cdel="${i}">×</button></div>`).join("") || '<div class="empty">Copia algum texto (⌘C) e ele aparece aqui.</div>'}`;
+  },
+  rotinas() {
+    head("Rotinas", "Vários passos com uma frase: «Farol, faz a rotina…»");
+    return `${S.rotinas.map((r) => `<div class="row"><div class="t"><b style="text-transform:capitalize">${esc(r.name)}</b><small>${r.steps.map(esc).join(" → ")}</small></div><button class="btn go" data-rrun="${esc(r.name)}">▶ Correr</button><button class="del" data-rodel="${esc(r.name)}">×</button></div>`).join("") || '<div class="empty">Ainda sem rotinas.</div>'}
+      <div class="lab">Nova rotina</div>
+      <div class="in"><input id="rn" placeholder="Nome (ex.: começar o dia)" autocomplete="off"></div>
+      <div class="in" style="margin-top:6px"><textarea id="rs" placeholder="Um passo por linha:&#10;abre o Spotify e põe música calma&#10;abre o Hub nas tarefas"></textarea></div>
+      <div class="chips"><button class="btn go" data-act="rsave">Guardar rotina</button></div>`;
+  },
+  pc() {
+    head("Meu Mac", pcs ? `${pcs.host} · ligado há ${pcs.up_h ?? "?"} h` : "A ver o Mac…");
+    if (!pcs) return '<div class="empty">A olhar para a memória, o processador e o disco…</div>';
+    const p = pcs, good = p.score >= 80;
+    return `<div class="score"><div class="ring" style="--p:${p.score}"><b>${p.score}</b></div><div>
+        <h3>${good ? "O teu Mac está ótimo" : p.score >= 60 ? "O teu Mac podia estar melhor" : "O teu Mac está a sofrer"} <span style="color:var(--green)">${good ? "●" : ""}</span></h3>
+        <div class="stats"><span><i style="background:#e78ad0"></i>Memória ${p.mem}%</span><span><i style="background:var(--amber)"></i>CPU ${p.cpu}%</span>
+          <span><i style="background:var(--blue)"></i>${p.disk_free_gb} GB livres</span>${p.battery != null ? `<span><i style="background:var(--green)"></i>Bateria ${p.battery}%${p.charging ? " ⚡" : ""}</span>` : ""}</div></div>
+        <button class="ib" data-act="pcre" title="Ver de novo" style="margin-left:auto"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button></div>
+      <button class="opt" data-act="pcall">${ic('<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>').replace("<svg", '<svg style="width:22px;height:22px;stroke:var(--green);fill:none;stroke-width:1.8"')}<div><b>Otimizar tudo</b><small>Limpa as caches das apps e mostra o que mais pesa</small></div></button>
+      <div class="lab">O que eu achei</div>
+      <div class="row"><div class="t"><b>${p.caches_h} de caches das apps</b><small>Ficheiros temporários que as apps deixam para trás. Refazem-se sozinhos.</small></div><button class="btn go" data-act="pcclean">Limpar ${p.caches_h}</button></div>
+      <div class="row"><div class="t"><b>${p.agents.length} programas a arrancar com o Mac</b><small>${esc(p.agents.slice(0, 4).join(", ") || "nenhum")}${p.agents.length > 4 ? "…" : ""}</small></div></div>
+      <div class="lab">Quem mais pesa agora</div>
+      ${p.heavy.map((h, i) => `<div class="row"><div class="t"><b>${esc(h.name)}</b><small>CPU ${h.cpu}% · ${h.pids.length} ${h.pids.length === 1 ? "processo" : "processos"}</small></div><span style="font:600 12px var(--mono);color:var(--muted)">${h.mem}</span><button class="del" data-kill="${i}" title="Fechar">×</button></div>`).join("")}`;
+  },
+  definicoes() {
+    head("Definições", "O cérebro, o atalho e o resto");
+    return `<div class="lab">O cérebro</div><div class="models">${Object.entries(S.models).map(([k, v]) => `<button class="model${S.model === k ? " on" : ""}" data-model="${k}"><b>${esc(v.split(" · ")[0])}</b><small>${esc(v.split(" · ")[1] || "")}</small></button>`).join("")}</div>
+      <div class="lab">Atalho</div><div class="row"><div class="t"><b>Chamar o ${esc(S.nome)}</b><small>Ou diz «${esc(S.nome)}» em voz alta</small></div><span class="key">⌥</span>+<span class="key">J</span></div>
+      <div class="lab">Mais</div>
+      <div class="row"><div class="t"><b>Painel em ecrã inteiro</b><small>O orbe grande, a empresa ao vivo, mercados e notícias</small></div><button class="btn" data-act="hud">Abrir</button></div>
+      <div class="row"><div class="t"><b>O Hub da AMG</b><small>Tudo o resto da empresa</small></div><button class="btn" data-act="hub">Abrir</button></div>
+      <div class="row"><div class="t"><b>Nova conversa</b><small>O Farol esquece a conversa de hoje (não a memória)</small></div><button class="btn bad" data-act="forget">Limpar</button></div>`;
+  },
+};
+const taskRow = (t) => `<div class="row"><button class="chk" data-tdone="${t.id}"></button><div class="t"><b>${esc(t.title)}</b><small>${t.status === "BLOCKED" ? "⛔ bloqueada" : t.status === "REVIEW" ? "por rever" : t.priority === "high" || t.priority === "urgent" ? "prioridade alta" : "por fazer"}${t.deadline ? " · até " + new Date(t.deadline).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : ""}</small></div></div>`;
+
+// ---------------------------------------------------------------------------------------------- o grafo da memória
+const CAT = { rotina: { n: "Rotina", c: "#f5d547" }, trabalho: { n: "Trabalho", c: "#43c6e8" }, pessoas: { n: "Pessoas", c: "#ef86c9" },
+  lugares: { n: "Lugares", c: "#5fcf8c" }, gostos: { n: "Gostos", c: "#ef6f5e" }, metas: { n: "Metas", c: "#b18cff" }, outras: { n: "Outras coisas", c: "#c9ced6" } };
+let graphRAF = 0;
+function stopGraph() { cancelAnimationFrame(graphRAF); graphRAF = 0; }
+function drawGraph(filter = "") {
+  const cv = $("g"); if (!cv) return;
+  const box = cv.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = box.width * dpr; cv.height = box.height * dpr;
+  const x = cv.getContext("2d"); x.scale(dpr, dpr);
+  const W = box.width, H = box.height, cx = W / 2, cy = H / 2;
+  const cats = S.cats.filter((c) => S.nos.some((n) => n.cat === c));
+  const f = filter.toLowerCase();
+  const nodes = [{ x: cx, y: cy, r: 9, c: "#ffffff", label: (S.user || "").split(" ")[0], hub: true }];
+  cats.forEach((c, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / cats.length, R = Math.min(W, H) * .3;
+    const hx = cx + Math.cos(a) * R * 1.35, hy = cy + Math.sin(a) * R;
+    nodes.push({ x: hx, y: hy, r: 7, c: CAT[c].c, label: CAT[c].n, cat: c, from: 0 });
+    const hubI = nodes.length - 1;
+    const items = S.nos.filter((n) => n.cat === c);
+    items.forEach((n, j) => {
+      const b = a + (j - (items.length - 1) / 2) * .32, rr = 38 + (j % 2) * 16;
+      nodes.push({ x: hx + Math.cos(b) * rr, y: hy + Math.sin(b) * rr * .9, r: 2.6, c: CAT[c].c, text: n.text, from: hubI,
+        dim: f && !n.text.toLowerCase().includes(f) });
+    });
+  });
+  const t0 = performance.now();
+  function frame(t) {
+    const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+    x.clearRect(0, 0, W, H);
+    for (const n of nodes) if (n.from !== undefined) {
+      const p = nodes[n.from], nx = p.x + (n.x - p.x) * e, ny = p.y + (n.y - p.y) * e;
+      x.strokeStyle = n.text ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.22)"; x.lineWidth = n.text ? .8 : 1.2;
+      x.beginPath(); x.moveTo(p.x, p.y); x.lineTo(nx, ny); x.stroke();
+    }
+    for (const n of nodes) {
+      const p = n.from !== undefined ? nodes[n.from] : n, nx = p.x + (n.x - p.x) * e, ny = p.y + (n.y - p.y) * e;
+      n.sx = nx; n.sy = ny;
+      x.globalAlpha = n.dim ? .15 : 1;
+      x.fillStyle = n.c; x.shadowColor = n.c; x.shadowBlur = n.hub ? 22 : n.text ? 4 : 12;
+      x.beginPath(); x.arc(nx, ny, n.r, 0, 7); x.fill(); x.shadowBlur = 0;
+      if (n.label) { x.fillStyle = "#e8ecf2"; x.font = `${n.hub ? 700 : 600} ${n.hub ? 12 : 11.5}px -apple-system, system-ui`; x.textAlign = "center"; x.fillText(n.label, nx, ny + n.r + 15); }
+      x.globalAlpha = 1;
+    }
+    if (k < 1) graphRAF = requestAnimationFrame(frame); else graphRAF = 0;   // desenha a entrada e pára: zero CPU depois
+  }
+  stopGraph(); graphRAF = requestAnimationFrame(frame);
+  cv.onmousemove = (ev) => {
+    const r = cv.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    const hit = nodes.find((n) => n.text && Math.hypot(n.sx - mx, n.sy - my) < 8);
+    const tip = $("tip");
+    if (hit) { tip.style.display = "block"; tip.textContent = hit.text; tip.style.left = Math.min(mx + 12, W - 270) + "px"; tip.style.top = (my + 12) + "px"; }
+    else tip.style.display = "none";
+  };
+}
+function memList(cat) {
+  const items = S.nos.filter((n) => n.cat === cat).slice().reverse();
+  $("ml").innerHTML = items.map((n) => `<div class="row"><span style="width:8px;height:8px;border-radius:50%;background:${CAT[cat].c};flex:none"></span><div class="t"><b style="white-space:normal">${esc(n.text)}</b></div><button class="del" data-forget="${esc(n.text)}">×</button></div>`).join("");
+}
+
+// ---------------------------------------------------------------------------------------------- depois de desenhar
+const AFTER = {
+  conversa() { const c = $("body"); c.scrollTop = c.scrollHeight; $("q").focus(); },
+  inicio() { $("q")?.focus(); },
+  memoria() { drawGraph(); $("mq").oninput = (e) => drawGraph(e.target.value); },
+  whatsapp() { const q = $("wq"); if (!q) return; chats = null; q.oninput = () => contacts(q.value.trim()); contacts(""); q.focus(); },
+  tarefas() { $("tq").onkeydown = async (e) => { if (e.key !== "Enter" || !e.target.value.trim()) return; const title = e.target.value.trim(); e.target.value = "";
+    try { await api("/api/tasks", { title, assignee: S.login, for_ai: false }); tasks = await api("/api/tasks"); nav(); render(); toast("Tarefa criada"); } catch (er) { toast(er.message); } }; $("tq").focus(); },
+  lembretes() { $("lq").onkeydown = (e) => { if (e.key === "Enter") addReminder(); }; $("lq").focus(); },
+  habitos() { $("hq").onkeydown = async (e) => { if (e.key !== "Enter" || !e.target.value.trim()) return; await P("habito", { name: e.target.value.trim(), done: false }); await refresh(); render(); }; },
+  copiados() { drawer(); },
+};
+
+let chats = null;
+const ago = (ts) => { const s = Date.now() / 1000 - ts; return s < 3600 ? `${Math.max(1, Math.round(s / 60))} min` : s < 86400 ? new Date(ts * 1000).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) : new Date(ts * 1000).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }); };
+const avatar = (n, g) => `<span class="orb" style="width:34px;height:34px;display:grid;place-items:center;font:700 13px var(--disp);color:#04140a;background:radial-gradient(circle at 35% 30%,#bff0cf,${g ? "#43c6e8" : "#25d366"} 45%,#0b3a1f)">${esc((n || "?").trim()[0] || "?")}</span>`;
+async function contacts(q) {
+  if (!q) {
+    if (!chats) { try { chats = (await P("conversas")).chats; } catch { chats = []; } }
+    if (chats.length) {
+      $("wl").innerHTML = `<div class="lab">Conversas recentes</div>` + chats.slice(0, 25).map((c) => `<button class="row" style="width:100%;text-align:left" data-wpick="${esc(c.name)}">${avatar(c.name, c.group)}
+        <div class="t"><b>${esc(c.name)}</b><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.text || "")}</small></div>
+        <span style="text-align:right;font-size:10.5px;color:var(--muted)">${ago(c.at)}${c.unread ? `<br><em style="font-style:normal;display:inline-block;margin-top:3px;min-width:18px;padding:1px 6px;border-radius:9px;background:var(--green);color:#04140a;font-weight:700">${c.unread}</em>` : ""}</span></button>`).join("");
+      return;
+    }
+  }
+  try {
+    const r = await P("contactos", { q });
+    $("wl").innerHTML = r.contacts.map((c) => `<button class="row" style="width:100%;text-align:left" data-wpick="${esc(c.name)}">${avatar(c.name)}<div class="t"><b>${esc(c.name)}</b></div></button>`).join("") || '<div class="empty">Ninguém com esse nome.</div>';
+  } catch (e) { $("wl").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+let wTo = "";
+async function addReminder() {
+  const text = $("lq").value.trim(); if (!text) return;
+  const w = document.querySelector("#lw .on")?.dataset.when ?? "30";
+  const body = { text };
+  if (w === "am") { const d = new Date(Date.now() + 864e5); d.setHours(9, 0, 0, 0); body.due = d.getTime() / 1000; }
+  else if (w) body.minutes = Number(w);
+  await P("lembrete", body); await refresh(); render(); toast("Lembrete marcado");
+}
+async function drawer() {
+  const d = $("drop"); if (!d) return;
+  const list = async () => { try { const g = await P("gaveta_lista"); $("gl").innerHTML = g.files.slice(0, 6).map((f) => `<div class="row"><div class="t"><b>${esc(f.name)}</b><small>${f.size}</small></div><button class="btn" data-reveal="${esc(f.path)}">Mostrar</button></div>`).join(""); } catch {} };
+  d.ondragover = (e) => { e.preventDefault(); d.classList.add("over"); };
+  d.ondragleave = () => d.classList.remove("over");
+  d.ondrop = async (e) => {
+    e.preventDefault(); d.classList.remove("over");
+    const files = [...e.dataTransfer.files];
+    if (!files.length) { const t = e.dataTransfer.getData("text/plain"); if (t) { mac({ copy: t }); toast("Guardado nos copiados"); setTimeout(async () => { await refresh(); render(); }, 1300); } return; }
+    for (const f of files) { try { await api(`/api/farol/gaveta?name=${encodeURIComponent(f.name)}`, f, true); toast(`${f.name} guardado`); } catch (er) { toast(er.message); } }
+    list();
+  };
+  list();
+}
+
+// ---------------------------------------------------------------------------------------------- falar com o cérebro
+let busy = false;
+async function ask(text, pick) {
+  if (busy) return; busy = true;
+  if (page !== "conversa") go("conversa");
+  const chat = $("chat");
+  chat.querySelector(".empty")?.remove();
+  if (text) chat.insertAdjacentHTML("beforeend", `<div class="msg me">${esc(text)}</div>`);
+  chat.insertAdjacentHTML("beforeend", '<div class="msg fa think" id="think">A pensar…</div>');
+  $("body").scrollTop = 1e6;
+  try {
+    const r = await api("/api/farol/ask", { text: text || "", pick, device: "phone", here: "no painel do entalhe do Mac" });
+    $("think").outerHTML = `<div class="msg fa">${esc(r.say || "Feito.")}</div>${optsHTML(r)}`;
+    await refresh();
+  } catch (e) { $("think").outerHTML = `<div class="msg fa">Não consegui: ${esc(e.message)}</div>`; }
+  $("body").scrollTop = 1e6; busy = false;
+}
+function optsHTML(r) {
+  const c = r.card || {};
+  const opts = c.kind === "confirm" ? [c.yes || "Sim", c.no || "Não"].map((t, i) => [t, i === 0 ? 1 : 0]) : (c.options || r.options || []).map((o, i) => [o.name || o, i]);
+  return opts.length ? `<div class="chips">${opts.map(([t, i]) => `<button class="chip" data-pick="${i}">${esc(t)}</button>`).join("")}</div>` : "";
+}
+
+// ---------------------------------------------------------------------------------------------- cliques
+document.addEventListener("click", async (e) => {
+  const el = (s) => e.target.closest(s);
+  let b;
+  if ((b = el("[data-go]"))) return go(b.dataset.go);
+  if ((b = el("[data-pick]"))) { b.parentElement.remove(); return ask("", Number(b.dataset.pick)); }
+  if ((b = el("[data-act]"))) {
+    const a = b.dataset.act;
+    if (a === "close" || a === "hud" || a === "talk") return mac(a);
+    if (a === "hub") return mac({ hub: "" });
+    if (a === "forget") { await api("/api/farol/forget", {}); await refresh(); return toast("Conversa limpa"); }
+    if (a === "mput") { const t = $("mq").value.trim(); if (!t) return; await P("memoria", { text: t }); $("mq").value = ""; await refresh(); render(); return toast("Guardado na memória"); }
+    if (a === "wsend") { const t = $("wt").value.trim(); if (!t) return; $("wr").innerHTML = '<div class="msg fa think">A preparar…</div>';
+      try { const r = await api("/api/farol/ask", { text: `manda whatsapp ao ${wTo}: ${t}`, device: "phone" }); $("wr").innerHTML = `<div class="msg fa">${esc(r.say)}</div>${optsHTML(r)}`; } catch (er) { $("wr").innerHTML = `<div class="msg fa">${esc(er.message)}</div>`; } return; }
+    if (a === "wcancel") { $("wc").hidden = true; return; }
+    if (a === "tgo") { const m = Number($("tmin").value) || 5; await P("timer", { seconds: m * 60, label: $("tl").value.trim() }); await refresh(); render(); return toast(`Timer de ${m} min`); }
+    if (a === "rsave") { const n = $("rn").value.trim(), st = $("rs").value.split("\n").map((s) => s.trim()).filter(Boolean); if (!n || !st.length) return toast("Dá-lhe um nome e pelo menos um passo"); await P("rotina", { name: n, steps: st }); await refresh(); render(); return toast("Rotina guardada"); }
+    if (a === "pcre") { pcs = null; render(); pcs = await P("pc"); nav(); return render(); }
+    if (a === "pcclean" || a === "pcall") {
+      b.disabled = true; b.style.opacity = .6;
+      const r = await P("pc_limpar");
+      $("freed-n").textContent = r.freed_h.replace(".", ","); $("freed").classList.add("on");
+      setTimeout(() => $("freed").classList.remove("on"), 2600);
+      pcs = await P("pc"); nav(); return render();
+    }
+  }
+  if ((b = el("[data-wpick]"))) { wTo = b.dataset.wpick; $("wto").textContent = `Para ${wTo}`; $("wc").hidden = false; $("wt").focus(); return; }
+  if ((b = el("[data-cat]"))) { document.querySelectorAll("[data-cat]").forEach((x) => x.classList.toggle("on", x === b)); return memList(b.dataset.cat); }
+  if ((b = el("[data-forget]"))) { await P("esquecer", { text: b.dataset.forget }); await refresh(); render(); return toast("Esquecido"); }
+  if ((b = el("[data-tdone]"))) { b.classList.add("on"); try { await api(`/api/tasks/${b.dataset.tdone}`, { __m: "PATCH", status: "COMPLETED" }); tasks = await api("/api/tasks"); nav(); setTimeout(render, 250); toast("Feita ✓"); } catch (er) { toast(er.message); } return; }
+  if ((b = el("[data-when]"))) { document.querySelectorAll("[data-when]").forEach((x) => x.classList.toggle("on", x === b)); if ($("lq").value.trim()) addReminder(); return; }
+  if ((b = el("[data-rdone]"))) { await P("lembrete_feito", { id: b.dataset.rdone }); await refresh(); return render(); }
+  if ((b = el("[data-rdel]"))) { await P("lembrete_feito", { id: b.dataset.rdel, drop: true }); await refresh(); return render(); }
+  if ((b = el("[data-hab]"))) { await P("habito", { name: b.dataset.hab, done: b.dataset.on !== "1" }); await refresh(); return render(); }
+  if ((b = el("[data-hdel]"))) { await P("habito_apagar", { name: b.dataset.hdel }); await refresh(); return render(); }
+  if ((b = el("[data-min]"))) { const m = Number(b.dataset.min); await P("timer", { seconds: m * 60, label: $("tl")?.value.trim() || "" }); await refresh(); render(); return toast(`Timer de ${m} min`); }
+  if ((b = el("[data-tstop]"))) { await P("timer_parar", { id: b.dataset.tstop }); await refresh(); return render(); }
+  if ((b = el("[data-copy]"))) { mac({ copy: S.copiados[+b.dataset.copy].text }); return toast("Copiado"); }
+  if ((b = el("[data-cdel]"))) { await P("copiado_apagar", { text: S.copiados[+b.dataset.cdel].text }); await refresh(); return render(); }
+  if ((b = el("[data-reveal]"))) return mac({ reveal: b.dataset.reveal });
+  if ((b = el("[data-rrun]"))) return ask(`faz a rotina ${b.dataset.rrun}`);
+  if ((b = el("[data-rodel]"))) { await P("rotina", { name: b.dataset.rodel, steps: [] }); await refresh(); return render(); }
+  if ((b = el("[data-kill]"))) {
+    const h = pcs.heavy[+b.dataset.kill];
+    if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "?"; b.title = `Fechar ${h.name}? Toca outra vez`; return toast(`Toca outra vez para fechar ${h.name}`); }
+    const r = await P("pc_fechar", { name: h.name, pids: h.pids }); toast(r.ok ? `${h.name} fechado` : "Esse não se fecha daqui");
+    setTimeout(async () => { pcs = await P("pc"); render(); }, 900); return;
+  }
+  if ((b = el("[data-model]"))) { try { await P("modelo", { model: b.dataset.model }); S.model = b.dataset.model; render(); toast("Cérebro trocado"); } catch (er) { toast(er.message); } }
+});
+$("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.value.trim()) { const t = e.target.value.trim(); e.target.value = ""; ask(t); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") mac("close"); });
+
+// os relógios (timers, lembretes): só enquanto o painel está à vista
+setInterval(() => {
+  if (document.hidden) return;
+  document.querySelectorAll("[data-count]").forEach((el) => { const end = +el.dataset.count; if (end) el.textContent = until(end); });
+  document.querySelectorAll("[data-ring]").forEach((el) => { const end = +el.dataset.ring, secs = +el.dataset.secs || 1; el.style.setProperty("--p", Math.max(0, (end - Date.now() / 1000) / secs * 100)); });
+  if (page === "timers" && running().length !== document.querySelectorAll("[data-ring]").length) render();
+}, 500);
+window.farolPanel = { show(p) {
+  if (p) page = p;
+  const a = document.querySelector(".app"); a.style.animation = "none"; void a.offsetWidth; a.style.animation = "";
+  load();
+} };   // o Mac chama isto a cada vez que abre
+load();
+</script>
+</body>
+</html>

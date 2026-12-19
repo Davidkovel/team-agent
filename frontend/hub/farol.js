@@ -385,6 +385,46 @@
   }
   window.addEventListener("resize", fit);
 
+  // 19 dez (o reel): a memória do Farol em grafo à volta do orbe. Ele ao centro; à volta o que o Farol sabe dele
+  // (rotina, trabalho, pessoas, lugares, gostos, metas) e os hábitos. Desenho parado: não gasta CPU.
+  const MEM = { rotina: "Rotina", trabalho: "Trabalho", pessoas: "Pessoas", lugares: "Lugares", gostos: "Gostos", metas: "Metas", habitos: "Hábitos" };
+  async function memMount(orb) {
+    let v;
+    try { v = await api("/api/farol/vida"); } catch { return; }
+    if (!orb?.isConnected || !v) return;
+    const by = {};
+    (v.nos || []).forEach((n) => (by[n.cat] ||= []).push(n.text));
+    if ((v.habitos || []).length) by.habitos = v.habitos.map((h) => `${h.today ? "✓" : "○"} ${h.name} · ${h.streak} ${h.streak === 1 ? "dia" : "dias"}`);
+    const cats = Object.keys(MEM).filter((c) => by[c]?.length);
+    if (!cats.length) return;
+    const at = (deg, r) => [50 + r * Math.cos(deg * Math.PI / 180), 50 + r * Math.sin(deg * Math.PI / 180)];
+    let lines = "", nodes = "";
+    cats.forEach((c, i) => {
+      const deg = -90 + i * 360 / cats.length;
+      const [x1, y1] = at(deg, 27.5), [x2, y2] = at(deg, 40), [x, y] = at(deg, 45);
+      lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+      nodes += `<button type="button" class="fr-mem-node" data-mem="${c}" style="left:${x}%;top:${y}%">
+        <b>${esc(MEM[c])}</b><small>${by[c].length}</small></button>`;
+    });
+    const box = document.createElement("div");
+    box.className = "fr-mem";
+    box.innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}`;
+    orb.appendChild(box);
+    const list = document.createElement("div");
+    list.className = "fr-mem-list";
+    orb.after(list);
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mem]");
+      if (!b) return;
+      const c = b.dataset.mem, on = list.dataset.cat === c;
+      box.querySelectorAll(".on").forEach((x) => x.classList.remove("on"));
+      list.dataset.cat = on ? "" : c;
+      if (on) { list.innerHTML = ""; return; }
+      b.classList.add("on");
+      list.innerHTML = `<h4>${esc(MEM[c])}</h4>` + by[c].slice().reverse().map((x) => `<p>${esc(x)}</p>`).join("");
+    });
+  }
+
   HUB_VIEWS.farol = async function () {
     // 18 dez, Marco: «tira esse chat, fica desnecessário». No Mac a página é só o Farol (orbe e horas): fala-se com ele
     // na cápsula do topo. No telemóvel fica só a caixa de falar e os cartões, sem o histórico.
@@ -394,7 +434,11 @@
     st.bot = orbMount($j("fr-orb"));
     fit(); setTimeout(fit, 250);
     clearInterval(st.poll);
-    if (onMac()) { document.querySelector(".fr-orb")?.addEventListener("click", ring); return; }   // tocar no orbe abre a cápsula
+    if (onMac()) {
+      document.querySelector(".fr-orb canvas")?.addEventListener("click", ring);   // tocar no orbe abre a cápsula
+      memMount(document.querySelector(".fr-orb"));
+      return;
+    }
     st.poll = setInterval(() => { if (!$j("fr-log")) clearInterval(st.poll); else if (!document.hidden && st.phase === "idle") loadLog(); }, 5000);
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {

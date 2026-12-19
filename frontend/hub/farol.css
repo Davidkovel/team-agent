@@ -108,3 +108,20 @@ html.is-phone .fr-clock small { display: none; }
 .fr-solo .fr-say { max-width: 46ch; font-size: 18px; }
 .fr-lite .fr-log, .fr-lite .fr-new { display: none; }
 .fr-solo .fr-orb { cursor: pointer; }
+
+/* 19 dez (o reel): a memória em grafo à volta do orbe; só no Mac (.fr-solo) */
+.fr-solo .fr-orb { width: min(100%, 50vh, 420px); overflow: visible; }
+.fr-mem { position: absolute; inset: -42%; pointer-events: none; }
+.fr-mem svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.fr-mem line { stroke: rgba(111, 168, 255, .28); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-dasharray: 3 4; }
+
+.fr-mem-node { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; display: flex; align-items: baseline; gap: 6px;
+  padding: 6px 11px; border-radius: 999px; background: rgba(12, 14, 18, .82); border: 1px solid rgba(255, 255, 255, .1);
+  color: #e8edf5; font: 600 12px/1 var(--fr-ui); cursor: pointer; transition: border-color .15s, background .15s; backdrop-filter: blur(6px); }
+.fr-mem-node small { font: 600 10.5px var(--fr-mono); color: #6fa8ff; }
+.fr-mem-node:hover, .fr-mem-node.on { border-color: rgba(111, 168, 255, .6); background: rgba(20, 28, 44, .92); }
+.fr-mem-list { max-width: 460px; margin: 6vh auto 0; display: grid; gap: 6px; text-align: left; }
+.fr-mem-list:empty { display: none; }
+.fr-mem-list h4 { margin: 0 0 4px; font: 600 10.5px var(--fr-mono); letter-spacing: .16em; text-transform: uppercase; color: #8e949d; }
+.fr-mem-list p { margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06);
+  font: 500 13.5px/1.35 var(--fr-ui); color: #dfe4ec; }

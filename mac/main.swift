@@ -232,6 +232,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         for url in urls where url.scheme == "agenteamg" && url.host == "farol-mudo" { if Farol.shared.inCall { Farol.shared.toggleMute() } }
         for url in urls where url.scheme == "agenteamg" && url.host == "entalho" { FarolNotch.shared.peek() }
         for url in urls where url.scheme == "agenteamg" && url.host == "hud" { FarolHUD.shared.toggle() }   // o painel
+        for url in urls where url.scheme == "agenteamg" && url.host == "painel" {   // o painel do entalhe (farol_panel.swift)
+            FarolDash.shared.toggle(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "p" }?.value ?? "")
+        }
         for url in urls where url.scheme == "agenteamg" && url.host == "farol" {
             let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "q" })?.value ?? ""
             if q.trimmingCharacters(in: .whitespaces).isEmpty { Farol.shared.toggle() } else { Farol.shared.ask(q) }

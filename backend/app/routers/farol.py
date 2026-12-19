@@ -1330,6 +1330,8 @@ async def warm(user: User = Depends(current_user)):
     even the first time after a long while."""
     await _owner(user)
     ear.warm()
+    from . import cerebro as _cerebro   # 20 dez: o ouvido do Windows (faster-whisper) carregado antes da primeira frase
+    asyncio.get_running_loop().create_task(_cerebro.ear_warm())
     mind.warm(BRAIN, _system(user), F.HOME / "brain")
     F.voice_warm()
     return {"ok": True}

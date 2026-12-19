@@ -447,6 +447,7 @@
       memMount(document.querySelector(".fr-orb"));
       return;
     }
+    post("/api/farol/warm", {}).catch(() => {});   // 20 dez: o cérebro e o ouvido carregados antes da primeira frase
     st.poll = setInterval(() => { if (!$j("fr-log")) clearInterval(st.poll); else if (!document.hidden && st.phase === "idle") loadLog(); }, 5000);
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {

@@ -522,14 +522,65 @@ async def chat_voice(request: Request, user: User = Depends(current_user)):
         f.write(data)
         path = f.name
     try:
-        proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "app.cerebro_ouvir", path, cwd=str(Path(__file__).resolve().parents[2]),
-                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-        out, err = await asyncio.wait_for(proc.communicate(), timeout=180)
+        async with _EAR_LOCK:
+            line = await asyncio.wait_for(_ear_ask(path), timeout=180)
     except asyncio.TimeoutError:
+        await _ear_kill()
         raise HTTPException(504, "A transcrição demorou demasiado")
     finally:
         Path(path).unlink(missing_ok=True)
     try:
-        return json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        raise HTTPException(500, "Não deu para transcrever: " + err.decode("utf-8", "replace")[-200:])
+        out = json.loads(line)
+    except ValueError:
+        raise HTTPException(500, "Não deu para transcrever: " + line[-200:])
+    if out.get("error"):
+        raise HTTPException(500, "Não deu para transcrever: " + out["error"])
+    return out
+
+
+# 20 dez, David: «porque pensa tão devagar... o do Marco é diferente». Antes cada frase lançava um python novo e carregava
+# o Whisper (~12 s); agora um só processo (`app.cerebro_ouvir --serve`) fica com o modelo carregado e responde em ~1-2 s.
+_EAR: dict = {}
+_EAR_LOCK = asyncio.Lock()
+
+
+async def _ear_kill():
+    proc = _EAR.pop("proc", None)
+    if proc and proc.returncode is None:
+        proc.kill()
+
+
+async def _ear_proc():
+    proc = _EAR.get("proc")
+    if proc and proc.returncode is None:
+        return proc
+    proc = await asyncio.create_subprocess_exec(sys.executable, "-m", "app.cerebro_ouvir", "--serve", cwd=str(Path(__file__).resolve().parents[2]),
+                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    while True:   # o modelo a carregar: espera pelo «ready»
+        first = await proc.stdout.readline()
+        if not first:
+            raise HTTPException(500, "Não deu para transcrever: o ouvido não arrancou")
+        if first.strip() == b"ready":
+            break
+    _EAR["proc"] = proc
+    return proc
+
+
+async def _ear_ask(path: str) -> str:
+    proc = await _ear_proc()
+    proc.stdin.write((path + "\n").encode("utf-8"))
+    await proc.stdin.drain()
+    line = await proc.stdout.readline()
+    if not line:
+        await _ear_kill()
+        raise HTTPException(500, "Não deu para transcrever: o ouvido caiu")
+    return line.decode("utf-8", "replace").strip()
+
+
+async def ear_warm():
+    """Carrega o ouvido antes da primeira frase (ao abrir o #/farol), para a primeira resposta também ser rápida."""
+    try:
+        async with _EAR_LOCK:
+            await _ear_proc()
+    except Exception:
+        pass

@@ -2006,7 +2006,6 @@ HUB_VIEWS.tenfold = async function (r) {
       <img class="tf-mark tf-logo" src="assets/tenfold-tf.png" alt="${esc(c.name)}">
       <div class="tf-id"><small>03 · ${t("Negócios")} · ${t("O trabalho principal")}</small><h1>${esc(c.name)}</h1><p>${esc(c.tagline || "")}</p></div>
       <div class="tf-act"><a class="tf-btn gold" href="#/tenfold/sites">${icon("eye")}${t("Ver o site")}</a><button class="tf-btn" id="tf-task">${icon("plus")}${t("Nova tarefa")}</button>
-        <a class="tf-app" href="#/mensagens/team" title="${esc(t("Abrir o Chat da equipa"))}"><i>${icon("chat")}<em id="tf-unread" hidden></em></i><span>${esc(t("Chat"))}</span></a>
         <a class="tf-app" href="#/fotos" title="${esc(t("Abrir as Fotos da agência"))}"><i>${icon("fotos")}<em id="tf-photos" hidden></em></i><span>${esc(t("Fotos"))}</span></a></div>
     </section>
     <nav class="tf-lines">${c.sections.map((s) => `<a class="tf-line ${s.id === shown.id ? "on" : ""}" href="#/tenfold/${esc(s.id)}">

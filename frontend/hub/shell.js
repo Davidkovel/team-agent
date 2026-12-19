@@ -376,7 +376,6 @@ const ACTIONS = [
 ];
 const PLACES = [
   ["Convocar reunião de trading", "users", "#/trading"], ["Painel FundedNext (conta, objetivos, ticket)", "wallet", "#/fundednext"], ["Contas de trading (FundedNext)", "wallet", "#/robos"],
-  ["Paper trading", "wallet", "#/mercados/paper"], ["Notícias dos mercados", "news", "#/mercados/noticias"],
 ];
 const COMMANDS = [];
 function allCommands() {

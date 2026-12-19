@@ -150,8 +150,6 @@ const SHORTCUTS = [
   ["emails", "E-mails", "inbox", "#/emails"],
   ["task", "Nova tarefa", "plus", ""],
   ["claude", "Claude", "spark", "#/claude"],
-  ["chat", "Chat", "chat", "#/mensagens"],
-  ["vinted", "Vinted", "bag", "#/vinted"],
   ["escritorio", "Escritório", "bot", "#/escritorio"],
   ["crm", "Clientes", "target", "#/crm"],
   ["etsy", "Etsy", "layers", "#/etsy"],
@@ -861,6 +859,7 @@ async function tokensBody() {
 // com esse R:R, e o resultado em R. Só contam as fechadas (ganhas ou perdidas).
 async function tradesBody() {
   const book = await api("/api/trading-room/trades?limit=400");
+  $("in-trades").hidden = !book?.trades?.length;   // 19 dez, David: sem trades, sem cartão de traços
   const all = book?.trades || [], shut = all.filter((x) => x.status === "won" || x.status === "lost");
   const rr = all.filter((x) => x.rr > 0), avgRR = rr.length ? rr.reduce((n, x) => n + x.rr, 0) / rr.length : null;
   const won = shut.filter((x) => x.status === "won").length, rate = shut.length ? (won / shut.length) * 100 : null;
@@ -893,9 +892,8 @@ async function radarBody() {
     <small>${icon(ic)}${esc(t(label))}</small><b>${big}</b><em>${esc(sub)}</em></a>`;
   return `<div class="gz-h">${icon("search")}<span>${t("Radar")}</span></div>
     <div class="tr-g">
-      ${cell("#/vinted", "bag", "Vinted", best ? `+${eur(best.lucro)}` : "—",
-        best ? t("{n} pechinchas · {p}", { n: deals.length, p: best.titulo }) : t(vinted ? "Sem pechinchas hoje" : "Sem dados"), best ? "up" : "",
-        best?.foto ? `<img src="${esc(best.foto)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "")}
+      ${!best ? "" : cell("#/vinted", "bag", "Vinted", `+${eur(best.lucro)}`, t("{n} pechinchas · {p}", { n: deals.length, p: best.titulo }), "up",
+        best.foto ? `<img src="${esc(best.foto)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "")}
       ${cell("#/etsy", "layers", "Etsy", etsy ? eur(etsy.revenue || 0) : "—", etsy ? t("{n} por aprovar · {p} na loja", { n: etsy.counts?.new || 0, p: etsy.counts?.published ?? 0 }) : t("Sem dados"), etsy?.counts?.new ? "lit" : "")}
       ${cell("#/emails", "mail", "E-mails", porVer ?? "—", mail?.conta?.address ? t("por ver · {n} enviados hoje", { n: mail.conta.hoje || 0 }) : t("Gmail por ligar"), porVer ? "lit" : "")}
       ${news ? cell("#/sinal", "news", "Notícia vermelha", `<span data-until="${news.ts}">${esc(untilOf(news.ts))}</span>`, `${news.currency} · ${news.title} · ${dayOf(news.ts)} ${hhmmOf(news.ts)}`, soon ? "down" : "")

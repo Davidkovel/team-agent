@@ -117,3 +117,15 @@ def test_close_on_another_account_does_not_close_ours():
           "mgmt": [{"at": "2026-11-24T12:45:00+00:00", "acao": "fechar", "preco": 3621.0, "outra_conta": True, "conta": "ftmo"}]}
     out = follow(tr, bars(rows), T0)
     assert out["status"] == "aberta"
+
+
+def test_cartao_do_widget_calado(monkeypatch):
+    """O cartão Copy Trading do widget só aparece com o aviso ligado em #/arquivo (19 dez, David)."""
+    from app import modulos
+    from app.routers import copytrade as r, local
+    monkeypatch.setattr(local, "local_or_team_key", lambda req: None)
+    monkeypatch.setattr(r.DESK, "widget", lambda: {"ok": True})
+    monkeypatch.setattr(modulos, "muted", lambda k: True)
+    assert r.widget(None) == {"ok": False}
+    monkeypatch.setattr(modulos, "muted", lambda k: False)
+    assert r.widget(None) == {"ok": True}

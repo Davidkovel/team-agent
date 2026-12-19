@@ -207,7 +207,6 @@ const NAV = [
   ["Jarvis", "jarvis", [["jarvis", "Jarvis"]], "comando"],   // 14 dez, David: «falar com o Jarvis num clique», no Mac (⌥J) e aqui no telemóvel
   ["Início", "home", [["home", "Início"]], "comando"],
   ["Tarefas", "tasks", [["tarefas", "Tarefas"], ["aprovacoes", "Aprovações"], ["semana", "Semana"]], "comando"],
-  ["Chat", "chat", [["mensagens", "Chat"]], "comando"],
   ["E-mails", "mail", [["emails", "E-mails"]], "comando"],   // 13 nov, David: «nem consigo abrir o gmail no hub»: entrada própria, já não escondida no Radar
   ["Claude", "chat", [["claude", "Claude"]], "comando"],
   ["Novidades", "spark", [["novidades", "Novidades"]], "comando"],
@@ -216,29 +215,34 @@ const NAV = [
   ["Skills", "layers", [["skills", "Skills"], ["galeria", "Galeria"]], "agentes"],
   ["Equipa", "users", [["equipa", "Equipa"], ["aovivo", "Ao vivo"], ["agentes", "Agentes"], ["historico", "Histórico"]], "agentes"],
   ["Ten Fold", "spark", [["tenfold", "Ten Fold"]], "negocios"],
-  ["Fotos", "fotos", [["fotos", "Fotos"]], "negocios"],   // the Ten Fold's photo library (30 Oct, Marco: «uma livraria... para fotos») // the main work (Marco, 27 Oct): its own entry, first in Negócios
   ["Trabalho", "building", [["empresas", "Empresas"], ["projetos", "Projetos"], ["codigo", "Código"], ["entregas", "Entregas"], ["baredesk", "BareDesk"], ["kit", "Kit do Claude"]], "negocios"],
   ["Radar", "target", [["radar", "Radar"], ["crm", "CRM"]], "negocios"],   // E-mails (3 nov): do Radar à resposta; CRM (2 nov): o seguimento do Radar até ao negócio
   ["Fábrica Etsy", "bag", [["etsy", "Fábrica Etsy"]], "negocios"],
-  ["Copy Trading", "target", [["copy", "Copy Trading"]], "trading"],   // 2 dez, Marco: as trades do 044 (Telegram) no momento em que saem, com os níveis dele e o livro em papel
   ["Sala de Trading", "trend", [["trading", "Sala de Trading"], ["fundednext", "FundedNext"], ["robos", "Robôs"], ["sinal", "Sinal na notícia"], ["reforco", "Reforço na notícia", true], ["gap", "Gap da manhã", true], ["mprofile", "Market Profile", true]], "trading"],   // 2 dez: menos separadores; os três últimos abrem pela «Mais ferramentas» da sala
   ["Análise", "chart", [["analise", "Análise"], ["uso", "Uso de IA"], ["despesas", "Despesas"]], "sistema"],
-  ["Sistema", "gear", [["memoria", "Memória"], ["saude", "Saúde"], ["definicoes", "Definições"]], "sistema"],
-  ["Arquivo", "folder", [["arquivo", "Arquivo"]], "arquivo"],   // 18 dez, David: o que quase não usamos fica aqui, sem correr ao ligar (backend/app/modulos.py)
+  ["Sistema", "gear", [["memoria", "Memória"], ["saude", "Saúde"], ["definicoes", "Definições"], ["arquivo", "Arquivo"]], "sistema"],
+];
+// 19 dez, David: «o que não usamos, tira por completo»: nem na barra, nem no Ctrl+K, nem nas Salas do telemóvel. As páginas
+// continuam a abrir pelo endereço (#/copy, #/mensagens…) e o que corre por trás liga-se em Sistema › Arquivo (backend/app/modulos.py).
+// Para voltar a mostrar uma, passa a linha dela para o NAV.
+const FORA = [
+  ["Copy Trading", "target", [["copy", "Copy Trading"]], "arquivo"],   // 19 dez, David: fora da barra, estorvava; 2 dez, Marco: as trades do 044 (Telegram) no momento em que saem, com os níveis dele e o livro em papel
+  ["Chat", "chat", [["mensagens", "Chat"]], "arquivo"],
+  ["Fotos", "fotos", [["fotos", "Fotos"]], "arquivo"],   // the Ten Fold's photo library (30 Oct, Marco: «uma livraria... para fotos») // the main work (Marco, 27 Oct): its own entry, first in Negócios
   ["Afiliados", "link", [["afiliados", "Afiliados"]], "arquivo"],   // 3 nov, Marco: affiliate marketing, aprender e registar
   ["Vinted", "bag", [["vinted", "Vinted Radar"]], "arquivo"],   // 11 nov, David: artigos do Vinted abaixo do preço de mercado
   ["Anúncios", "target", [["anuncios", "Anúncios em alta"]], "arquivo"],   // 25 nov, David: anúncios da Meta que começaram há pouco e aguentam 2+ dias (UZ, PT, UA)
   ["Memecoins", "bolt", [["meme-cerebro", "Cérebro"], ["memes", "Quem acerta"], ["meme-calls", "Calls"], ["meme-moedas", "Moedas"], ["meme-agentes", "Agentes"], ["aovivo", "Ao vivo", true]], "arquivo"],   // 16 nov, Marco: «o maior cérebro de memecoins», os agentes que vigiam DEX e redes (+ gmgn-tracker)
   ["Mercados", "candles", [["mercados", "Mercados"]], "arquivo"],
 ];
-const TABS = NAV.flatMap(([, , pages]) => pages);
+const TABS = [...NAV, ...FORA].flatMap(([, , pages]) => pages);
 // the icon of a page inside its entry's folder (the Finder card of the sidebar); a page not here takes its entry's icon
 const PAGE_ICON = { crm: "users", vinted: "bag", aprovacoes: "check", semana: "calendar", galeria: "grid", aovivo: "bolt", agentes: "bot",
   historico: "history", codigo: "code", entregas: "check", kit: "layers", projetos: "folder", sinal: "news", fundednext: "wallet",
-  robos: "bot", gap: "chart", uso: "chart", despesas: "wallet", memoria: "layers", saude: "spark", definicoes: "gear" };
+  robos: "bot", gap: "chart", uso: "chart", despesas: "wallet", memoria: "layers", saude: "spark", definicoes: "gear", arquivo: "folder" };
 // the entry and the section a page belongs to: {entry, section: ["04", "Trading"]}
 function navOf(tab) {
-  const entry = NAV.find(([, , pages]) => pages.some(([id]) => id === tab));
+  const entry = [...NAV, ...FORA].find(([, , pages]) => pages.some(([id]) => id === tab));
   return entry ? { entry, section: SECTIONS[entry[3]] } : null;
 }
 const badgeCount = {}; // page id -> number, kept so tabs drawn later show it too

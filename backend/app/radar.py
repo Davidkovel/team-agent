@@ -23,7 +23,7 @@ from pathlib import Path
 
 import httpx
 
-from . import radar_gmaps
+from . import modulos, radar_gmaps
 
 log = logging.getLogger("team.radar")
 DIR = Path.home() / ".team-agent" / "radar"
@@ -1177,7 +1177,7 @@ async def _rever(claude_exe):
     await asyncio.sleep(600)  # o Hub acabou de arrancar: primeiro o resto
     while True:
         try:
-            if claude_exe() and not RADAR.jobs:
+            if modulos.on("radar_ia") and claude_exe() and not RADAR.jobs:   # 19 dez, David: só ligado em #/arquivo
                 agora, velhas = time.time(), []
                 for s in RADAR.list():
                     sc = RADAR.get(s["id"])

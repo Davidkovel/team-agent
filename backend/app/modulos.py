@@ -20,6 +20,8 @@ MODS = {
               "Pedidos de minuto a minuto e o Leitor com o Claude (até 40 chamadas Sonnet por dia).", "memes"),
     "copytrade_ia": ("Copy Trading com o Claude", "O Claude lê sozinho as publicações e os gráficos do 044 e faz o resumo da manhã.",
                      "Até 40 chamadas Sonnet por dia. Desligado, as trades e os níveis continuam a chegar.", "copy"),
+    "radar_ia": ("Radar: confirmar sozinho com o Claude", "Volta a confirmar, todas as semanas, quem ainda está aberto nas pesquisas guardadas.",
+                 "Chamadas ao Claude sem ninguém pedir. Desligado, o Radar procura e confirma só quando carregas.", "radar"),
     "mercados": ("Mercados: alertas", "Vigia os alertas de preço e os investidores seguidos (SEC).",
                  "Um pedido à TradingView e à SEC de poucos em poucos minutos.", "mercados"),
     "vinted": ("Vinted Radar", "Mantém o coletor do Vinted a correr no modo «Contínuo».", "Um processo à parte no PC.", "vinted"),
@@ -33,7 +35,7 @@ AVISOS = {
     "memes": "Memecoins: moedas com nota alta",
     "freelance": "Freelance: encomendas novas do bot",
     "gap": "Gap da manhã",
-    "copytrade": "Copy Trading: trades e níveis do 044",
+    "copytrade": "Copy Trading: trades e níveis do 044, e o cartão no widget",
     "etsy": "Fábrica Etsy: lotes prontos",
 }
 

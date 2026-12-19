@@ -27,7 +27,7 @@
   const ALL_TABS = NAV.map(([label, ic, pages]) => [pages[0][0], SHORT[label] || label, pages[0][0] === "escritorio" ? "bot" : ic, pages.map(([id]) => id)]);
   const tabDef = (id) => ALL_TABS.find(([x]) => x === id);
   const MAX_PINS = 6, PIN_KEY = "amg.phone.bar", RECENT_KEY = "amg.phone.recent";
-  const DEFAULT_PINS = ["home", "tarefas", "mensagens", "escritorio", "claude", "empresas"];
+  const DEFAULT_PINS = ["home", "tarefas", "escritorio", "claude", "empresas"];
   const readList = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return Array.isArray(v) ? v : null; } catch { return null; } };
   let TABS = [];
   const setPins = (ids) => {
@@ -68,7 +68,7 @@
   // title and highlighted tab follow the page
   // Where "back" goes from each page: Trabalho and Tarefas are drill-downs on the phone, not rows of tabs.
   const coName = (id) => companies.find((c) => c.id === id)?.name || t("Empresa");
-  const TABS_ALL = NAV.flatMap(([, , pages]) => pages);
+  const TABS_ALL = [...NAV, ...FORA].flatMap(([, , pages]) => pages);
   // a room that is not on the bar: its «back» goes to Salas, where it came from
   const inSalas = (tab) => tab !== "home" && tab !== "avisos" && !TABS.some(([, , , p]) => p.includes(tab)) && TABS_ALL.some(([id]) => id === tab);
   const backOf = (r) => {
@@ -103,7 +103,7 @@
     let r;
     try { r = route(); } catch { return; }
     const tab = TABS.find(([, , , pages]) => pages.includes(r.tab));
-    const section = NAV.find(([, , pages]) => pages.some(([id]) => id === r.tab));
+    const section = [...NAV, ...FORA].find(([, , pages]) => pages.some(([id]) => id === r.tab));
     $("m-title").textContent = t(titleOf(r, r.tab === "avisos" ? "Notificações" : tab ? tab[1] : section ? section[0] : "Salas"));
     const back = backOf(r);
     $("m-back").hidden = !back;

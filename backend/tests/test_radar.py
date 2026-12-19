@@ -159,6 +159,10 @@ def test_rever_sozinho(tmp_path, monkeypatch):
             await radar.loop()
         except asyncio.CancelledError:
             pass
+    monkeypatch.setattr(radar.modulos, "on", lambda n: False)
+    asyncio.run(corre())
+    assert feitos == []   # desligado em #/arquivo: nenhuma chamada ao Claude sem ninguém pedir
+    monkeypatch.setattr(radar.modulos, "on", lambda n: n == "radar_ia")
     asyncio.run(corre())
     assert feitos == ["a" * 12]
 

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import modulos
 from ..copytrade import DESK, DIR, UA, kept, loop, plan_copy, shrink, tv_png  # noqa: F401  (loop: started by main.py)
 from ..db import get_db
 from ..models import User
@@ -30,6 +31,8 @@ def widget(request: Request):
     """The widget's Copy Trading card (no sign-in: this PC, or a widget with the team key)."""
     from .local import local_or_team_key
     local_or_team_key(request)
+    if modulos.muted("copytrade"):   # 19 Dec, David: the card was in the way; «Ligar» in #/arquivo (Avisos) brings it back on this PC
+        return {"ok": False}
     return DESK.widget()
 
 

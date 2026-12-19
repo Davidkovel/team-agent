@@ -1084,8 +1084,8 @@ APP_GLYPHS = {   # the Hub's pages as iOS icons (24-unit strokes, like the Hub's
     "aovivo": '<circle cx="12" cy="12" r="9"/><path d="M13 5.8L7.6 13h4.1l-.8 5.2 5.5-7.4h-4.2z"/>',
 }
 APPS = (("cerebro", "Cérebro", "#/cerebro"), ("escritorio", "Escritório", "#/escritorio"), ("tarefas", "Tarefas", "#/tarefas"),
-        ("mensagens", "Mensagens", "#/mensagens"), ("radar", "Radar", "#/radar"), ("empresa", "Empresa", "#/empresa"), ("skills", "Skills", "#/skills"),
-        ("trading", "Trading", "#/trading"), ("aovivo", "Ao vivo", "#/aovivo"), ("fundednext", "FundedNext", "#/fundednext"))
+        ("radar", "Radar", "#/radar"), ("empresa", "Empresa", "#/empresa"), ("skills", "Skills", "#/skills"),
+        ("trading", "Trading", "#/trading"), ("fundednext", "FundedNext", "#/fundednext"))
 _app_icons: dict[tuple, QPixmap] = {}
 
 
@@ -1521,10 +1521,10 @@ GAUGE_GLYPHS = {   # the clock's complications and the central's controls (24-un
 # What can sit under the minimized clock, in this order (24 Oct, Marco: «quando seleciono "tokens" aquilo fica tipo um ícone
 # a combinar de forma com o relógio... funcional o suficiente para não ter que abrir o Hub todo... opções que combinem com a
 # funcionalidade de uma empresa»)
-GAUGES = (("claude", "Claude"), ("tokens", "Tokens"), ("equipa", "Equipa"), ("mensagens", "Mensagens"),
+GAUGES = (("claude", "Claude"), ("tokens", "Tokens"), ("equipa", "Equipa"),   # sem Mensagens desde 19 dez (David: o chat nunca se usou)
           ("tarefas", "Tarefas"), ("ponto", "Ponto"), ("camaras", "Câmaras"), ("trading", "FundedNext"))
 PINS_BEFORE = {"janelas": "claude", "limites": "tokens"}   # the choices' names before 24 Oct
-DEFAULT_PINS = ["claude", "tokens", "equipa", "mensagens"]
+DEFAULT_PINS = ["claude", "tokens", "equipa"]
 SWEEP = 270   # degrees of a gauge's arc: open at the bottom, where its glyph sits, as on the iPhone's lock screen
 _glyphs: dict[tuple, QPixmap] = {}
 
@@ -2629,7 +2629,7 @@ class WidgetWindow(QWidget):
         figures.setContentsMargins(0, 0, 0, 0)
         figures.setSpacing(0)
         self.kpis = {}
-        for i, (key, name) in enumerate((("equipa", "Claudes"), ("mensagens", "Mensagens"), ("tarefas", "Tarefas"), ("ponto", "Ponto"))):
+        for i, (key, name) in enumerate((("equipa", "Claudes"), ("tarefas", "Tarefas"), ("ponto", "Ponto"))):
             k = Kpi(key, name, lit=i == 0)
             k.clicked.connect(lambda _=False, key=key, k=k: self._spot_from(key, k))
             figures.addWidget(k)
@@ -3160,9 +3160,6 @@ class WidgetWindow(QWidget):
         # the figure is the team's Claudes working (28 Oct, Marco: «dá para ver a quantidade de Claudes em que estamos a trabalhar»)
         team_working = sum((p.get("live") or {}).get("working") or 0 for p in shown)
         changed |= g["equipa"].set([], str(team_working), "\n".join(lines) or "Sem notícias da equipa", segments or None)
-        n = mine_live.get("messages") or 0
-        changed |= g["mensagens"].set([(1, "#ff453a")] if n else [], str(n),
-                                      "1 mensagem por ler" if n == 1 else f"{n} mensagens por ler" if n else "Sem mensagens por ler")
         n = mine_live.get("tasks") or 0
         changed |= g["tarefas"].set([(1, WHITE)] if n else [], str(n),
                                     "1 tarefa aberta para ti" if n == 1 else f"{n} tarefas abertas para ti" if n else "Nenhuma tarefa aberta para ti")
@@ -3674,18 +3671,16 @@ class WidgetWindow(QWidget):
         mine = next((p for p in shown if p["user"] == me), {})
         mine_live = mine.get("live") or {}
         self.pet.set_state(mine_live, mine)
-        self.apps["mensagens"].set_count(mine_live.get("messages") or 0)
         self.apps["tarefas"].set_count(mine_live.get("tasks") or 0, "#5b5f66")
         self.apps["escritorio"].set_count(sum((p.get("live") or {}).get("working") or 0 for p in shown), "#2f9e57")
-        # the red count on the card: what waits in the Hub (the messages have their own gauge when it is on the card)
-        self.orb.set_count((0 if self.pins["mensagens"].on else mine_live.get("messages") or 0) + (mine.get("approvals") or 0))
+        # the red count on the card: what waits in the Hub
+        self.orb.set_count(mine.get("approvals") or 0)
         windows = live_windows(mine_live)
         self._shown, self._me = shown, me
         self._render_pick()
         working = sum((p.get("live") or {}).get("working") or 0 for p in shown)
-        msgs, tasks = mine_live.get("messages") or 0, mine_live.get("tasks") or 0
+        tasks = mine_live.get("tasks") or 0
         self.kpis["equipa"].set(str(working), COLORS["WORKING"] if working else TEXT, "Claudes da equipa a trabalhar agora")
-        self.kpis["mensagens"].set(str(msgs), "#ff453a" if msgs else TEXT, "Mensagens por ler")
         self.kpis["tarefas"].set(str(tasks), TEXT, "Tarefas abertas para ti")
         self.kpis["ponto"].set(worked_of(mine).replace(" ", "") if mine.get("ponto") else "—",
                                 COLORS["WORKING"] if clock_runs(mine) else TEXT, "As tuas horas de hoje")

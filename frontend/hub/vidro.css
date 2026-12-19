@@ -99,3 +99,26 @@ html:not(.is-phone) #hpanel section:hover { transform: translateY(-1px);
 /* o carro do cabeçalho do Início também desce para segundo plano: as letras ganham, ele fica a acompanhar */
 .hero-car { opacity: .55 !important; filter: contrast(.9) brightness(.85); }
 html.is-phone .m-amg-car { opacity: .4 !important; }
+
+/* ---------------------------------------------------------------- 19 dez, David: «mais bonito». O mesmo vidro e o mesmo C63, mais
+   calmos: o vidro fumado deixa de ter os faróis e a grelha por trás das letras, o carro sobe e vê-se inteiro ao lado da saudação,
+   e o aro branco forte de cada cartão passa a um fio de luz. */
+:root { --fumado: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 42%), rgba(9, 10, 12, .84);
+  --fio: rgba(255, 255, 255, .085); }
+.vidro { background: var(--fumado) !important; border-color: var(--fio) !important;
+  box-shadow: var(--vidro-keep, 0 0 #0000), inset 0 1px 0 rgba(255, 255, 255, .13), 0 18px 40px -18px rgba(0, 0, 0, .8) !important; }
+.vidro .vidro { background: rgba(255, 255, 255, .035) !important; box-shadow: var(--vidro-keep, 0 0 #0000) !important; }
+.page.v8 { --g-bg: var(--fumado); --g-line: var(--fio); --g-shadow: inset 0 1px 0 rgba(255, 255, 255, .13), 0 18px 40px -18px rgba(0, 0, 0, .8); }
+html:not(.is-phone), html:not(.is-phone) body { background-position: 70% 96% !important; }
+html:not(.is-phone) body::before { backdrop-filter: none; -webkit-backdrop-filter: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .85) 24%, rgba(0, 0, 0, .1) 58%, rgba(0, 0, 0, .3)), linear-gradient(180deg, transparent 34%, rgba(0, 0, 0, .78) 62%); }
+html:not(.is-phone) .hside, html:not(.is-phone) .hub.paneled #hpanel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .045), transparent 30%), rgba(8, 9, 11, .9) !important; border-color: var(--fio) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 24px 60px rgba(0, 0, 0, .55) !important; }
+/* a barra respira: menos linhas, ícones sem caixa, só a página aberta acesa */
+html:not(.is-phone) .hside .side-link { padding: 5px 8px 5px 5px; font-size: 13.5px; }
+html:not(.is-phone) .hside .side-link:not(.active) svg.i { background: none; border-color: transparent; box-shadow: none; }
+.hside .side-group::after { display: none; }
+.hside .side-group { padding-top: 16px; letter-spacing: .1em; }
+/* o Radar do Início: tantas colunas quantos os botões (a Vinted só aparece com pechinchas) */
+html:not(.is-phone) .v8 #in-radar .tr-g { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }

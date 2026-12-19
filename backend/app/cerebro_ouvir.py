@@ -18,7 +18,7 @@ def main(path: str):
     m = WhisperModel(os.environ.get("CEREBRO_WHISPER", MODEL), device="cpu", compute_type="int8", download_root=str(ROOT), cpu_threads=4)
     segs, info = m.transcribe(path, vad_filter=True, beam_size=1, initial_prompt=HINT)
     text = " ".join(s.text.strip() for s in segs)
-    print(json.dumps({"text": text.strip(), "lang": info.language, "dur": round(info.duration, 1)}, ensure_ascii=False))
+    print(json.dumps({"text": text.strip(), "lang": info.language, "dur": round(info.duration, 1)}))   # ASCII: o stdout do Windows (cp1252) partia em «á» (20 dez)
 
 
 if __name__ == "__main__":

@@ -206,6 +206,7 @@ const NAV = [
   ["Cérebro", "cerebro", [["cerebro", "Cérebro"]], "comando"],   // 24 nov, Marco: «o widget é o cérebro principal, tipo um Jarvis»: tudo o que as IAs fazem, e o pedido que vai para a melhor
   ["Jarvis", "jarvis", [["jarvis", "Jarvis"]], "comando"],   // 14 dez, David: «falar com o Jarvis num clique», no Mac (⌥J) e aqui no telemóvel
   ["Início", "home", [["home", "Início"]], "comando"],
+  ["Consola", "lever", [["arquivo", "Consola"]], "comando"],   // 19 dez, David: uma alavanca P/D para cada coisa que corre sozinha
   ["Tarefas", "tasks", [["tarefas", "Tarefas"], ["aprovacoes", "Aprovações"], ["semana", "Semana"]], "comando"],
   ["E-mails", "mail", [["emails", "E-mails"]], "comando"],   // 13 nov, David: «nem consigo abrir o gmail no hub»: entrada própria, já não escondida no Radar
   ["Claude", "chat", [["claude", "Claude"]], "comando"],
@@ -220,10 +221,10 @@ const NAV = [
   ["Fábrica Etsy", "bag", [["etsy", "Fábrica Etsy"]], "negocios"],
   ["Sala de Trading", "trend", [["trading", "Sala de Trading"], ["fundednext", "FundedNext"], ["robos", "Robôs"], ["sinal", "Sinal na notícia"], ["reforco", "Reforço na notícia", true], ["gap", "Gap da manhã", true], ["mprofile", "Market Profile", true]], "trading"],   // 2 dez: menos separadores; os três últimos abrem pela «Mais ferramentas» da sala
   ["Análise", "chart", [["analise", "Análise"], ["uso", "Uso de IA"], ["despesas", "Despesas"]], "sistema"],
-  ["Sistema", "gear", [["memoria", "Memória"], ["saude", "Saúde"], ["definicoes", "Definições"], ["arquivo", "Arquivo"]], "sistema"],
+  ["Sistema", "gear", [["memoria", "Memória"], ["saude", "Saúde"], ["definicoes", "Definições"]], "sistema"],
 ];
 // 19 dez, David: «o que não usamos, tira por completo»: nem na barra, nem no Ctrl+K, nem nas Salas do telemóvel. As páginas
-// continuam a abrir pelo endereço (#/copy, #/mensagens…) e o que corre por trás liga-se em Sistema › Arquivo (backend/app/modulos.py).
+// continuam a abrir pelo endereço (#/copy, #/mensagens…) e o que corre por trás liga-se na Consola, #/arquivo (backend/app/modulos.py).
 // Para voltar a mostrar uma, passa a linha dela para o NAV.
 const FORA = [
   ["Copy Trading", "target", [["copy", "Copy Trading"]], "arquivo"],   // 19 dez, David: fora da barra, estorvava; 2 dez, Marco: as trades do 044 (Telegram) no momento em que saem, com os níveis dele e o livro em papel
@@ -239,7 +240,7 @@ const TABS = [...NAV, ...FORA].flatMap(([, , pages]) => pages);
 // the icon of a page inside its entry's folder (the Finder card of the sidebar); a page not here takes its entry's icon
 const PAGE_ICON = { crm: "users", vinted: "bag", aprovacoes: "check", semana: "calendar", galeria: "grid", aovivo: "bolt", agentes: "bot",
   historico: "history", codigo: "code", entregas: "check", kit: "layers", projetos: "folder", sinal: "news", fundednext: "wallet",
-  robos: "bot", gap: "chart", uso: "chart", despesas: "wallet", memoria: "layers", saude: "spark", definicoes: "gear", arquivo: "folder" };
+  robos: "bot", gap: "chart", uso: "chart", despesas: "wallet", memoria: "layers", saude: "spark", definicoes: "gear" };
 // the entry and the section a page belongs to: {entry, section: ["04", "Trading"]}
 function navOf(tab) {
   const entry = [...NAV, ...FORA].find(([, , pages]) => pages.some(([id]) => id === tab));

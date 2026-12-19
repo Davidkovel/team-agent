@@ -128,15 +128,21 @@ async def lifespan(app: FastAPI):
     watching = None  # Mercados: alerts and SEC filings, now a module of the Arquivo (modulos.py)
     if settings.sync:
         modulos.register("mercados", trading.loop)
-    trading_room = asyncio.create_task(tradingroom.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Sala de Trading
-    robots_loop = asyncio.create_task(robots.loop()) if settings.sync or os.environ.get("TRADING_ROOM") == "1" else None  # Escritório de Robôs: the accounts
-    signal = asyncio.create_task(sinal.loop()) if trading_room else None  # Sinal na notícia: BUY/SELL the second a US figure is out
-    copying = asyncio.create_task(copytrade.loop()) if trading_room or os.environ.get("COPYTRADE") == "1" else None  # Copy Trading: the 044's channels
-    reforco = asyncio.create_task(newsadd.loop()) if robots_loop else None  # Reforço na notícia: the ladder on the MT5 account
-    gaps = asyncio.create_task(gap.loop()) if robots_loop else None  # Gap da manhã: the gaps on the MT5 account's quotes
+    # cada um com o seu interruptor em #/arquivo e no widget (modulos.py): ligados de origem, cada PC desliga o que não usa
+    sala = settings.sync or os.environ.get("TRADING_ROOM") == "1"
+    if sala:
+        modulos.register("sala", tradingroom.loop)     # Sala de Trading
+        modulos.register("robos", robots.loop)         # Escritório de Robôs: the accounts
+        modulos.register("sinal", sinal.loop)          # Sinal na notícia: BUY/SELL the second a US figure is out
+        modulos.register("reforco", newsadd.loop)      # Reforço na notícia: the ladder on the MT5 account
+        modulos.register("gap", gap.loop)              # Gap da manhã: the gaps on the MT5 account's quotes
+    if sala or os.environ.get("COPYTRADE") == "1":
+        modulos.register("copytrade", copytrade.loop)  # Copy Trading: the 044's channels
     kit = asyncio.create_task(claude_kit.loop()) if settings.sync else None  # idle until the PC's person turns it on (Trabalho › Kit do Claude)
     factory = asyncio.create_task(etsy.loop()) if settings.sync else None  # Fábrica Etsy: idle until this PC's person turns it on
-    mailing = asyncio.create_task(mail.loop()) if settings.sync else None  # E-mails: sends, reads answers, updates the CRM
+    if settings.sync:
+        modulos.register("emails", mail.loop)  # E-mails: sends, reads answers, updates the CRM
+        modulos.register("angariacao", angariacao.loop)  # Angariação: closes page visits, warms the CRM, alerts
     recalling = asyncio.create_task(recall_share.loop()) if settings.sync else None  # the Claude conversations to the person's own other computers
     mirroring = asyncio.create_task(espelho.loop()) if settings.sync else None  # the person's work, also on their cloud
     radaring = asyncio.create_task(radar_loop()) if settings.sync else None  # Radar: confirms again, weekly, who is still open
@@ -146,7 +152,6 @@ async def lifespan(app: FastAPI):
     anunciando = None  # Arquivo: só corre ligado em #/arquivo (modulos.py)
     if settings.sync:
         modulos.register("anuncios", anuncios.loop)
-    angariando = asyncio.create_task(angariacao.loop()) if settings.sync else None  # Angariação: closes page visits, warms the CRM, alerts
     memeing = None  # Memecoins: Arquivo, só corre ligado em #/arquivo (modulos.py); MEMES=1 força
     if settings.sync or os.environ.get("MEMES") == "1":
         modulos.register("memes", memes_loop)
@@ -160,8 +165,6 @@ async def lifespan(app: FastAPI):
         log.exception("clear_muted")
     yield
     modulos.stop_all()
-    if angariando:
-        angariando.cancel()
     if memeing:
         memeing.cancel()
     if vinting:
@@ -174,24 +177,10 @@ async def lifespan(app: FastAPI):
         radaring.cancel()
     if recalling:
         recalling.cancel()
-    if mailing:
-        mailing.cancel()
     if factory:
         factory.cancel()
     if kit:
         kit.cancel()
-    if reforco:
-        reforco.cancel()
-    if gaps:
-        gaps.cancel()
-    if robots_loop:
-        robots_loop.cancel()
-    if signal:
-        signal.cancel()
-    if copying:
-        copying.cancel()
-    if trading_room:
-        trading_room.cancel()
     if watching:
         watching.cancel()
     if measuring:

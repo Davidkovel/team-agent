@@ -1,26 +1,29 @@
-// Arquivo (#/arquivo, 06 · Arquivo): what the team hardly uses, kept but quiet (backend/app/modulos.py). 18 Dec, David:
-// «o Hub faz muito... ao ligar não arranque tanta coisa nem gaste tokens; o que não usamos fica guardado num sítio».
-// Each module is a background loop, or a loop's automatic Claude, off by default on every PC; «Ligar» starts it now.
+// Consola (#/arquivo): everything the Hub runs on its own, each with a gear lever (backend/app/modulos.py). 18 Dec, David: «ao ligar
+// não arranque tanta coisa nem gaste tokens»; 19 Dec: «uma alavanca para cada um, como num Mercedes». P is parked (nothing runs,
+// no tokens), D drives: the loop starts at once, no restart. START/STOP parks everything and later puts back what was in D.
 (function () {
   let M = null;
 
-  function row(m) {
-    const chip = m.on ? `<span class="st ok"><i></i>${esc(t("A correr"))}</span>` : `<span class="st off"><i></i>${esc(t("Parado"))}</span>`;
-    const act = !M.can ? "" : `<button type="button" class="btn ${m.on ? "quiet" : ""}" data-mod="${esc(m.id)}" data-on="${m.on ? 0 : 1}">${esc(t(m.on ? "Desligar" : "Ligar"))}</button>`;
-    return `<article class="panel ar-row ${m.on ? "is-on" : ""}">
-      <div class="ar-txt"><b>${esc(t(m.name))}</b><p>${esc(t(m.what))}</p><small>${esc(t(m.cost))}</small></div>
-      <div class="ar-act">${chip}<a class="btn quiet" href="#/${esc(m.page)}">${esc(t("Abrir"))}</a>${act}</div></article>`;
-  }
+  const lever = (id, name, on, mini) => `<button type="button" role="switch" aria-checked="${on}" class="lv ${mini ? "lv-mini" : ""}" data-mod="${esc(id)}"
+      aria-label="${esc(t(name))}" ${M.can ? "" : "disabled"}><em>D</em><em>P</em><span class="lv-gate"><i class="lv-knob"></i></span></button>`;
+
+  const card = (m) => `<article class="panel co-card ${m.on ? "is-on" : ""}">
+      <div class="co-txt"><b>${esc(t(m.name))}</b><p>${esc(t(m.what))}</p><small>${esc(t(m.cost))}</small>
+        <footer><span class="co-led"></span>${esc(t(m.on ? "A correr" : "Parado"))}<a href="#/${esc(m.page)}">${esc(t("Abrir"))}</a></footer></div>
+      ${lever(m.id, m.name, m.on)}</article>`;
 
   function draw() {
-    const on = M.mods.filter((m) => m.on).length;
-    $("ar-body").innerHTML = `<p class="ar-lead">${esc(t(on ? "{n} a correr neste PC. O resto não arranca com o Hub nem gasta tokens." : "Nada daqui corre neste PC: o Hub arranca leve e não gasta tokens sozinho.", { n: on }))}</p>`
-      + `<div class="ar-list">${M.mods.map(row).join("")}</div>`
-      + `<h3 class="ar-h">${esc(t("Avisos calados"))}</h3><p class="ar-lead">${esc(t("Ninguém os lia, por isso já não chegam ao sino, ao widget nem ao telemóvel."))}</p>`
-      + `<div class="ar-list">${(M.avisos || []).map((a) => `<article class="panel ar-row ar-mini ${a.on ? "is-on" : ""}"><div class="ar-txt"><b>${esc(t(a.name))}</b></div>
-          <div class="ar-act">${a.on ? `<span class="st ok"><i></i>${esc(t("Chegam"))}</span>` : `<span class="st off"><i></i>${esc(t("Calados"))}</span>`}
-          ${M.can ? `<button type="button" class="btn ${a.on ? "quiet" : ""}" data-mod="aviso:${esc(a.id)}" data-on="${a.on ? 0 : 1}">${esc(t(a.on ? "Calar" : "Ligar"))}</button>` : ""}</div></article>`).join("")}</div>`
-      + (M.can ? "" : `<p class="ar-lead">${esc(t("Só a pessoa deste PC liga ou desliga."))}</p>`);
+    const on = M.mods.filter((m) => m.on).length, start = on || (M.avisos || []).some((a) => a.on);
+    const idle = !start && !M.antes;   // nothing on and nothing to put back
+    $("ar-body").innerHTML = `<section class="panel co-dash ${on ? "is-on" : ""}">
+        <button type="button" class="co-engine" data-engine="${start ? 0 : 1}" ${!M.can || idle ? "disabled" : ""} aria-label="${esc(t(start ? "Desligar tudo" : "Voltar a ligar"))}">
+          <span><small>ENGINE</small><b>START</b><b>STOP</b></span></button>
+        <div class="co-read"><b>${on}<i>/${M.mods.length}</i></b><span>${esc(t(on ? "a correr neste PC" : "tudo parado neste PC"))}</span>
+          <p>${esc(t(start ? "O botão estaciona tudo. Depois volta a pôr em D o que lá estava." : idle ? "Nada corre nem gasta tokens. Puxa uma alavanca para D para ligar." : "Nada corre nem gasta tokens. O botão volta a ligar o que estava em D."))}</p></div></section>
+      <div class="co-grid">${M.mods.map(card).join("")}</div>
+      <h3 class="ar-h">${esc(t("Avisos"))}</h3><p class="ar-lead">${esc(t("Em P não chegam ao sino, ao widget nem ao telemóvel."))}</p>
+      <div class="co-notes">${(M.avisos || []).map((a) => `<article class="panel co-note ${a.on ? "is-on" : ""}"><b>${esc(t(a.name))}</b>${lever(`aviso:${a.id}`, a.name, a.on, true)}</article>`).join("")}</div>
+      ${M.can ? "" : `<p class="ar-lead">${esc(t("Só a pessoa deste PC liga ou desliga."))}</p>`}`;
   }
 
   async function load() {
@@ -29,17 +32,19 @@
   }
 
   HUB_VIEWS.arquivo = async function () {
-    page(`${ui.head("Arquivo", t("Arquivo"), t("O que quase não usamos fica guardado aqui: as páginas abrem na mesma, mas nada corre nem gasta tokens até o ligares."))}
+    page(`${ui.head("Consola", t("Consola"), t("Uma alavanca para cada coisa que o Hub faz sozinho. P parado, D a andar."))}
       <div id="ar-body">${ui.skeleton(4)}</div>`);
     $("view").onclick = async (e) => {
-      const b = e.target.closest("[data-mod]");
-      if (!b) return;
+      const b = e.target.closest("[data-mod], [data-engine]");
+      if (!b || b.disabled) return;
+      const engine = "engine" in b.dataset, on = engine ? b.dataset.engine === "1" : b.getAttribute("aria-checked") !== "true";
       b.disabled = true;
+      if (!engine) b.setAttribute("aria-checked", on);   // the lever moves under the finger; the answer redraws it
       try {
-        M = await api("/api/modulos", { method: "POST", body: { id: b.dataset.mod, on: b.dataset.on === "1" } });
-        flash(t(b.dataset.on === "1" ? "Ligado: já está a correr." : "Desligado neste PC."));
-        draw();
-      } catch (err) { b.disabled = false; flash(err.message); }
+        const [next] = await Promise.all([api("/api/modulos", { method: "POST", body: { id: engine ? "tudo" : b.dataset.mod, on } }), new Promise((r) => setTimeout(r, 260))]);
+        M = next;
+      } catch (err) { flash(err.message); }
+      if ($("ar-body")) draw();
     };
     await load();
   };

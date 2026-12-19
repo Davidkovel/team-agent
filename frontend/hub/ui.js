@@ -51,7 +51,7 @@ lazyView("fotos", "hub/fotos.js", "hub/fotos.css");   // the Ten Fold's photo li
 lazyView("skills", "hub/skills.js", "hub/skills.css");   // the company's skills library: who masters each one
 lazyView("galeria", "hub/galeria.js", "hub/galeria.css");   // Skills › Galeria: the best sites on the web, to steal ideas from
 lazyView("kit", "hub/kit.js", "hub/kit.css");
-lazyView("arquivo", "hub/arquivo.js", "hub/arquivo.css");   // 06 · Arquivo: o que quase não usamos, parado até ligar (routers/modulos.py)   // Trabalho › Kit do Claude: the same plugins and skills on every PC
+lazyView("arquivo", "hub/arquivo.js", "hub/arquivo.css");   // Consola: o que quase não usamos, parado até ligar (routers/modulos.py)   // Trabalho › Kit do Claude: the same plugins and skills on every PC
 lazyView("mercados", "hub/mercados.js", "hub/mercados.css"); // Mercados: TradingView, SEC, paper trading
 lazyView("trading", "hub/trading-room.js", "hub/trading-room.css"); // Sala de Trading: the room's two traders, SMC, the big alert
 lazyView("robos", "hub/robots.js", "hub/robots.css");
@@ -83,6 +83,7 @@ const HUB_ICONS = {
   chat: '<path d="M4 6.5A2.5 2.5 0 016.5 4h11A2.5 2.5 0 0120 6.5v7a2.5 2.5 0 01-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 014 14.5z"/><path d="M8.5 9h7M8.5 12h4.5"/>',
   link: '<path d="M10 14a5 5 0 007 0l3-3a5 5 0 00-7-7l-1 1"/><path d="M14 10a5 5 0 00-7 0l-3 3a5 5 0 007 7l1-1"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  lever: '<rect x="8" y="3" width="8" height="18" rx="4"/><rect x="9.8" y="5" width="4.4" height="6" rx="2" fill="currentColor"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3h0a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9v0a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
   bell: '<path d="M6 17V11a6 6 0 1112 0v6l2 2H4z"/><path d="M10 21a2 2 0 004 0"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',

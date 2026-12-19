@@ -66,6 +66,17 @@ def mark_read(url: str, user: str, ids: list[int]):
         pass
 
 
+def set_module(url: str, key: str, on: bool) -> dict | None:
+    """Pulls one lever of the Hub's Consola (backend/app/modulos.py); the new state of all of them, None without an answer."""
+    req = urllib.request.Request(url + "/api/modulos/widget", data=json.dumps({"id": key, "on": on}).encode(), method="POST",
+                                 headers={"Content-Type": "application/json", "X-Team-Widget": "1", "X-Team-Key": team_key()})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as res:
+            return json.load(res)
+    except (OSError, ValueError):
+        return None
+
+
 def delete_notes(url: str, user: str, ids: list[int] | None = None) -> bool:
     """Deletes `user`'s notifications for good (the Hub's bell and the other computers follow); ids None: all of them.
     False when the Hub does not answer."""

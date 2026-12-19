@@ -18,14 +18,28 @@ FILE = Path.home() / ".team-agent" / "modulos.json"
 MODS = {
     "memes": ("Memecoins", "Os agentes que vigiam DEX, Telegram, Reddit e X e dão nota às moedas.",
               "Pedidos de minuto a minuto e o Leitor com o Claude (até 40 chamadas Sonnet por dia).", "memes"),
-    "copytrade_ia": ("Copy Trading com o Claude", "O Claude lê sozinho as publicações e os gráficos do 044 e faz o resumo da manhã.",
+    "copytrade_ia": ("Copy Trading: Claude", "O Claude lê sozinho as publicações e os gráficos do 044 e faz o resumo da manhã.",
                      "Até 40 chamadas Sonnet por dia. Desligado, as trades e os níveis continuam a chegar.", "copy"),
-    "radar_ia": ("Radar: confirmar sozinho com o Claude", "Volta a confirmar, todas as semanas, quem ainda está aberto nas pesquisas guardadas.",
+    "radar_ia": ("Radar: Claude sozinho", "Volta a confirmar, todas as semanas, quem ainda está aberto nas pesquisas guardadas.",
                  "Chamadas ao Claude sem ninguém pedir. Desligado, o Radar procura e confirma só quando carregas.", "radar"),
     "mercados": ("Mercados: alertas", "Vigia os alertas de preço e os investidores seguidos (SEC).",
                  "Um pedido à TradingView e à SEC de poucos em poucos minutos.", "mercados"),
     "vinted": ("Vinted Radar", "Mantém o coletor do Vinted a correr no modo «Contínuo».", "Um processo à parte no PC.", "vinted"),
     "anuncios": ("Anúncios em alta", "Volta a ligar o coletor dos anúncios da Meta.", "Um processo à parte no PC.", "anuncios"),
+}
+
+# Os ciclos que já corriam antes de haver interruptores (19 dez, David: «cada um com um botão, como uma alavanca»). Ligados de
+# origem, para nada parar no PC de quem os usa (os robôs do Marco); cada pessoa desliga no seu. id -> o mesmo que em cima.
+DE_ORIGEM = {
+    "sala": ("Sala de Trading", "Os preços, os setups e as reuniões dos agentes.", "Pedidos de preços de 20 em 20 segundos.", "trading"),
+    "robos": ("Robôs das contas", "Lê as contas MT5 e, em automático, gere as ordens dos robôs.",
+              "Não desligues com trades dos robôs abertas: deixam de ser geridas.", "robos"),
+    "sinal": ("Sinal na notícia", "BUY ou SELL no segundo em que sai um número dos EUA.", "Um pedido ao calendário de poucos em poucos segundos perto da hora.", "sinal"),
+    "reforco": ("Reforço na notícia", "A escada de ordens na conta MT5.", "Só trabalha com uma posição aberta.", "reforco"),
+    "gap": ("Gap da manhã", "Vigia os gaps nas cotações da conta MT5.", "Leve.", "gap"),
+    "copytrade": ("Copy Trading · 044", "Lê os canais do 044 e segue as trades em papel.", "Pedidos ao Telegram de minuto a minuto.", "copy"),
+    "emails": ("E-mails", "Envia os e-mails marcados, lê as respostas e atualiza o CRM.", "Desligado, nada é enviado nem lido.", "emails"),
+    "angariacao": ("Angariação", "Segue as visitas às páginas e avisa quando um contacto aquece.", "Leve.", "crm"),
 }
 
 # avisos que ninguém lia (18 dez, de 18 out a 17 dez: memes 1 lido em 36 367, freelance 0 em 1515, gap 7 em 371, copytrade 0
@@ -88,6 +102,8 @@ def _read() -> dict:
 
 
 def on(name: str) -> bool:
+    if name in DE_ORIGEM:
+        return name not in set(_read().get("off") or [])
     return name in set(_read().get("on") or [])
 
 
@@ -111,11 +127,12 @@ def _stop(name: str) -> None:
 
 
 def switch(name: str, value: bool) -> None:
-    if name not in MODS:
+    if name not in MODS and name not in DE_ORIGEM:
         raise KeyError(name)
     d = _read()
-    now = set(d.get("on") or [])
-    d["on"] = sorted((now | {name}) if value else (now - {name}))
+    key, put = ("off", not value) if name in DE_ORIGEM else ("on", value)
+    now = set(d.get(key) or [])
+    d[key] = sorted((now | {name}) if put else (now - {name}))
     _write(d)
     _start(name) if value else _stop(name)
     log.info("módulo %s %s", name, "ligado" if value else "desligado")
@@ -124,7 +141,32 @@ def switch(name: str, value: bool) -> None:
 def listing() -> list[dict]:
     return [{"id": k, "name": n, "what": w, "cost": c, "page": p, "on": on(k),
              "running": k in _tasks and not _tasks[k].done(), "here": k in _factories or k.endswith("_ia")}
-            for k, (n, w, c, p) in MODS.items()]
+            for k, (n, w, c, p) in {**DE_ORIGEM, **MODS}.items()]
+
+
+def engine(value: bool) -> None:
+    """START/STOP. Desligar estaciona tudo neste PC, módulos e avisos, e guarda o que estava a andar; ligar volta a pôr isso.
+    A base do Hub (sincronizar, atualizar) e as skills não passam por aqui."""
+    if not value:
+        mods, avs = [k for k in {**DE_ORIGEM, **MODS} if on(k)], [k for k in AVISOS if not muted(k)]
+        if not mods and not avs:
+            return   # já parado: não se perde o que estava antes
+        for k in mods:
+            switch(k, False)
+        for k in avs:
+            switch_aviso(k, False)
+        _write({**_read(), "antes": mods + [f"aviso:{k}" for k in avs]})
+        return
+    for k in _read().get("antes") or []:
+        try:
+            switch_aviso(k[6:], True) if k.startswith("aviso:") else switch(k, True)
+        except KeyError:
+            pass   # um módulo que já não existe
+    _write({k: v for k, v in _read().items() if k != "antes"})
+
+
+def can_restart() -> bool:
+    return bool(_read().get("antes"))
 
 
 def avisos() -> list[dict]:

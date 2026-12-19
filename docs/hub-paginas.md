@@ -7,7 +7,7 @@ feitas por pessoas diferentes.
 
 ## Onde vive cada página
 
-O que a equipa não usa está em `FORA` (logo a seguir ao `NAV`): abre pelo endereço, não aparece em menu nenhum; o que corre por trás liga-se em Sistema › Arquivo.
+O que a equipa não usa está em `FORA` (logo a seguir ao `NAV`): abre pelo endereço, não aparece em menu nenhum; o que corre por trás liga-se na Consola (`#/arquivo`).
 
 A barra do lado tem cinco secções numeradas (`NAV` em `frontend/app.js`, o 4.º campo de cada entrada é a secção):
 

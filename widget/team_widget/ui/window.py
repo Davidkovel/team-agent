@@ -1711,6 +1711,59 @@ class Toggle(Hover):
         p.drawText(QRectF(r.left(), r.top() + 24, r.width(), 16), Qt.AlignHCenter | Qt.AlignVCenter, self.name)
 
 
+class Lever(Hover):
+    """One thing the Hub runs on its own, with the gear lever of the Hub's Consola (19 Dec, David: «uma alavanca, como num
+    Mercedes»): the name, and a chrome knob in a dark gate, on P (parked) or on D (running)."""
+    def __init__(self, key: str, name: str, on: bool):
+        super().__init__()
+        self.key, self.name, self.on = key, name, on
+        self._lit = 1.0 if on else 0.0
+        self._fade = animate(self, 240, lambda v: self._set("_lit", v), curve=QEasingCurve.OutBack)
+        self.setFixedHeight(38)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._f, self._fl = font(8.5, QFont.DemiBold, UI), font(7.5, QFont.Bold, UI)
+
+    def put(self, on: bool):
+        if on != self.on:
+            self.on = on
+            self._to(self._fade, self._lit, 1 if on else 0)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h, lit = self.width(), self.height(), max(0.0, min(1.0, self._lit))
+        gate = QRectF(w - 62, h / 2 - 11, 60, 22)
+        p.setFont(self._f)
+        v = int(170 + 75 * max(lit, self.hover))
+        p.setPen(QColor(v, v, v + 4))
+        room = QRectF(2, 0, gate.left() - 10, h)
+        p.drawText(room, Qt.AlignLeft | Qt.AlignVCenter, QFontMetricsF(self._f).elidedText(self.name, Qt.ElideRight, room.width()))
+        back = QLinearGradient(0, gate.top(), 0, gate.bottom())
+        back.setColorAt(0, QColor(10, 11, 13))
+        back.setColorAt(1, QColor(30, 32, 36))
+        p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+        p.setBrush(back)
+        p.drawRoundedRect(gate, 8, 8)
+        p.setFont(self._fl)   # the letter of where the lever is not stands in the empty half of the gate
+        p.setPen(QColor(120, 220, 150, int(255 * lit)))
+        p.drawText(QRectF(gate.left(), gate.top(), 28, 22), Qt.AlignCenter, "D")
+        p.setPen(QColor(150, 156, 164, int(255 * (1 - lit))))
+        p.drawText(QRectF(gate.right() - 28, gate.top(), 28, 22), Qt.AlignCenter, "P")
+        knob = QRectF(gate.left() + 2 + 28 * self._lit, gate.top() + 2, 28, 18)
+        metal = QLinearGradient(0, knob.top(), 0, knob.bottom())
+        for at, c in ((0, "#fafbfc"), (.38, "#c5cad1"), (.54, "#8b929b"), (.76, "#d5d9de"), (1, "#979ea7")):
+            metal.setColorAt(at, QColor(c))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(0, 0, 0, 120))
+        p.drawRoundedRect(knob.translated(0, 1.5), 6, 6)
+        p.setBrush(metal)
+        p.drawRoundedRect(knob, 6, 6)
+        p.setPen(QPen(QColor(0, 0, 0, 90), 1))
+        for i in (-4, 0, 4):   # the grip
+            x = knob.center().x() + i
+            p.drawLine(QPointF(x, knob.top() + 5), QPointF(x, knob.bottom() - 5))
+
+
 class Control(Hover):
     """A Control Centre button of the central (24 Oct, Marco: «mete todos os botões que estão no widget na central de
     comando»: what was only in the tray menu): a round button with its glyph and its name under it. On (the clock
@@ -2529,6 +2582,7 @@ class WidgetWindow(QWidget):
         self._expander = None
         self._week, self._week_seen = None, None  # what is being touched right now, from the Hub on this computer
         self._fn, self._fn_seen = None, None      # the FundedNext card (the Hub's /api/fundednext/widget)
+        self._mods, self._mods_seen = None, None  # the Consola's levers (the Hub's /api/modulos/widget)
         self._cp, self._cp_seen = None, None      # the Copy Trading card (the Hub's /api/copy/widget)
         self._live, self._live_seen = None, None  # what each partner is doing (the Hub's /api/local/live)
         self._fast = False          # the tokens are on the screen: the Hub is asked every 4 s instead of 8
@@ -2789,6 +2843,24 @@ class WidgetWindow(QWidget):
         # to try the notifications (the others see this person go offline): the «Invisível» control
         self.btn_away = self.ctl_away
         col.addWidget(self.fn)
+
+        # Consola (19 Dec, David: «uma alavanca no widget para ligar cada coisa»): the Hub's loops on this PC, P or D each
+        self.console = Platter("Consola", "ABRIR ›", "07")
+        self.levers, self._levers_w = {}, QWidget()
+        self._levers_grid = QGridLayout(self._levers_w)
+        self._levers_grid.setContentsMargins(0, 0, 0, 2)
+        self._levers_grid.setHorizontalSpacing(16)
+        self._levers_grid.setVerticalSpacing(0)
+        self._levers_w.hide()
+        self.console.box.addWidget(self._levers_w)
+        self.console.setCursor(Qt.PointingHandCursor)
+
+        def open_console():
+            self._levers_w.setVisible(self._levers_w.isHidden())
+            self.console.note.setText("ABRIR ›" if self._levers_w.isHidden() else "FECHAR")
+        self.console.on_press = open_console
+        self.console.hide()   # until the Hub of this PC says what there is
+        col.addWidget(self.console)
 
         # Copy Trading (2 Dec, Marco: «metas isso tudo no widget»): the 044's trade in play, or the wait and his nearest level
         self.cp = Platter("Copy Trading · 044", "", "06")
@@ -3598,6 +3670,10 @@ class WidgetWindow(QWidget):
                 except (OSError, ValueError, urllib.error.URLError):
                     pass   # an older Hub has no such door, or it is busy: the last card stays
                 try:
+                    self._mods = hub.get_json(url + "/api/modulos/widget")
+                except (OSError, ValueError, urllib.error.URLError):
+                    pass   # an older Hub, or a widget on another computer: the levers are only for the person of the PC
+                try:
                     self._cp = hub.get_json(url + "/api/copy/widget")
                 except (OSError, ValueError, urllib.error.URLError):
                     pass   # a Hub without the Copy Trading (no trading room on that PC): no card
@@ -3909,6 +3985,36 @@ class WidgetWindow(QWidget):
                 ink=COLORS["ONLINE"] if day > 0 else RED if day < 0 else TEXT)
         if changed:
             self._refresh_orb()
+
+    def _render_mods(self, state: dict):
+        """The Consola's levers as the Hub says they are; made the first time, and again when the Hub has other modules."""
+        mods = state.get("mods") or []
+        if [m["id"] for m in mods] != list(self.levers):
+            for lever in self.levers.values():
+                self._levers_grid.removeWidget(lever)
+                lever.deleteLater()
+            self.levers = {}
+            for i, m in enumerate(mods):
+                lever = Lever(m["id"], m["name"], m["on"])
+                lever.setToolTip(f"{m['what']}\n{m['cost']}")
+                lever.clicked.connect(lambda _=False, key=m["id"]: self._pull_lever(key))
+                self._levers_grid.addWidget(lever, i // 2, i % 2)
+                self.levers[m["id"]] = lever
+        for m in mods:
+            self.levers[m["id"]].put(m["on"])
+        on = sum(1 for m in mods if m["on"])
+        self.console.sub.setText(f"{on} de {len(mods)} a correr" if on else "tudo parado")
+        self.console.setVisible(bool(mods))
+
+    def _pull_lever(self, key: str):
+        """The lever moves at once; the Hub starts or stops that loop, and its answer is what stays on the screen."""
+        lever = self.levers[key]
+        lever.put(not lever.on)
+        on = lever.on
+
+        def send():
+            self._mods = hub.set_module(hub.hub_url(), key, on) or dict(self._mods or {})   # no answer: back to what it was
+        threading.Thread(target=send, daemon=True).start()
 
     def _render_cp(self, c: dict):
         """The Copy Trading card: his trade in play with the broker's price, or the wait and the nearest level; his score."""
@@ -4223,6 +4329,9 @@ class WidgetWindow(QWidget):
         # look at the Hub every 4 s while the tokens are on the screen, every 8 s otherwise
         self._fast = (self.mode == "panel" or bool(self._token_center and self._token_center.isVisible())
                       or bool(self._spot and self._spot.isVisible()))
+        if self._mods is not None and self._mods is not self._mods_seen:
+            self._render_mods(self._mods)   # every look, changed or not: a lever the Hub refused goes back
+            self._mods_seen = self._mods
         if self._cp is not None and self._cp is not self._cp_seen:
             if self._cp != self._cp_seen:
                 self._render_cp(self._cp)

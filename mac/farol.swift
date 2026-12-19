@@ -146,6 +146,9 @@ final class FarolModel: ObservableObject {
     /// A chamada (17 Dez, David: «faz tipo como fosse uma call, a gente liga po Farol»): ligada até desligar.
     @Published var inCall = false
     @Published var muted = false
+    /// O entalhe da câmara do MacBook (pontos): a chamada sai dele, como a Dynamic Island. 0 = ecrã sem entalhe.
+    @Published var notchH: CGFloat = 0
+    @Published var notchW: CGFloat = 0
     var callStart = Date()
     /// Onde está a pílula dentro da janela (para os cliques fora dela passarem para o que está por baixo).
     var hit = CGRect.zero
@@ -486,12 +489,12 @@ struct FCallCapsule: View {
     var act: (FAct) -> Void
 
     var label: String {
-        if m.muted { return "MICRO DESLIGADO" }
-        if m.light.speaking { return "FAROL" }
+        if m.muted { return "Micro desligado" }
+        if m.light.speaking { return "A falar" }
         switch m.phase {
-        case .listening: return "A OUVIR"
-        case .thinking: return "A PENSAR"
-        case .answer: return "FAROL"
+        case .listening: return "A ouvir"
+        case .thinking: return "A pensar"
+        case .answer: return "Farol"
         }
     }
 
@@ -503,36 +506,68 @@ struct FCallCapsule: View {
         }
     }
 
+    var tint: Color { m.phase == .thinking ? Color(red: 0.89, green: 0.74, blue: 0.42) : Color.white.opacity(0.55) }
+
+    // 18 dez, Marco: «a câmara está a ocupar... não está a combinar». Num MacBook com entalhe a chamada SAI do entalhe:
+    // preta, colada ao topo, a linha de cima à volta da câmara (estado à esquerda, tempo à direita) e a conversa por baixo.
+    // A letra é a do Mac (SF Pro), em minúsculas, sem o espaçado de cartaz.
     var body: some View {
-        HStack(spacing: 12) {
-            FOrbMini(light: m.light, phase: m.phase, muted: m.muted)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(label).font(.system(size: 10, weight: .bold)).kerning(2.2)
-                        .foregroundColor(m.phase == .thinking ? Color(red: 0.89, green: 0.74, blue: 0.42) : FC.dim)
-                    TimelineView(.periodic(from: .now, by: 1)) { c in
-                        Text(c.date, format: .dateTime.hour().minute()).font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                            .foregroundStyle(FC.chrome)
+        let island = m.notchH > 0
+        return VStack(alignment: .leading, spacing: 0) {
+            if island {
+                HStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        Circle().fill(m.muted ? FC.red : tint).frame(width: 6, height: 6)
+                        Text(label).font(.system(size: 12, weight: .semibold)).foregroundColor(tint)
                     }
-                    Spacer(minLength: 4)
-                    FCallTime(start: m.callStart)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Color.clear.frame(width: m.notchW + 16)   // a câmara
+                    HStack(spacing: 8) {
+                        TimelineView(.periodic(from: .now, by: 1)) { c in
+                            Text(c.date, format: .dateTime.hour().minute()).font(.system(size: 12, weight: .medium)).monospacedDigit()
+                                .foregroundColor(.white.opacity(0.55))
+                        }
+                        FCallTime(start: m.callStart)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Text(line)
-                    .font(.system(size: 14, weight: m.phase == .answer ? .regular : .semibold))
-                    .foregroundColor(m.phase == .listening && m.heard.isEmpty ? FC.dim : FC.text)
-                    .lineLimit(m.phase == .answer ? 5 : 2).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+                .frame(height: m.notchH)
+                .padding(.horizontal, 18)
             }
-            HStack(spacing: 7) {
-                FCallButton(symbol: m.muted ? "mic.slash.fill" : "mic.fill") { act(.mute) }
-                FCallButton(symbol: "phone.down.fill", red: true) { act(.hangup) }
+            HStack(spacing: 12) {
+                FOrbMini(light: m.light, phase: m.phase, muted: m.muted)
+                VStack(alignment: .leading, spacing: 3) {
+                    if !island {
+                        HStack(spacing: 8) {
+                            Text(label).font(.system(size: 12, weight: .semibold)).foregroundColor(tint)
+                            Spacer(minLength: 4)
+                            FCallTime(start: m.callStart)
+                        }
+                    }
+                    Text(line)
+                        .font(.system(size: 15, weight: m.phase == .answer ? .regular : .medium))
+                        .foregroundColor(m.phase == .listening && m.heard.isEmpty ? .white.opacity(0.45) : FC.text)
+                        .lineLimit(m.phase == .answer ? 5 : 2).fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 7) {
+                    FCallButton(symbol: m.muted ? "mic.slash.fill" : "mic.fill") { act(.mute) }
+                    FCallButton(symbol: "phone.down.fill", red: true) { act(.hangup) }
+                }
             }
+            .padding(.leading, 10).padding(.trailing, 14).padding(.top, island ? 2 : 9).padding(.bottom, island ? 12 : 9)
         }
-        .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 9)
-        .frame(width: 520)
+        .frame(width: island ? 540 : 520)
         .background(
-            RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.black.opacity(0.94))
-                .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+            Group {
+                if island {
+                    NotchShape(radius: 28).fill(Color.black)
+                } else {
+                    RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Color.black.opacity(0.94))
+                        .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
+                            .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 0.8))
+                }
+            }
         )
     }
 }
@@ -817,7 +852,8 @@ struct FarolRoot: View {
             .transition(.scale(scale: 0.9, anchor: .top).combined(with: .opacity))
             Spacer(minLength: 0)
         }
-        .padding(.top, 14)   // espaço para o halo da luz não ser cortado em cima
+        // a chamada num MacBook com entalhe cola ao topo (sai da câmara); o resto fica logo por baixo do entalhe
+        .padding(.top, m.notchH > 0 ? (m.inCall && m.card == nil ? 0 : m.notchH + 8) : 14)
         .frame(width: FarolPanel.size.width, height: FarolPanel.size.height, alignment: .top)
         .animation(.spring(response: 0.36, dampingFraction: 0.82), value: m.shape)
         .onPreferenceChange(FHitKey.self) { r in m.hit = r }
@@ -887,6 +923,14 @@ final class FarolEar {
         session += 1
         let mine = session
         tapInput(mine)
+        // 18 dez: neste Mac o eco cancelado só arranca com a saída em mono; a 1.ª tentativa falhada custava ~0,8 s por
+        // chamada. Depois de uma vez, vai direto à que funciona.
+        let monoKey = "farol.ear.monoOut"
+        if echoFree, UserDefaults.standard.bool(forKey: monoKey) {
+            let hw = engine.outputNode.outputFormat(forBus: 0)
+            engine.connect(engine.mainMixerNode, to: engine.outputNode,
+                           format: AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate > 0 ? hw.sampleRate : 48000, channels: 1))
+        }
         do {
             try run()
         } catch where echoFree {
@@ -898,6 +942,7 @@ final class FarolEar {
                            format: AVAudioFormat(standardFormatWithSampleRate: hw.sampleRate > 0 ? hw.sampleRate : 48000, channels: 1))
             do {
                 try run()
+                UserDefaults.standard.set(true, forKey: monoKey)
                 flog("ouvido: arrancou com a saída em mono")
             } catch {
                 // sem o cancelamento de eco: ouve na mesma (o eco do Farol sai pelas palavras, em interrupts)
@@ -1261,6 +1306,15 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         if let q = firstAsk, !q.isEmpty { ask(q, byVoice: true) } else { listen(fresh: false) }
     }
 
+    /// O que se diz em voz alta de um aviso: sem links, ids de sessões nem hashes de commits (18 dez, Marco: «prompts de merda»).
+    static func plain(_ t: String) -> String {
+        var s = t.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\s*\([^)]*\)"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"\b(?=[a-f]*[0-9])[0-9a-f]{7,40}\b"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"https?://\S+"#, with: "", options: .regularExpression)
+        return s.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    }
+
     func hangUp() {
         guard m.inCall else { close(); return }
         flog("ouvido: pico do microfone \(String(format: "%.3f", ear.peak)), ouvi «\(ear.lastText.prefix(80))»")
@@ -1562,10 +1616,11 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     static func endOfTurn(_ text: String) -> Double {
         let t = text.trimmingCharacters(in: .whitespaces)
         let last = t.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
-        if connectors.contains(last) { return 2.2 }
-        if let c = t.last, ".?!…".contains(c) { return 0.8 }
+        // 19 dez, Marco: «buga-se todo e começa a responder» a meio. Ele fala com pausas («tipo», «mano»): espera mais.
+        if connectors.contains(last) || ["tipo", "mano", "pronto", "assim"].contains(last) { return 2.6 }
+        if let c = t.last, ".?!…".contains(c) { return 1.0 }
         // quem já vai numa frase comprida está a explicar, e pára para pensar
-        return t.split(separator: " ").count > 12 ? 2.0 : 1.2
+        return t.split(separator: " ").count > 12 ? 2.4 : 1.6
     }
 
     /// «E», «hum», «ah»: um som solto (ou o fim do eco da voz dele) não é uma pergunta.
@@ -2044,7 +2099,10 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main ?? NSScreen.screens[0]
         let f = screen.frame
         let notch = screen.safeAreaInsets.top
-        let top = notch > 0 ? f.maxY - notch + 6 : f.maxY + 4   // +10: o padding de cima do FarolRoot (halo)
+        if notch > 0, let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
+            m.notchH = notch; m.notchW = r.minX - l.maxX
+        } else { m.notchH = 0; m.notchW = 0 }
+        let top = notch > 0 ? f.maxY : f.maxY + 4   // com entalhe: colado ao topo (o FarolRoot desce o que não é chamada)
         p.setFrameOrigin(NSPoint(x: f.midX - FarolPanel.size.width / 2, y: top - FarolPanel.size.height))
     }
 
@@ -2193,7 +2251,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
                 m.phase = .answer
                 // 18 Dez, Marco: «falou-me com aquela voz do Farol que eu tinha dito que não queria... "Auto Toma acabou"».
                 // Os avisos não falam: um toque curto e o texto na pílula. Só em chamada é que ele o diz.
-                if m.inCall { speak(text, thenListen: true) } else { NSSound(named: "Glass")?.play(); hide(after: 7) }
+                if m.inCall { speak(Farol.plain(text), thenListen: true) } else { NSSound(named: "Glass")?.play(); hide(after: 7) }
             }
         case "music":
             return music(a["cmd"] as? String ?? "")

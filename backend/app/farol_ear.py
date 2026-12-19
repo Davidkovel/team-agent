@@ -11,7 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 log = logging.getLogger("team.farol")
 MODEL = "mlx-community/whisper-large-v3-turbo"
 # the words of this house, so a «widget» is not heard as something else
-WORDS = "Ó Farol, abre o widget, pede ao Claude, faz push no Hub, a loja Etsy, o David, o Kovel, o stand, mano."
+WORDS = ("Ó Farol, tipo, mano, abre o widget e pede ao Claude. O Marco, o Tomás, o David e o Kovel: a Auto Toma, a Ten Fold, "
+         "a Baredesk, a Face Twin, a AMG, o Hub, a loja Etsy, o stand, o Mercedes. Faz push no GitHub, estás a ver?")
 _ONE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="farol-ear")   # mlx wants its calls on one thread
 
 

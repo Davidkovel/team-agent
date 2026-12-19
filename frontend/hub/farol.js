@@ -356,10 +356,22 @@
     paint(el, html);
     down();
   }
+  // 19 dez, David: cada computador dá o nome ao agente (~/.team-agent/farol/config.json «nome»); no Mac dele é o Jarvis,
+  // e dizer «Farol» lá não o acorda. A página troca «Farol» pelo nome deste computador.
+  function naming(nome) {
+    if (!nome || nome === "Farol") return;
+    const h = document.querySelector(".fr-head h2"); if (h) h.textContent = nome.toUpperCase();
+    const s = $j("fr-state"); if (s && onMac() && /«Farol»/.test(s.textContent)) s.textContent = s.textContent.replace("Farol", nome);
+    document.querySelectorAll("#fr-talk, #fr-q, #fr-cam").forEach((el) => {
+      for (const a of ["aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) el.setAttribute(a, v.replace(/Farol/g, nome)); }
+    });
+  }
   async function loadLog() {
     if (!$j("fr-log")) return;
     try {
-      turns = ((await api("/api/farol/history")).turns || []).slice(-24);
+      const r = await api("/api/farol/history");
+      turns = (r.turns || []).slice(-24);
+      naming(r.nome);
       paintLog();
     } catch (e) { st.rows = ""; paint($j("fr-log"), ui.error(e.message)); }
   }

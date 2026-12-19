@@ -1133,7 +1133,8 @@ async def ring(user: User = Depends(current_user)):
 async def get_history(user: User = Depends(current_user)):
     await _owner(user)
     p = PENDING.get(user.id)
-    return {"turns": history(user)[-KEEP:], "waiting": bool(p and time.time() - p["at"] <= TTL), "contacts": len(F.load_contacts())}
+    return {"turns": history(user)[-KEEP:], "waiting": bool(p and time.time() - p["at"] <= TTL), "contacts": len(F.load_contacts()),
+            "nome": F.nome()}   # o nome do agente neste computador (Jarvis no Mac do David), para a página dizer o certo
 
 
 @router.post("/farol/forget")

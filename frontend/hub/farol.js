@@ -447,7 +447,11 @@
       memMount(document.querySelector(".fr-orb"));
       return;
     }
-    post("/api/farol/warm", {}).catch(() => {});   // 20 dez: o cérebro e o ouvido carregados antes da primeira frase
+    post("/api/farol/warm", {}).catch(() => {});
+    if (/^#\/farol\/ligar/.test(location.hash) || /to=\/farol\/ligar/.test(location.hash)) {   // 20 dez: o «Ligar» do widget no Windows
+      history.replaceState(null, "", "#/farol");
+      setTimeout(callStart, 300);
+    }   // 20 dez: o cérebro e o ouvido carregados antes da primeira frase
     st.poll = setInterval(() => { if (!$j("fr-log")) clearInterval(st.poll); else if (!document.hidden && st.phase === "idle") loadLog(); }, 5000);
     const root = $("view").querySelector(".fr-page");
     root.addEventListener("click", async (e) => {

@@ -2684,8 +2684,8 @@ class WidgetWindow(QWidget):
             b.clicked.connect(action)
             row.addWidget(b, 0, Qt.AlignTop)
         col.addWidget(bar)
-        if MAC:   # 17 Dec, Marco: the call with the Farol, on top (ui/call_bar.py)
-            col.addWidget(CallBar())
+        # 17 Dec, Marco: the call with the Farol, on top (ui/call_bar.py); 20 dez, David: também no Windows, pelo Hub
+        col.addWidget(CallBar() if MAC else CallBar(on_call=self._call_farol, name=_agent_name()))
 
         self.hero = Hero()
         col.addWidget(self.hero)
@@ -3739,6 +3739,12 @@ class WidgetWindow(QWidget):
             subprocess.Popen(["/usr/bin/open", "agenteamg://farol"])
         except OSError:
             pass
+
+    def _call_farol(self):
+        """Windows: o «Ligar» do cartão abre o Hub no #/farol já em chamada (farol.js, #/farol/ligar)."""
+        if not self._opening_hub:
+            self._hub_page = "/farol/ligar"
+            self._open_hub()
 
     def _open_notice(self, href):
         """A card was clicked: the Hub opens on that task ("#/tarefas/3"); a message opens the Messages app on its conversation."""

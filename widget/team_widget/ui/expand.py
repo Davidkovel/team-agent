@@ -231,6 +231,9 @@ class HubExpander(QWidget):
         self.view.setPage(HubPage(self.view))
         page = self.view.page()
         page.setBackgroundColor(BG)
+        # 20 dez: a chamada ao Farol pelo widget no Windows responde em voz alta sem um clique na página
+        from PySide6.QtWebEngineCore import QWebEngineSettings
+        page.settings().setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
         # A crashed page used to leave a dead, frozen window: now it comes back by itself.
         page.renderProcessTerminated.connect(self._page_died)
         # A link that opens a new tab (a site in the Memória, a commit on GitHub) goes to the browser.

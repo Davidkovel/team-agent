@@ -87,8 +87,11 @@ def _open(url: str):
 
 
 class CallBar(QFrame):
-    def __init__(self):
+    def __init__(self, on_call=None, name="Farol"):
+        """on_call: fora do Mac (20 dez, David: «o Marco tem o telefone no widget») o «Ligar» abre a chamada no #/farol do Hub,
+        que ouve pelo microfone da janela; sem a app do Mac não há call.json, por isso a barra fica sempre em «Ligar»."""
         super().__init__()
+        self.on_call, self.name = on_call, name
         self.setObjectName("farolCall")
         self.setStyleSheet(CSS)
         self.setFixedHeight(66)
@@ -121,7 +124,7 @@ class CallBar(QFrame):
             button.setObjectName(name)
             button.setCursor(Qt.PointingHandCursor)
             button.setFocusPolicy(Qt.NoFocus)   # never takes the keyboard from the window he writes in
-            button.clicked.connect(lambda _=False, u=url: _open(u))
+            button.clicked.connect(lambda _=False, u=url: self.on_call() if self.on_call else _open(u))
             row.addWidget(button)
         self.mute.setCheckable(True)
         self.timer = QTimer(self)
@@ -130,7 +133,8 @@ class CallBar(QFrame):
 
     def showEvent(self, e):
         self.refresh()
-        self.timer.start(500)
+        if not self.on_call:   # só a app do Mac escreve o call.json
+            self.timer.start(500)
         super().showEvent(e)
 
     def hideEvent(self, e):
@@ -144,7 +148,7 @@ class CallBar(QFrame):
         self.mute.setVisible(on)
         self.end.setVisible(on)
         if not on:
-            self.title.setText("Farol")
+            self.title.setText(self.name)
             self.line.setText("Liga e fala à vontade")
             return
         secs = max(0, int(time.time() - float(s.get("since") or time.time())))

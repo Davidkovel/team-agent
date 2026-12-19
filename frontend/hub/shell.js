@@ -427,7 +427,7 @@ async function loadBrainPulse() {
     const bit = (n, label, cls = "") => `<span class="${n && cls ? cls : ""}"><b>${n || 0}</b> ${esc(t(label))}</span>`;
     brainPulse = `<div class="brain-pulse">${bit(p.tasks, "tarefas")}${bit(p.blocked, "bloqueadas", "warn")}${bit(p.late, "atrasadas", "warn")}`
       + `${bit(p.approvals, "à tua espera", "warn")}${bit(team, "a trabalhar")}</div>`;
-    if (!$("palette").hidden && !$("pal-q")?.value.trim()) drawPalette();
+    if (!$("palette").hidden && !$("palette").classList.contains("pal-brain") && !$("pal-q")?.value.trim()) drawPalette();
   } catch (e) { brainPulse = ""; }
 }
 // O cérebro responde dentro da própria caixa: o pedido, «a pensar…», a resposta curta, as escolhas e o que fez.
@@ -458,10 +458,11 @@ async function askBrain(text, pick = null) {
     return `<li>${icon(BRAIN_DID[a.type][0])}<span>${esc(t(BRAIN_DID[a.type][1]))}${what ? ` · ${esc(what)}` : ""}</span><em>${esc(state)}</em></li>`;
   }).join("");
   const card = out.card || {}, opts = card.options || out.options || [];
+  const sent = card.kind === "sent" ? `<li>${icon("check")}<span>${esc(card.title || "")}${card.text ? ` · ${esc(card.text)}` : ""}</span><em>${esc(t("feito"))}</em></li>` : "";
   box.innerHTML = `${asked ? `<div class="brain-q">${esc(asked)}</div>` : ""}
     <div class="brain-a">${md(out.say || t("Feito."))}</div>
     ${opts.length ? `<div class="brain-opts">${opts.map((o, i) => `<button type="button" class="btn sm" data-pick="${i}">${esc(typeof o === "string" ? o : o.label || o.name || "")}</button>`).join("")}</div>` : ""}
-    ${did ? `<ul class="brain-did">${did}</ul>` : ""}`;
+    ${did || sent ? `<ul class="brain-did">${sent}${did}</ul>` : ""}`;
   box.onclick = (e) => { const b = e.target.closest("[data-pick]"); if (b) askBrain("", Number(b.dataset.pick)); };
   input.focus();
 }

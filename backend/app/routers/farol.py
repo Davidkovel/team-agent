@@ -32,6 +32,7 @@ from .. import farol_hud as HUD
 from .. import farol_claude as FC
 from .. import farol_ear as ear
 from .. import farol_mind as mind
+from .. import negocios_brain as NEG
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
@@ -127,6 +128,8 @@ AS SESSÕES: a lista «SESSÕES DO CLAUDE CODE» é a única verdade sobre o que
 e o resumo dessa sessão, sem código, sem caminhos, sem ler logs. Nunca digas que acabou se a lista diz que está a
 trabalhar. Se não há sessão sobre isso, di-lo. Se há duas possíveis, pergunta qual, com "options". Nunca aproves uma
 permissão nem escrevas uma palavra-passe por ele: diz-lhe que tem de ser ele.
+- {{"type":"crm_add","names":["nome da empresa tal como está no Radar"]}}   põe empresas do Radar no CRM (Novo lead, com a próxima
+  ação marcada por Operações). Só com os nomes da lista «Do Radar, ainda fora do CRM»; o Farol diz o que entrou mesmo.
 - {{"type":"note","title":"...","text":"..."}}   guardar na Memória pessoal dele no Hub («lembra-te que...», «toma nota»)
 - {{"type":"weather","day":0|1|2}}   previsão do tempo onde ele está (0 hoje, 1 amanhã); o Farol diz os números
 - {{"type":"lock"}}   bloquear o Mac
@@ -653,6 +656,14 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
                               title=str(a.get("title") or a.get("text") or "Nota")[:200], content=str(a.get("text") or "")[:4000]))
                 await db.commit()
             out.setdefault("card", {"kind": "sent", "app": "note", "title": "Memória", "text": "Guardado"})
+        elif kind == "crm_add":   # AMG 2.0: do Radar para o CRM a sério (o mesmo que o botão de #/crm); diz-se o que entrou mesmo
+            names = [str(x) for x in (a.get("names") or [])][:10]
+            done, missing = await asyncio.to_thread(NEG.add_to_crm, names, user.display_name or user.username)
+            told = (f"Pus no CRM: {', '.join(done)}, com a próxima ação marcada." if done else "") \
+                + (f" Não encontrei no Radar: {', '.join(missing)}." if missing else "")
+            out["say"] = told.strip() or out["say"]
+            if done:
+                out.setdefault("card", {"kind": "sent", "app": "crm", "title": "CRM", "text": ", ".join(done)})
         elif kind == "youtube":
             out["actions"].append({"type": "open_url", "url": await _first_video(str(a.get("query") or ""))})
         elif kind == "trick":
@@ -818,6 +829,7 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     elif not seen:
         seen = "(não consigo ler o ecrã agora: para clicar usa \"text\" ou \"what\":\"video\")"
     cal = F.CAL_WORDS.search(F.fold(f"{text} {goal}")) is not None
+    biz = NEG.wanted(F.fold(f"{text} {goal}"))   # AMG 2.0: o CRM e o Radar só quando o pedido é sobre negócio (prompt curto = rápido)
     pics = "\n".join(f"- {p} ({'câmara' if '-cam' in p.name else 'ecrã' if '-ecra' in p.name else 'foto do telemóvel'})"
                       for p in images or [])
     now = (f"ESTÁS A MEIO DE UMA TAREFA: «{goal}». PASSO {step} de no máximo {MAX_STEPS}. O ecrã acima já é o de depois do "
@@ -827,6 +839,7 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     prompt = (f"{context}\n\nO {user.display_name} está a falar contigo {where}." + (f" {here}" if here else "")
               + f"\nContactos do WhatsApp neste Mac: {n} (encontro-os eu pelo nome; tu só pões o nome como ele o disse)."
               + (f"\n\nAGENDA (Calendário do Mac, próximos 14 dias):\n{F.agenda_for_brain()}" if cal else "")
+              + (f"\n\n{await asyncio.to_thread(NEG.for_brain)}" if biz else "")
               + (f"\n\nO QUE ESTÁ NO ECRÃ (janela da frente, o que se pode clicar):\n{seen}" if seen else "")
               + (f"\n\nIMAGENS acabadas de tirar (abre cada uma com a ferramenta Read e olha com atenção antes de "
                  f"responder; é isto que ele te pede para ver):\n{pics}" if pics else "")

@@ -47,7 +47,32 @@ por fases, cada uma testada antes de avançar. Este ficheiro é o mapa: o que j�
 Testado no browser a 19 dez: «Mostra-me o que está bloqueado.» → resposta certa com a tarefa bloqueada real;
 «o que é que o David está a fazer?» → sessões, tarefas e plano reais do David, em ~2 s.
 
-## Próximo passo (fase 1, continuação)
+## Fase 1, continuação — feito a 19 dez
+
+**O cérebro vê os negócios** (`backend/app/negocios_brain.py`, ligado em `routers/farol.py`):
+
+- Quando o pedido é sobre negócio (oportunidades, clientes, CRM, Radar, vendas, propostas, Ten Fold, prioridades…), o
+  cérebro recebe o funil do CRM, os negócios abertos pela ordem em que pedem atenção (atrasados, parados, para hoje,
+  valor × probabilidade, pontos do Radar) e as melhores empresas do Radar fora do CRM. Noutros pedidos não vai (prompt curto).
+- Ação nova `crm_add`: põe empresas do Radar no CRM a sério (o mesmo que o botão de #/crm) e diz só o que entrou mesmo.
+
+Testado no Ctrl+K: «Analisa as oportunidades comerciais e diz-me quais merecem atenção primeiro» → Benebike e Talacha (site
+em baixo), Café Central e Neomáquina (sem site), o aviso de que os 90 negócios do CRM estão parados há 33 dias sem valor, as
+melhores para pegar já (Via Dinâmica 92, IMT Leiria 83) e escolhas em botões. O `crm_add` foi testado só a encontrar os nomes.
+
+## O vídeo de referência (19 dez) — o que mostra e onde estamos
+
+| No vídeo | No AMG |
+|---|---|
+| Pílula no topo a ouvir, «manda mensagem à X» → «o que lhe mando?» | Feito (Farol, cápsula no entalhe) |
+| Widgets a cair do topo: horas, tempo por horas | Horas no entalhe; tempo falta |
+| «Otimiza o meu PC» → memória, CPU, lixo, otimização profunda | Falta |
+| Memória em grafo (tu ao centro: rotina, trabalho, pessoas, lugares, gostos) | Falta (prioridade 2) |
+| WhatsApp dentro da app, iPhone ligado | Mensagens pelo Farol; caixa dentro da app falta |
+| Tarefas, lembretes, hábitos, timers, copiados, rotinas | Tarefas, lembretes, timers sim; hábitos, copiados, rotinas faltam |
+| Escolha de modelo (Claude, Grok, Groq, Gemini, automático) | Falta (prioridade 3) |
+
+## Próximo passo
 
 Dar ao cérebro o Radar, o CRM e o Ten Fold no contexto (ponto 1 acima) e o registo de operações (ponto 2), para
 «analisa as oportunidades comerciais e diz-me quais primeiro» responder com os dados a sério.

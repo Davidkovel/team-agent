@@ -494,7 +494,7 @@ struct FCallCapsule: View {
         switch m.phase {
         case .listening: return "A ouvir"
         case .thinking: return "A pensar"
-        case .answer: return "Farol"
+        case .answer: return AgentName.value
         }
     }
 
@@ -2691,6 +2691,18 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 }
 
 // MARK: - ajudantes
+
+/// O nome do agente neste computador (19 dez, David: «eu quero o meu Jarvis... só os melhoramentos»). Vem de
+/// `~/.team-agent/farol/config.json` → `"nome"` (o mesmo ficheiro que o Hub lê); sem ele é «Farol». Lido uma vez ao arrancar.
+enum AgentName {
+    static let value: String = {
+        let path = NSHomeDirectory() + "/.team-agent/farol/config.json"
+        guard let data = FileManager.default.contents(atPath: path),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let n = (obj["nome"] as? String)?.trimmingCharacters(in: .whitespaces), !n.isEmpty else { return "Farol" }
+        return String(n.prefix(20))
+    }()
+}
 
 /// Diário curto do Farol (~/.team-agent/farol/farol.log), para perceber o que correu mal sem abrir nada.
 func flog(_ line: String) {

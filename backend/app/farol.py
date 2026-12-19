@@ -31,6 +31,22 @@ PHOTOS = HOME / "photos"
 CONFIG = HOME / "config.json"
 VOICES = HOME / "voz"   # the spoken answers, cached by text (the same «Estou a ouvir» is not fetched twice)
 
+def nome() -> str:
+    """O nome do agente neste computador (19 dez, David: «eu quero o meu Jarvis... só os melhoramentos»): config.json
+    «nome» (o mesmo que a app do Mac lê em mac/farol.swift, AgentName); sem ele, Farol."""
+    try:
+        n = str(json.loads(CONFIG.read_text(encoding="utf-8")).get("nome") or "").strip()
+    except (OSError, ValueError, AttributeError):
+        n = ""
+    return n[:20] or "Farol"
+
+
+def named(text: str) -> str:
+    """Um texto escrito para o Farol com o nome deste computador (o robô-farol passa a ser só o assistente)."""
+    n = nome()
+    return text if n == "Farol" else text.replace("o robô-farol", "o assistente").replace("Farol", n)
+
+
 # 14 Dec, David: «um homem, voz suave, calma, como um agente profissional, um bom português de Portugal», not the Mac's
 # robotic Joana. Duarte is Microsoft's neural pt-PT man (the same edge-tts voices as the carousels' voice-overs,
 # library/skills/instagram-carousel/scripts/voice); a little slower and lower than his default reads calm.

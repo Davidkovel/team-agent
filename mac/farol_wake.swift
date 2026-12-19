@@ -92,7 +92,7 @@ final class FarolWake {
         do {
             try engine.start()
             listening = true
-            flog("wake: à escuta de \(wake ? "«Farol»" : "") \(feed != nil ? "sons \(FarolSounds.shared.wanted.sorted())" : "") (\(Int(format.sampleRate)) Hz)")
+            flog("wake: à escuta de \(wake ? "«\(AgentName.value)»" : "") \(feed != nil ? "sons \(FarolSounds.shared.wanted.sorted())" : "") (\(Int(format.sampleRate)) Hz)")
         } catch {
             flog("wake: microfone \(error.localizedDescription)")
             stopEngine()
@@ -156,7 +156,7 @@ final class FarolWake {
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
         r.requiresOnDeviceRecognition = true
-        r.contextualStrings = ["Farol"]
+        r.contextualStrings = [AgentName.value]
         r.taskHint = .search
         ring.forEach { r.append($0) }
         ring.removeAll()
@@ -243,7 +243,15 @@ final class FarolWake {
     }
 
     /// O reconhecimento em português escreve o nome de várias maneiras: Farol, Faról, Farou, Farole… (sem «Faro», que é a cidade)
-    static let name = try! NSRegularExpression(pattern: "(^|[^a-z])far(ol|olh?e|ou|oll)([^a-z]|$)")
+    /// Com outro nome em config.json (AgentName): «Jarvis» tem as grafias que o reconhecimento dá (Jarvis, Djarvis,
+    /// Charvis, Garbis…); outro nome qualquer é procurado à letra.
+    static let name: NSRegularExpression = {
+        switch fold(AgentName.value) {
+        case "farol": return try! NSRegularExpression(pattern: "(^|[^a-z])far(ol|olh?e|ou|oll)([^a-z]|$)")
+        case "jarvis": return try! NSRegularExpression(pattern: "(^|[^a-z])(d?j|ch|g|y)[aeo]r[vb][aeiy]s([^a-z]|$)")
+        case let n: return try! NSRegularExpression(pattern: "(^|[^a-z])" + NSRegularExpression.escapedPattern(for: n) + "([^a-z]|$)")
+        }
+    }()
 
     static func fold(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "pt_PT")).lowercased()

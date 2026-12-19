@@ -8,6 +8,8 @@ import logging
 import wave
 from concurrent.futures import ThreadPoolExecutor
 
+from . import farol as F
+
 log = logging.getLogger("team.farol")
 MODEL = "mlx-community/whisper-large-v3-turbo"
 # the words of this house, so a «widget» is not heard as something else
@@ -41,7 +43,7 @@ def _write(data: bytes) -> str:
     if a is None or len(a) < 4000:
         return ""
     r = mlx_whisper.transcribe(a, path_or_hf_repo=MODEL, language="pt", condition_on_previous_text=False,
-                               temperature=0.0, initial_prompt=WORDS, without_timestamps=True)
+                               temperature=0.0, initial_prompt=F.named(WORDS), without_timestamps=True)
     # a breath or a door is not a sentence: Whisper invents one for it, and says it was probably no speech
     kept = [s["text"].strip() for s in r.get("segments", []) if s.get("no_speech_prob", 0) < 0.6]
     return " ".join(t for t in kept if t).strip()

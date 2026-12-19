@@ -205,7 +205,7 @@ outro tom, fazes. Devolves SÓ o texto a enviar, sem aspas nem explicações."""
 async def _owner(user: User):
     """The Farol of this computer is its owner's: it sends WhatsApp from this Mac and opens windows here."""
     if user.username.lower() != await _owner_login():
-        raise HTTPException(403, "Este Farol é da pessoa deste computador.")
+        raise HTTPException(403, f"Este {F.nome()} é da pessoa deste computador.")
 
 
 def _hist_file(user: User):
@@ -268,7 +268,7 @@ def _talk(user: User) -> str:
     for r in rows:
         when = datetime.fromtimestamp(r["at"]).strftime("%H:%M")
         extra = (f" [{r['note']}]" if r.get("note") else "") + (" (interrompeu-te aqui, a meio da fala)" if r.get("cut") else "")
-        out.append(f"{when} {'Farol' if r['who'] == 'farol' else user.display_name}: {r['text']}{extra}")
+        out.append(f"{when} {F.nome() if r['who'] == 'farol' else user.display_name}: {r['text']}{extra}")
     return "\n".join(out)
 
 
@@ -417,7 +417,7 @@ def _who(to: str) -> tuple[list[dict], str]:
             digits = "351" + digits
         return [{"name": to, "phone": digits}], ""
     if not F.load_contacts():
-        return [], "Ainda não tenho os teus contactos. Abre o Farol no Mac uma vez para eu os ler."
+        return [], f"Ainda não tenho os teus contactos. Abre o {F.nome()} no Mac uma vez para eu os ler."
     hits = F.find_contacts(to)
     return hits, "" if hits else f"Não encontrei {to or 'esse nome'} nos contactos. Como está guardado?"
 
@@ -782,7 +782,7 @@ def _fallback(text: str, err: str = "") -> dict:
 
 
 def _system(user: User) -> str:
-    return SYSTEM.format(name=user.display_name, pages=", ".join(PAGES), steps=MAX_STEPS)
+    return F.named(SYSTEM.format(name=user.display_name, pages=", ".join(PAGES), steps=MAX_STEPS))
 
 
 def _ahead(device: str):

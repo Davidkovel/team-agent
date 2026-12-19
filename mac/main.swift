@@ -351,10 +351,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let ev = NSApp.currentEvent
         if ev?.type == .rightMouseUp || ev?.modifierFlags.contains(.control) == true {
             let m = NSMenu()
-            let j = m.addItem(withTitle: "Falar com o Farol", action: #selector(talkToFarol), keyEquivalent: "j")
-            m.addItem(withTitle: "Painel do Farol (ecrã inteiro)", action: #selector(showHUD), keyEquivalent: "")
+            let j = m.addItem(withTitle: "Falar com o \(AgentName.value)", action: #selector(talkToFarol), keyEquivalent: "j")
+            m.addItem(withTitle: "Painel do \(AgentName.value) (ecrã inteiro)", action: #selector(showHUD), keyEquivalent: "")
             j.keyEquivalentModifierMask = [.option]
-            let w = m.addItem(withTitle: "Acordar com a palavra «Farol»", action: #selector(toggleWake), keyEquivalent: "")
+            let w = m.addItem(withTitle: "Acordar com a palavra «\(AgentName.value)»", action: #selector(toggleWake), keyEquivalent: "")
             w.state = FarolWake.shared.enabled ? .on : .off
             m.addItem(withTitle: "Mostrar o widget", action: #selector(showWidget), keyEquivalent: "")
             m.addItem(withTitle: "Ao vivo · Memecoins (GTA 6)", action: #selector(showAoVivo), keyEquivalent: "")

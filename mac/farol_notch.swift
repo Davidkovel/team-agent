@@ -121,7 +121,7 @@ struct FNotchView: View {
                     }
                 }
             } else {
-                Text("Diz «Farol» ou ⌥J").font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.45))
+                Text("Diz «\(AgentName.value)» ou ⌥J").font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.45))
             }
         }
         .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 14)

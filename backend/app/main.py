@@ -19,7 +19,7 @@ from .realtime import rt
 from .routers import agent, agents, ai, analytics, auth, hub, local, markets, messages, office, photos, ponto, tasks, team, trading, week, work, ws
 from .memes import loop as memes_loop
 from .routers import memes, mprofile
-from .routers import cerebro, jarvis
+from .routers import cerebro, farol
 from .routers import modulos as modulos_router
 from .routers import affiliates, anuncios, angariacao, conversas, copytrade, crm, emails, etsy, fundednext, gap, newsadd, plans, radar, robots, sinal, skills, tradingroom, vinted
 from .security import hash_password
@@ -163,7 +163,11 @@ async def lifespan(app: FastAPI):
             log.info("avisos calados marcados como lidos: %s", cleared)
     except Exception:
         log.exception("clear_muted")
+    # Farol: warns when a Claude session on this PC finishes, fails or needs its person
+    farol_watch = asyncio.create_task(farol.watch()) if settings.sync or os.environ.get("FAROL_WATCH") == "1" else None
     yield
+    if farol_watch:
+        farol_watch.cancel()
     modulos.stop_all()
     if memeing:
         memeing.cancel()
@@ -199,7 +203,7 @@ for module in (auth, hub, tasks, team, agent, agents, ai, work, analytics, week,
     app.include_router(module.router)
 app.include_router(cerebro.router)  # Cérebro: tudo o que as IAs da empresa fazem, e o pedido que vai para a melhor
 app.include_router(modulos_router.router)  # Arquivo: os módulos que só correm quando ligados (modulos.py)
-app.include_router(jarvis.router)  # Jarvis: o agente pessoal de um botão (mac/jarvis.swift, #/jarvis)
+app.include_router(farol.router)  # Farol: o agente pessoal de um botão (mac/farol.swift, #/farol)
 app.include_router(tradingroom.router)  # Sala de Trading
 app.include_router(robots.router)  # Escritório de Robôs
 app.include_router(newsadd.router)  # Reforço na notícia

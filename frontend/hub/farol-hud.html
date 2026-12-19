@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AMG · Farol</title>
+<!-- O painel do Farol (18 dez, Marco: «começa logo com as horas... sem bom dia com voz irritante, que fique logo bom»):
+     abre calado, as horas em grande no meio do orbe, a empresa à volta. Só fala se lhe perguntares.
+     No Mac abre numa janela da app (mac/farol_hud.swift), que chama window.jarvis.level/state/heard/say.
+     No telemóvel ou no browser: /hub/farol-hud.html (o orbe reage ao microfone, se deixares). -->
+<style>
+  /* O AMG do widget e do Hub (amg.css, widget/team_widget/ui/window.py): preto lacado, metal escovado, as horas em cromado,
+     a luz azul do habitáculo Mercedes à noite (#6fa8ff), o vermelho AMG só como risca, os estados com as cores do widget. */
+  :root {
+    --bg: #050607; --ink: #f2f3f5; --dim: #8d9198; --faint: #4e5258; --line: rgba(255, 255, 255, .07);
+    --ambient: #6fa8ff; --drl: #eef5ff; --amg: #e10600; --ok: #7fd492; --warn: #e3bd6b; --bad: #e5534b;
+    --chrome: linear-gradient(180deg, #ffffff 0%, #e4e7eb 50%, #cfd3d9 52%, #9aa1aa 100%);
+    --chrome-line: linear-gradient(90deg, transparent, rgba(236, 241, 247, .55) 30%, rgba(255, 255, 255, .8) 50%, rgba(236, 241, 247, .55) 70%, transparent);
+    --metal: linear-gradient(180deg, rgba(34, 38, 44, .94) 0%, rgba(22, 25, 30, .94) 50%, rgba(16, 18, 22, .95) 51%, rgba(20, 23, 27, .95) 100%);
+    --mono: ui-monospace, "SF Mono", Menlo, monospace; --sans: -apple-system, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.35 var(--sans); overflow: hidden;
+    -webkit-font-smoothing: antialiased; cursor: default; user-select: none; }
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(900px 420px at 50% 47%, rgba(111, 168, 255, .07), transparent 70%),
+                radial-gradient(900px 380px at 72% 0%, rgba(196, 216, 255, .06), transparent 70%),
+                radial-gradient(700px 300px at 15% 110%, rgba(255, 255, 255, .025), transparent 70%); }
+  #orb { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+  .chrome { background: var(--chrome); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grid { position: fixed; inset: 0; display: grid; padding: 26px 34px 20px;
+    grid-template-columns: minmax(270px, 23vw) 1fr minmax(270px, 23vw); grid-template-rows: auto 1fr auto; gap: 18px 28px; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand img.star { width: 34px; height: 34px; filter: drop-shadow(0 2px 6px rgba(0,0,0,.8)); }
+  .brand .w { display: flex; flex-direction: column; gap: 5px; }
+  .brand .w div { display: flex; align-items: center; gap: 9px; }
+  .brand img.amg { height: 13px; opacity: .95; }
+  .brand b { font: 700 13px var(--sans); letter-spacing: .34em; }
+  .brand small { font: 10px var(--mono); letter-spacing: .2em; color: var(--dim); }
+  .stripes { display: flex; gap: 3px; } .stripes i { width: 3px; height: 13px; background: var(--amg); transform: skewX(-18deg); border-radius: 1px; }
+  .clock .d { font: 12px var(--mono); letter-spacing: .28em; color: var(--dim); text-transform: uppercase; text-align: center; }
+  .wx { text-align: right; }
+  .wx .n { font: 200 40px/1 var(--sans); }
+  .wx .s { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .wx .s::first-letter { text-transform: uppercase; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .card { background: var(--metal); border: 1px solid #22262c; border-radius: 16px; padding: 14px 16px 15px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), inset 0 -1px 0 rgba(0, 0, 0, .5), 0 10px 30px rgba(0, 0, 0, .55);
+    position: relative; overflow: hidden; }   /* sem backdrop-filter: com o orbe a mexer por trás, o desfoque refazia-se a cada frame */
+  .card::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; height: 1px; background: var(--chrome-line); opacity: .5; }
+  .card h3 { font: 600 10px var(--sans); letter-spacing: .26em; color: var(--dim); text-transform: uppercase; margin-bottom: 11px;
+    display: flex; justify-content: space-between; align-items: center; }
+  .card h3 i { font: 10px var(--mono); font-style: normal; color: var(--faint); letter-spacing: .08em; text-transform: none; }
+  .pulse { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px 8px; }
+  .pulse div { display: flex; flex-direction: column; }
+  .pulse b { font: 650 28px/1 var(--sans); letter-spacing: -.03em; font-variant-numeric: tabular-nums;
+    background: var(--chrome); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .pulse span { font: 600 9.5px var(--sans); color: var(--dim); letter-spacing: .14em; margin-top: 5px; text-transform: uppercase; }
+  .pulse .hot b { background: none; color: var(--warn); } .pulse .bad b { background: none; color: var(--bad); }
+  .rows { display: flex; flex-direction: column; gap: 9px; }
+  .row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; font-size: 13px; }
+  .row .k { font: 600 11px var(--mono); color: var(--drl); min-width: 42px; }
+  .row .v { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+  .row .x { font: 11px var(--mono); color: var(--dim); font-variant-numeric: tabular-nums; }
+  .up { color: var(--ok) !important; } .down { color: var(--bad) !important; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #5b5f65; align-self: center; }
+  .dot.working { background: var(--ok); box-shadow: 0 0 10px var(--ok); animation: blink 1.6s infinite; }
+  .dot.waiting { background: var(--warn); } .dot.stalled { background: var(--bad); } .dot.idle { background: #c8ccce; }
+  @keyframes blink { 50% { opacity: .35; } }
+  .news .row { grid-template-columns: 1fr; gap: 2px; }
+  .news .row .v { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .news .row .x { font-size: 10px; }
+  .bars { display: flex; flex-direction: column; gap: 10px; }
+  .bar { display: grid; grid-template-columns: 54px 1fr 42px; gap: 10px; align-items: center; font: 600 10px var(--sans); letter-spacing: .12em; color: var(--dim); }
+  .bar .tr { height: 4px; background: #1b1e23; border-radius: 3px; overflow: hidden; box-shadow: inset 0 1px 1px rgba(0,0,0,.6); }
+  .bar .tr i { display: block; height: 100%; background: var(--chrome); width: 0; transition: width .8s; border-radius: 3px; }
+  .bar .tr i.hot { background: var(--amg); }
+  .bar em { font: 11px var(--mono); font-style: normal; text-align: right; color: var(--ink); letter-spacing: 0; }
+  .hero { position: fixed; left: 50%; top: 47%; transform: translate(-50%, -50%); text-align: center; pointer-events: none;
+    transition: opacity .4s, transform .4s; z-index: 1; }
+  .hero .t { font: 200 min(15vw, 156px)/1 var(--sans); letter-spacing: -.045em; font-variant-numeric: tabular-nums;
+    background: var(--chrome); -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 2px 0 rgba(0,0,0,.6)) drop-shadow(0 0 40px rgba(111, 168, 255, .22)); }
+  .hero .s { font: 12px var(--mono); letter-spacing: .5em; color: var(--ambient); margin-top: 8px; opacity: .85; }
+  body:not(.idle) .hero { opacity: .16; transform: translate(-50%, -50%) scale(.92); }
+  .center { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; pointer-events: none; padding-bottom: 1vh; }
+  .who { display: flex; align-items: center; gap: 12px; }
+  .who img { width: 54px; height: 54px; object-fit: contain; filter: drop-shadow(0 4px 12px rgba(0,0,0,.8)); transition: transform .3s; }
+  body.speaking .who img, body.listening .who img { transform: translateY(-2px) scale(1.04); }
+  .state { font: 600 11px var(--sans); letter-spacing: .42em; color: var(--dim); text-transform: uppercase; transition: color .3s; }
+  body.listening .state { color: var(--ambient); } body.thinking .state { color: var(--warn); } body.speaking .state { color: var(--drl); }
+  .heard { margin-top: 10px; color: var(--dim); font-size: 15px; max-width: 46vw; text-align: center; min-height: 20px; }
+  .said { margin-top: 6px; font: 300 22px/1.35 var(--sans); max-width: 50vw; text-align: center; min-height: 30px; text-shadow: 0 0 24px rgba(0,0,0,.95); }
+  footer { grid-column: 1 / -1; display: flex; gap: 22px; align-items: center; font: 11px var(--mono); color: var(--dim);
+    padding-top: 10px; overflow: hidden; white-space: nowrap; position: relative; }
+  footer::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--chrome-line); opacity: .35; }
+  footer .live { color: var(--amg); font-weight: 600; letter-spacing: .12em; } footer .live::first-letter { animation: blink 1.6s infinite; }
+  footer .film { flex: 1; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+  footer .film div { display: inline-block; padding-left: 100%; animation: crawl 70s linear infinite; }
+  footer .film span { margin-right: 42px; } footer .film b { color: var(--ink); font-weight: 600; }
+  @keyframes crawl { to { transform: translateX(-100%); } }
+  footer kbd { font: 10px var(--mono); border: 1px solid #2b3037; background: var(--metal); border-radius: 5px; padding: 1px 6px; color: var(--ink); }
+  .empty { color: var(--faint); font-size: 12px; }
+  @media (max-width: 900px) {
+    html, body { overflow: auto; }
+    .grid { position: relative; grid-template-columns: 1fr; padding: 18px; }
+    .center { min-height: 62vh; order: -1; } header { order: -2; } .hero { top: 36%; } #orb { height: 70vh; }
+  }
+</style>
+</head>
+<body class="idle">
+<canvas id="orb"></canvas>
+<div class="hero"><div class="t" id="time">--:--</div><div class="s" id="secs"></div></div>
+<div class="grid">
+  <header>
+    <div class="brand"><img class="star" src="/assets/mercedes-star.svg" alt="">
+      <div class="w"><div><img class="amg" src="/assets/amg-wordmark.png" alt="AMG"><span class="stripes"><i></i><i></i><i></i></span><b class="chrome">FAROL</b></div>
+      <small id="who">EMPRESA AMG</small></div></div>
+    <div class="clock"><div class="d" id="date"></div></div>
+    <div class="wx"><div class="n" id="wx-n">--°</div><div class="s" id="wx-s"></div></div>
+  </header>
+
+  <section class="col">
+    <div class="card"><h3>Empresa <i id="pulse-at"></i></h3><div class="pulse" id="pulse"></div></div>
+    <div class="card"><h3>Agentes ao vivo <i id="team-n"></i></h3><div class="rows" id="team"></div></div>
+    <div class="card"><h3>Hoje</h3><div class="rows" id="agenda"></div></div>
+  </section>
+
+  <section class="center">
+    <div class="who"><img id="farol" src="/assets/farol/farol-idle.png" alt=""><div class="state" id="state">em espera</div></div>
+    <div class="heard" id="heard"></div>
+    <div class="said" id="said"></div>
+  </section>
+
+  <section class="col">
+    <div class="card"><h3>Mercados <i>ao vivo</i></h3><div class="rows" id="markets"></div></div>
+    <div class="card news"><h3>Notícias</h3><div class="rows" id="news"></div></div>
+    <div class="card"><h3>Este Mac <i id="host"></i></h3><div class="bars" id="mac"></div></div>
+  </section>
+
+  <footer>
+    <span class="live">● AO VIVO</span>
+    <div class="film"><div id="film"></div></div>
+    <span><kbd>esc</kbd> fechar · diz «Farol»</span>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const STATES = { idle: "em espera", listening: "a ouvir", thinking: "a pensar", speaking: "a falar", working: "a trabalhar" };
+
+// ---------------------------------------------------------------------------------------------- o orbe
+// Uma esfera de Fibonacci (a mesma ideia do Cérebro no Hub) com ~1600 pontos e as ligações entre vizinhos.
+// Reage a três coisas: o nível da voz (0-1), o estado (cor e velocidade) e um "respirar" lento em espera.
+const cv = $("orb"), cx = cv.getContext("2d");
+const N = 1600, PTS = [];
+for (let i = 0; i < N; i++) {
+  const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * Math.PI * (3 - Math.sqrt(5));
+  PTS.push({ x: Math.cos(th) * r, y, z: Math.sin(th) * r, n: Math.random() * Math.PI * 2 });
+}
+const LINKS = [];
+for (let i = 0; i < N; i += 2) for (const d of [21, 34, 55])   // na esfera de Fibonacci os vizinhos estão a 21, 34, 55 posições
+  if (i + d < N) LINKS.push([i, i + d]);
+// as cores do widget: cromado com a luz azul do habitáculo em espera, azul vivo a ouvir, âmbar a pensar, branco DRL a falar
+const COLOR = { idle: [150, 180, 225], listening: [111, 168, 255], thinking: [227, 189, 107], speaking: [238, 245, 255], working: [127, 212, 146] };
+const orb = { level: 0, target: 0, state: "idle", rot: 0, tilt: 0.35, col: [150, 180, 225], mic: false };
+let W = 0, H = 0, DPR = 1;
+// 18 dez, Marco: «está lento, parece poucos FPS». Desenho feito para 60 fps num MacBook Air em ecrã inteiro:
+// arrays fixos (nada criado por frame), os pontos em 5 camadas de profundidade (5 mudanças de cor por frame em vez de
+// 1600), as ligações só da frente, o halo só à volta do orbe e o ecrã a 1,5× no máximo.
+function size() {
+  DPR = Math.min(1.5, window.devicePixelRatio || 1);
+  W = cv.clientWidth; H = cv.clientHeight; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR); cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+addEventListener("resize", size); size();
+
+const PX = new Float32Array(N), PY = new Float32Array(N), PZ = new Float32Array(N);
+const BANDS = 5, BAND = Array.from({ length: BANDS }, () => new Uint16Array(N)), BN = new Uint16Array(BANDS);
+let last = performance.now(), slow = 0;
+function frame(now) {
+  if (document.hidden) return;
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  orb.level += (orb.target - orb.level) * Math.min(1, dt * 14);
+  orb.target *= Math.pow(0.02, dt);   // o nível cai sozinho se ninguém o mandar
+  const want = COLOR[orb.state] || COLOR.idle;
+  for (let i = 0; i < 3; i++) orb.col[i] += (want[i] - orb.col[i]) * Math.min(1, dt * 4);
+  const speed = orb.state === "thinking" ? 1.4 : orb.state === "speaking" ? 0.5 : 0.18;
+  orb.rot += dt * (speed + orb.level * 1.2);
+  const t = now / 1000, breathe = 1 + Math.sin(t * 1.3) * 0.015;
+  const R = Math.min(W, H) * (W < 900 ? 0.30 : 0.215) * breathe * (1 + orb.level * 0.18);
+  const ox = W / 2, oy = H * (W < 900 ? 0.36 : 0.47);
+  const r = orb.col[0] | 0, g = orb.col[1] | 0, b = orb.col[2] | 0;
+  const box = R * (2.2 + orb.level);
+  cx.clearRect(ox - box, oy - box, box * 2, box * 2);
+  const halo = cx.createRadialGradient(ox, oy, R * 0.2, ox, oy, box);
+  halo.addColorStop(0, `rgba(${r},${g},${b},${0.10 + orb.level * 0.22})`); halo.addColorStop(1, "rgba(0,0,0,0)");
+  cx.fillStyle = halo; cx.fillRect(ox - box, oy - box, box * 2, box * 2);
+  const cr = Math.cos(orb.rot), sr = Math.sin(orb.rot), ct = Math.cos(orb.tilt), st = Math.sin(orb.tilt);
+  const lv = orb.level * 0.22, think = orb.state === "thinking" ? 0.03 : 0;
+  BN.fill(0);
+  for (let i = 0; i < N; i++) {
+    const p = PTS[i];
+    const wob = 1 + (lv ? lv * Math.sin(p.n + t * 6 + p.y * 5) : 0) + (think ? think * Math.sin(p.n + t * 9) : 0);
+    const x = p.x * cr - p.z * sr; let z = p.x * sr + p.z * cr;
+    const y = p.y * ct - z * st; z = p.y * st + z * ct;
+    const f = 2.6 / (2.6 + z) * R * wob;
+    PX[i] = ox + x * f; PY[i] = oy + y * f; PZ[i] = z;
+    const k = Math.min(BANDS - 1, ((1 - z) / 2 * BANDS) | 0);
+    BAND[k][BN[k]++] = i;
+  }
+  cx.beginPath();
+  for (let j = 0; j < LINKS.length; j++) {
+    const a = LINKS[j][0], c = LINKS[j][1];
+    if (PZ[a] > 0.25 || PZ[c] > 0.25) continue;   // só a frente tem linhas: a esfera lê-se melhor
+    cx.moveTo(PX[a], PY[a]); cx.lineTo(PX[c], PY[c]);
+  }
+  cx.lineWidth = 0.6; cx.strokeStyle = `rgba(${r},${g},${b},${0.07 + orb.level * 0.18})`; cx.stroke();
+  for (let k = 0; k < BANDS; k++) {
+    const depth = (k + 0.5) / BANDS, s = 0.6 + depth * 1.5, h = s / 2, list = BAND[k];
+    cx.fillStyle = `rgba(${r},${g},${b},${(0.14 + depth * 0.78).toFixed(2)})`;
+    cx.beginPath();
+    for (let n = 0; n < BN[k]; n++) { const i = list[n]; cx.rect(PX[i] - h, PY[i] - h, s, s); }
+    cx.fill();
+  }
+  if (orb.level > 0.02) {
+    cx.beginPath(); cx.arc(ox, oy, R * (1.22 + orb.level * 0.3), 0, Math.PI * 2);
+    cx.strokeStyle = `rgba(${r},${g},${b},${orb.level * 0.5})`; cx.lineWidth = 1.2; cx.stroke();
+  }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
+requestAnimationFrame(frame);
+
+// O Mac (jarvis_hud.swift) chama isto; no browser fica o microfone, se a pessoa deixar.
+window.jarvis = {
+  level(v) { orb.target = Math.max(orb.target, Math.max(0, Math.min(1, +v || 0))); },
+  state(s) {
+    orb.state = STATES[s] ? s : "idle";
+    document.body.className = orb.state;
+    $("state").textContent = STATES[orb.state];
+    const pose = orb.state === "thinking" ? "think" : orb.state === "working" ? "work" : "idle";
+    const img = $("farol"); if (!img.src.endsWith(`farol-${pose}.png`)) img.src = `/assets/farol/farol-${pose}.png`;
+  },
+  heard(text) { $("heard").textContent = text ? `«${text}»` : ""; },
+  say(text) { $("said").textContent = text || ""; },
+  refresh() { load(); },
+};
+
+async function micLevel() {   // só fora da app: no Mac o nível vem da voz do próprio Jarvis
+  if (window.webkit?.messageHandlers?.amg || orb.mic) return;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: true }); orb.mic = true;
+    const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(s).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    setInterval(() => { an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); jarvis.level(m / 60); }, 33);
+  } catch { /* sem microfone: o orbe respira sozinho */ }
+}
+document.addEventListener("click", micLevel, { once: true });
+
+// ---------------------------------------------------------------------------------------------- os dados
+let token = window.AMG_TOKEN || sessionStorage.getItem("token");
+async function api(path) {
+  for (let i = 0; i < 2; i++) {
+    if (!token) {
+      const r = await fetch("/api/auth/auto", { method: "POST" }).catch(() => null);
+      if (r?.ok) { token = (await r.json()).token; sessionStorage.setItem("token", token); }
+    }
+    const res = await fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} }).catch(() => null);
+    if (res?.status === 401) { token = null; continue; }
+    return res?.ok ? res.json() : null;
+  }
+  return null;
+}
+
+const num = (v, d = 0) => Number(v).toLocaleString("pt-PT", { maximumFractionDigits: d, minimumFractionDigits: d });
+function price(m) {
+  const p = m.price;
+  if (m.sym === "EUR/USD") return num(p, 4);
+  return (m.unit || "") + (p >= 1000 ? num(p, 0) : num(p, 2));
+}
+const hhmm = (s) => (s || "").slice(11, 16);
+
+function draw(s) {
+  $("who").textContent = `${(s.name || "").toUpperCase()} · EMPRESA AMG`;
+  const w = s.weather;
+  if (w) { $("wx-n").textContent = `${w.now ?? w.max}°`; $("wx-s").textContent = `${w.sky} · ${w.min}°/${w.max}°${w.rain >= 20 ? ` · ☂ ${w.rain}%` : ""}`; }
+  const p = s.pulse || {};
+  const cell = (n, label, cls = "") => `<div class="${n ? cls : ""}"><b>${n > 999 ? "999+" : n ?? 0}</b><span>${label}</span></div>`;
+  $("pulse").innerHTML = cell(p.tasks, "tarefas") + cell(p.mine, "minhas") + cell(p.blocked, "bloqueadas", "bad")
+    + cell(p.approvals, "aprovações", "hot") + cell(p.plans, "planos") + cell(p.unread, "avisos", "hot");
+  $("pulse-at").textContent = new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+  const team = s.team || [];
+  $("team-n").textContent = `${team.filter((t) => t.state === "working").length} a trabalhar`;
+  $("team").innerHTML = team.length ? team.map((t) => `<div class="row"><span class="dot ${esc(t.state)}"></span>
+    <span class="v"><b>${esc(t.who)}</b> ${esc(t.what || t.project || "")}</span><span class="x">${esc(t.project || "")}</span></div>`).join("")
+    : `<div class="empty">Nenhuma janela do Claude aberta.</div>`;
+  const ag = s.agenda;
+  $("agenda").innerHTML = ag == null ? `<div class="empty">Dá acesso ao Calendário ao Agente AMG.</div>`
+    : ag.length ? ag.slice(0, 5).map((e) => `<div class="row"><span class="k">${e.all_day ? "dia" : hhmm(e.start)}</span>
+      <span class="v">${esc(e.title)}</span><span class="x">${e.today ? "" : "amanhã"}</span></div>`).join("")
+    : `<div class="empty">Nada marcado. Dia livre para faturar.</div>`;
+  $("markets").innerHTML = (s.markets || []).map((m) => `<div class="row"><span class="k">${esc(m.sym)}</span><span class="v"></span>
+    <span class="x">${price(m)} ${m.chg == null ? "" : `<b class="${m.chg >= 0 ? "up" : "down"}">${m.chg >= 0 ? "▲" : "▼"} ${num(Math.abs(m.chg), 2)}%</b>`}</span></div>`).join("")
+    || `<div class="empty">Sem cotações agora.</div>`;
+  $("news").innerHTML = (s.news || []).slice(0, 4).map((n) => `<div class="row"><span class="v">${esc(n.title)}</span><span class="x">${esc(n.source)}</span></div>`).join("")
+    || `<div class="empty">Sem notícias agora.</div>`;
+  const mac = s.mac || {};
+  $("host").textContent = mac.host || "";
+  const bar = (label, v, extra = "") => v == null ? "" : `<div class="bar"><span>${label}</span><div class="tr"><i class="${v > 80 ? "hot" : ""}" style="width:${v}%"></i></div><em>${v}%${extra}</em></div>`;
+  $("mac").innerHTML = bar("CPU", mac.cpu) + bar("MEM", mac.mem) + bar("DISCO", mac.disk) + bar(mac.charging ? "BAT ⚡" : "BAT", mac.battery);
+  const film = (s.film || []).map((f) => `<span><b>${esc(f.who || "")}</b> ${esc((f.text || "").slice(0, 80))}</span>`).join("");
+  if (film && $("film").dataset.f !== film) { $("film").dataset.f = film; $("film").innerHTML = film; }
+}
+
+async function load() { const s = await api("/api/farol/hud"); if (s) draw(s); }
+function tick() {
+  const d = new Date();
+  $("time").textContent = d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+  $("secs").textContent = String(d.getSeconds()).padStart(2, "0");
+  $("date").textContent = d.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" });
+}
+tick(); setInterval(tick, 1000);
+load(); setInterval(load, 30000);
+addEventListener("keydown", (e) => { if (e.key === "Escape") window.webkit?.messageHandlers?.amg?.postMessage("close"); });
+</script>
+</body>
+</html>

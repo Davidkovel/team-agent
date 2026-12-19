@@ -934,3 +934,21 @@ html.is-phone #m-home .m-nrow b { font-size: 13.5px; }
 html.is-phone #m-home .m-nrow span, html.is-phone #m-home .m-nrow time { font-size: 12px; }
 html.is-phone #m-home .m-nrow .av, html.is-phone #m-home .m-nrow .m-ico { width: 30px; height: 30px; font-size: 12px; }
 html.is-phone #m-home .m-nrow .m-ico svg.i { width: 15px; height: 15px; }
+
+/* Keep the existing AMG chrome usable on narrow iPhones. */
+html.is-phone #m-bar {
+  grid-template-columns: minmax(44px, 1fr) minmax(0, 1.3fr) minmax(94px, 1fr);
+  column-gap: 4px;
+  padding-inline: max(10px, env(safe-area-inset-left, 0px)) max(10px, env(safe-area-inset-right, 0px));
+}
+html.is-phone #m-bar .m-left, html.is-phone #m-bar .m-right { min-width: 0; gap: 4px; }
+html.is-phone #m-bar .m-title, html.is-phone #m-bar .m-back span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+html.is-phone #m-bar .m-back { height: 44px; margin-left: 0; max-width: 100%; padding-inline: 5px 8px; }
+html.is-phone #m-bar .m-back svg.i { flex: 0 0 auto; }
+html.is-phone #m-bar .m-btn { width: 44px; height: 44px; flex: 0 0 44px; }
+html.is-phone #m-tabs {
+  left: max(10px, env(safe-area-inset-left, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
+}

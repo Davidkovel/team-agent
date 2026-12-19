@@ -1,4 +1,4 @@
-// jarvis_sky.swift: o que o Skydive da OpenAI (dez 2026) faz, no nosso Jarvis (16 Dez, David: «quero fazer as
+// farol_sky.swift: o que o Skydive da OpenAI (dez 2026) faz, no nosso Farol (16 Dez, David: «quero fazer as
 // funcionalidades todas iguais ou melhores»). Olhos (o ecrã e a câmara), prints, e-mails no Gmail com o print colado,
 // o Calendário do Mac, o círculo que mostra onde carregar, o ritmo das mãos, truques de sons (estalar os dedos, palmas,
 // assobiar, bater na mesa) e tarefas de vários passos a ver o ecrã. Pára com Esc, ou mexendo no rato.
@@ -11,8 +11,8 @@ import SoundAnalysis
 
 /// Um anel que pulsa à volta de uma coisa no ecrã: o que as mãos vão carregar, ou o que ele perguntou onde está.
 /// Não apanha cliques: o rato passa através dele.
-final class JarvisRing {
-    static let shared = JarvisRing()
+final class FarolRing {
+    static let shared = FarolRing()
     private var win: NSWindow?
     private var hideLater: DispatchWorkItem?
 
@@ -93,10 +93,10 @@ final class JarvisRing {
 
 // MARK: uma tarefa de vários passos
 
-/// O cérebro disse "goal": o Jarvis faz as ações, espera que o ecrã assente, volta a lê-lo e pergunta o passo seguinte,
+/// O cérebro disse "goal": o Farol faz as ações, espera que o ecrã assente, volta a lê-lo e pergunta o passo seguinte,
 /// até ao fim (no máximo 12, o Hub conta). Enquanto dura: Esc pára tudo, e mexer no rato também (o rato é dele).
-final class JarvisJob {
-    static let shared = JarvisJob()
+final class FarolJob {
+    static let shared = FarolJob()
     private(set) var goal = ""
     private(set) var step = 0
     private(set) var run = 0
@@ -113,13 +113,13 @@ final class JarvisJob {
     private func begin() {
         step = 0
         run += 1
-        let hands = JarvisHands.shared
+        let hands = FarolHands.shared
         hands.lastPos = hands.cursor()
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown]) { e in
-            if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == JarvisHands.mark { return }   // o rato das mãos
+            if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == FarolHands.mark { return }   // o rato das mãos
             let p = e.cgEvent?.location ?? hands.lastPos
             if e.type == .mouseMoved && hypot(p.x - hands.lastPos.x, p.y - hands.lastPos.y) < 36 { return }
-            DispatchQueue.main.async { Jarvis.shared.takeover() }
+            DispatchQueue.main.async { Farol.shared.takeover() }
         }
     }
 
@@ -136,8 +136,8 @@ final class JarvisJob {
 // MARK: a câmara
 
 /// Uma foto pela câmara do Mac (uma folha, um caderno, uma coisa na mão dele), para o cérebro ver.
-final class JarvisEye: NSObject, AVCapturePhotoCaptureDelegate {
-    static let shared = JarvisEye()
+final class FarolEye: NSObject, AVCapturePhotoCaptureDelegate {
+    static let shared = FarolEye()
     private var session: AVCaptureSession?
     private var done: ((Data?) -> Void)?
 
@@ -194,12 +194,12 @@ final class JarvisEye: NSObject, AVCapturePhotoCaptureDelegate {
 // MARK: os sons dos truques
 
 /// Estalar os dedos, bater palmas, assobiar, bater na mesa: o classificador de sons do próprio Mac (SoundAnalysis),
-/// só para os sons que têm um truque. Ouve com o microfone que estiver aberto (o da palavra «Jarvis» ou o da pílula).
-final class JarvisSounds: NSObject, SNResultsObserving {
-    static let shared = JarvisSounds()
+/// só para os sons que têm um truque. Ouve com o microfone que estiver aberto (o da palavra «Farol» ou o da pílula).
+final class FarolSounds: NSObject, SNResultsObserving {
+    static let shared = FarolSounds()
     static let labels: [(String, String)] = [("finger_snapping", "snap"), ("clapping", "clap"), ("whistling", "whistle"), ("knock", "knock")]
     var wanted: Set<String> = []
-    private let q = DispatchQueue(label: "pt.amg.jarvis.sons")
+    private let q = DispatchQueue(label: "pt.amg.farol.sons")
     private var lastFire = Date.distantPast
 
     /// O que dar a cada pedaço de som de um microfone com este formato; nil sem truques de som.
@@ -222,7 +222,7 @@ final class JarvisSounds: NSObject, SNResultsObserving {
         guard let r = result as? SNClassificationResult else { return }
         for (label, key) in Self.labels where wanted.contains(key) {
             if let c = r.classification(forIdentifier: label), c.confidence > (key == "snap" ? 0.6 : 0.75) {
-                jlog("som: \(label) \(String(format: "%.2f", c.confidence))")
+                flog("som: \(label) \(String(format: "%.2f", c.confidence))")
                 DispatchQueue.main.async { self.fire(key) }
                 return
             }
@@ -230,9 +230,9 @@ final class JarvisSounds: NSObject, SNResultsObserving {
     }
 
     private func fire(_ key: String) {
-        guard Date().timeIntervalSince(lastFire) > 3, !Jarvis.shared.talking else { return }
+        guard Date().timeIntervalSince(lastFire) > 3, !Farol.shared.talking else { return }
         lastFire = Date()
-        Jarvis.shared.trick(key)
+        Farol.shared.trick(key)
     }
 }
 
@@ -240,8 +240,8 @@ final class JarvisSounds: NSObject, SNResultsObserving {
 
 /// O Calendário (EventKit): os próximos 21 dias vão para o Hub (que responde «o que tenho amanhã?» sozinho, também no
 /// telemóvel); marcar, mudar e apagar fazem-se aqui.
-final class JarvisCalendar {
-    static let shared = JarvisCalendar()
+final class FarolCalendar {
+    static let shared = FarolCalendar()
     let store = EKEventStore()
     private var later: DispatchWorkItem?
     private var started = false
@@ -268,7 +268,7 @@ final class JarvisCalendar {
 
     func start() {
         access { [weak self] ok in
-            guard let self, ok, !self.started else { if !ok { jlog("agenda: sem acesso ao Calendário") }; return }
+            guard let self, ok, !self.started else { if !ok { flog("agenda: sem acesso ao Calendário") }; return }
             self.started = true
             self.sync()
             NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: self.store, queue: .main) { [weak self] _ in self?.soon() }
@@ -292,8 +292,8 @@ final class JarvisCalendar {
                 ["id": e.eventIdentifier ?? "", "title": e.title ?? "", "start": stamp.string(from: e.startDate),
                  "end": stamp.string(from: e.endDate), "all_day": e.isAllDay, "cal": e.calendar?.title ?? "", "place": e.location ?? ""]
             }
-        Jarvis.shared.call("api/jarvis/calendar", ["events": rows], timeout: 15) { res in
-            jlog("agenda: \(rows.count) eventos para o Hub \(res == nil ? "(falhou)" : "")")
+        Farol.shared.call("api/farol/calendar", ["events": rows], timeout: 15) { res in
+            flog("agenda: \(rows.count) eventos para o Hub \(res == nil ? "(falhou)" : "")")
         }
     }
 
@@ -351,9 +351,9 @@ final class JarvisCalendar {
     }
 }
 
-// MARK: o Jarvis: olhos, prints, e-mail, apontar, ritmo, truques
+// MARK: o Farol: olhos, prints, e-mail, apontar, ritmo, truques
 
-extension Jarvis {
+extension Farol {
     var eyesDir: String { home + "/brain/olhos" }
 
     /// Uma imagem nova em olhos/ (o Hub só deixa o cérebro abrir imagens daqui); ficam as últimas 40.
@@ -400,7 +400,7 @@ extension Jarvis {
         m.status = camera ? "📷 A olhar pela câmara" : "👀 A olhar para o ecrã"
         show()
         if camera {
-            JarvisEye.shared.photo { [weak self] data in
+            FarolEye.shared.photo { [weak self] data in
                 guard let self, mine == self.turn else { return }
                 guard let data else {
                     self.answer(["say": "Não consegui usar a câmara. Liga o Agente AMG em Definições, Privacidade e segurança, Câmara."])
@@ -410,7 +410,7 @@ extension Jarvis {
                 background {
                     try? data.write(to: URL(fileURLWithPath: path))
                     shell("/usr/bin/sips", ["-Z", "1800", path])
-                    DispatchQueue.main.async { if mine == self.turn { self.ask(question, images: [path], goal: JarvisJob.shared.goal, step: JarvisJob.shared.step) } }
+                    DispatchQueue.main.async { if mine == self.turn { self.ask(question, images: [path], goal: FarolJob.shared.goal, step: FarolJob.shared.step) } }
                 }
             }
             return
@@ -420,14 +420,14 @@ extension Jarvis {
             guard let self, mine == self.turn else { return }
             let path = self.eyesFile("ecra")
             let win = self.frontWindowID()
-            JarvisRing.shared.hide()
+            FarolRing.shared.hide()
             background {
                 shell("/usr/sbin/screencapture", ["-x", "-t", "jpg"] + (win.map { ["-o", "-l", "\($0)"] } ?? ["-m"]) + [path])
                 shell("/usr/bin/sips", ["-Z", "1800", path])
                 DispatchQueue.main.async {
                     guard mine == self.turn else { return }
                     guard FileManager.default.fileExists(atPath: path) else { self.answer(["say": "Não consegui tirar a imagem do ecrã."]); return }
-                    self.ask(question, images: [path], goal: JarvisJob.shared.goal, step: JarvisJob.shared.step)
+                    self.ask(question, images: [path], goal: FarolJob.shared.goal, step: FarolJob.shared.step)
                 }
             }
         }
@@ -449,7 +449,7 @@ extension Jarvis {
         if let win { args += ["-o", "-l", "\(win)"] } else if let r = rect {
             args += ["-R", "\(Int(r.minX)),\(Int(r.minY)),\(Int(r.width)),\(Int(r.height))"]
         } else { args += ["-m"] }
-        JarvisRing.shared.hide()
+        FarolRing.shared.hide()
         background {
             shell("/usr/sbin/screencapture", args + [path])
             let img = NSImage(contentsOfFile: path)
@@ -458,7 +458,7 @@ extension Jarvis {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.writeObjects([img])
                 if let r = rect ?? NSScreen.screens.first.map({ CGRect(origin: .zero, size: $0.frame.size) }) {
-                    JarvisRing.shared.show(r, note: "📸 copiado", seconds: 1.2)
+                    FarolRing.shared.show(r, note: "📸 copiado", seconds: 1.2)
                 }
                 self.handsReport(true, "📸 Print copiado (⌘V para colar)")
             }
@@ -549,18 +549,18 @@ extension Jarvis {
         let k = jfold(a["text"] as? String ?? "")
         let i = el >= 0 && el < hands.seen.count ? el : hands.seen.firstIndex { !k.isEmpty && jfold($0.text) == k }
         guard let i else { hands.say("Não encontrei isso no ecrã."); return }
-        JarvisRing.shared.show(hands.seen[i].frame, note: note.isEmpty ? "aqui" : "👉 " + note, seconds: 4)
+        FarolRing.shared.show(hands.seen[i].frame, note: note.isEmpty ? "aqui" : "👉 " + note, seconds: 4)
     }
 
-    /// "tricks": os sons com truque mudaram; o microfone da palavra «Jarvis» passa a ouvi-los (ou deixa).
+    /// "tricks": os sons com truque mudaram; o microfone da palavra «Farol» passa a ouvi-los (ou deixa).
     func setSounds(_ sounds: [String]) {
-        JarvisSounds.shared.wanted = Set(sounds)
-        jlog("truques: sons \(sounds)")
-        if !isOpen { JarvisWake.shared.pause(); JarvisWake.shared.resume() }
+        FarolSounds.shared.wanted = Set(sounds)
+        flog("truques: sons \(sounds)")
+        if !isOpen { FarolWake.shared.pause(); FarolWake.shared.resume() }
     }
 
     func loadTricks() {
-        call("api/jarvis/truques", nil, timeout: 10) { [weak self] res in
+        call("api/farol/truques", nil, timeout: 10) { [weak self] res in
             guard let res else { return }
             self?.setSounds(res["sounds"] as? [String] ?? [])
         }
@@ -569,17 +569,17 @@ extension Jarvis {
     /// Um som com truque (estalaram-se os dedos…): o Hub diz o que ele ensinou para esse som, e faz-se.
     func trick(_ key: String) {
         guard m.phase != .thinking else { return }
-        jlog("truque: \(key)")
+        flog("truque: \(key)")
         ask("", sound: key)
     }
 
-    /// Ele mexeu no rato a meio de uma tarefa: o rato é dele, o Jarvis pára.
+    /// Ele mexeu no rato a meio de uma tarefa: o rato é dele, o Farol pára.
     func takeover() {
-        guard JarvisJob.shared.active else { return }
-        jlog("tarefa: ele mexeu no rato, parei")
-        JarvisJob.shared.end()
+        guard FarolJob.shared.active else { return }
+        flog("tarefa: ele mexeu no rato, parei")
+        FarolJob.shared.end()
         hands.stop()
-        JarvisRing.shared.hide()
+        FarolRing.shared.hide()
         turn += 1   // a resposta que vinha a caminho já não conta
         m.card = nil
         m.status = ""
@@ -591,7 +591,7 @@ extension Jarvis {
 
     /// O passo seguinte de uma tarefa: espera que o ecrã assente e volta a perguntar, com o ecrã novo.
     func nextStep(_ goal: String, after wait: Double) {
-        let job = JarvisJob.shared
+        let job = FarolJob.shared
         let n = job.next(goal)
         let run = job.run
         m.phase = .thinking

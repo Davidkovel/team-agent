@@ -1,15 +1,15 @@
-"""Jarvis: the personal agent behind one button (14 Dec, David: «um botão que nós apertamos e falamos com o Jarvis... uma
+"""Farol: the personal agent behind one button (14 Dec, David: «um botão que nós apertamos e falamos com o Farol... uma
 inteligência artificial esperta... se houver alguma dúvida ela que fale comigo... que eu possa mandá-lo fazer qualquer
 tarefa, responder aos e-mails, fazer um site»).
 
 This module is the part that needs no web server: what is said is cleaned, the quick commands are understood without any
 AI (music, volume, the hour, the weather), the WhatsApp contacts are found by name, and the brain's JSON is read. The
-router (routers/jarvis.py) asks the brain (Claude Sonnet) the rest and keeps the conversation; the Mac app
-(mac/jarvis.swift) listens, shows the pill at the top of the screen, speaks and does what is asked; the phone does the
-same on the Hub's page #/jarvis.
+router (routers/farol.py) asks the brain (Claude Sonnet) the rest and keeps the conversation; the Mac app
+(mac/farol.swift) listens, shows the pill at the top of the screen, speaks and does what is asked; the phone does the
+same on the Hub's page #/farol.
 
 The contacts come from WhatsApp on this Mac (the app reads its database and sends the list here). They stay in
-~/.team-agent/jarvis on this computer: never in the database, never in the sync, never sent to an AI.
+~/.team-agent/farol on this computer: never in the database, never in the sync, never sent to an AI.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import re
 import time
 import unicodedata
@@ -24,7 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote_plus
 
-HOME = Path.home() / ".team-agent" / "jarvis"
+HOME = Path.home() / ".team-agent" / "farol"
 CONTACTS = HOME / "contacts.json"
 PHOTOS = HOME / "photos"
 CONFIG = HOME / "config.json"
@@ -34,7 +35,17 @@ VOICES = HOME / "voz"   # the spoken answers, cached by text (the same «Estou a
 # robotic Joana. Duarte is Microsoft's neural pt-PT man (the same edge-tts voices as the carousels' voice-overs,
 # library/skills/instagram-carousel/scripts/voice); a little slower and lower than his default reads calm.
 # 16 Dec, David found -6%/-3Hz still «muito a NPC», not professional enough; of six samples he picked this deeper one.
-VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "-3%", "-9Hz"
+# 17 Dec, Marco: the lowered pitch sounded like a robot. Natural now; ~/.team-agent/farol/config.json may name another
+# voice ("voice": "en-US-AndrewMultilingualNeural").
+VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "+0%", "+0Hz"
+
+
+def chosen_voice() -> str:
+    try:
+        name = str(json.loads(CONFIG.read_text(encoding="utf-8")).get("voice") or "")
+    except (OSError, ValueError, AttributeError):
+        return VOICE
+    return name if re.fullmatch(r"[a-z]{2}-[A-Z]{2}-\w+Neural", name) else VOICE
 
 
 def fold(text: str) -> str:
@@ -43,7 +54,7 @@ def fold(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9%:]+", " ", t).split())
 
 
-WAKE = re.compile(r"^\s*(?:(?:ok|ei|hey|hei|ola|olá)\s*,?\s*)?(?:jarvis|j[aá]rvis|jarvas|jervis|travis)\b[\s,.!?:;-]*", re.I)
+WAKE = re.compile(r"^\s*(?:(?:ok|ei|hey|hei|ola|olá)\s*,?\s*)?(?:far[oó]l|farou|farole)\b[\s,.!?:;-]*", re.I)
 
 
 def clean(text: str) -> str:
@@ -175,6 +186,17 @@ def _fast(t: str, here: str, last: dict | None, pages: dict | None, screen: list
     return _one(t, here, pages, screen) if len(t) <= 90 else None
 
 
+# O Modo Jarvis e o briefing (18 dez, Marco: o Kobi e o OpenJarvis têm o orbe em ecrã inteiro com o bom-dia; o nosso
+# diz também a empresa). Sem IA: abre logo e o briefing junta números reais (jarvis_hud.briefing).
+HUD = re.compile(r"^(?:(?:abre|abrir|mostra|mostra me|liga|ligar|ativa|ativar|entra|entrar|poe|mete|vai)(?: (?:no|em|o|me|para o))* )?"
+                 r"(?:o )?(?:modo (?:farol|jarvis|completo|ecra inteiro|j a r v i s|total)|painel (?:do farol|do jarvis|completo|todo|geral)|hud)$"
+                 r"|^mostra(?: me)? tudo$|^ecra (?:do farol|do jarvis|completo)$")
+HUD_OFF = re.compile(r"^(?:fecha|fechar|sai|sair|desliga|desligar|tira|esconde)(?: (?:do|o|me|de))* (?:modo (?:farol|jarvis|completo|ecra inteiro|total)|painel|hud)$")
+BRIEF = re.compile(r"^(?:(?:bom dia|boa tarde|boa noite)(?: (?:farol|jarvis|chefe|mano))?"
+                   r"|(?:(?:faz|faz me|da|da me|quero|diz|diz me|qual e)(?: (?:o|um|me|ai))* )?(?:briefing|resumo do dia|ponto de situacao(?: do dia)?|ponto da situacao)"
+                   r"|como (?:esta|vai|e que esta) o (?:dia|meu dia|dia de hoje)|o que (?:ha|tenho) (?:para|pra) hoje)$")
+
+
 def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None) -> dict | None:
     if _scrollable(here) or SCROLL_WORD.search(t):
         out = _scroll(t, scrollable=_scrollable(here))
@@ -202,6 +224,12 @@ def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None
         return _hands([{"type": "click", "what": "video", "nth": n, "web": ""}], "▶ O vídeo" if n == 0 else f"▶ O {ORD_SAY[word]} vídeo")
     if PLAYPAUSE.match(t) and VIDEO_HERE.search(here or ""):   # a video in front: «pausa» is the video, not Spotify
         return _hands([{"type": "media"}], "⏯ Vídeo")
+    if HUD_OFF.match(t):
+        return {"say": "", "show": "Painel fechado", "actions": [{"type": "hud", "on": False}]}
+    if HUD.match(t):
+        return {"say": "", "show": "🌀 Painel", "actions": [{"type": "hud", "on": True}]}
+    if BRIEF.match(t):
+        return {"say": "", "show": "☀️ O teu dia", "actions": [{"type": "briefing"}]}
     for rx, make in FAST:
         m = rx.search(t)
         if m:
@@ -214,8 +242,8 @@ def _one(t: str, here: str, pages: dict | None, screen: list[dict] | None = None
 
 # ------------------------------------------------------------------------------- calls and messages, with no AI
 # David, after a reel of an assistant asking «Qual Gabriel?», «o que eu mando?», «posso mandar?»: «disse-lhe "liga ao
-# Marco pelo FaceTime" e ele disse que não percebeu... quero que me dês opções e me faças perguntas logo que o Jarvis
-# tiver alguma dúvida... quero poder fazer tudo só por falar com o Jarvis». A call or a message to someone in the
+# Marco pelo FaceTime" e ele disse que não percebeu... quero que me dês opções e me faças perguntas logo que o Farol
+# tiver alguma dúvida... quero poder fazer tudo só por falar com o Farol». A call or a message to someone in the
 # contacts is understood here; the Hub then finds the person and asks only what is missing (which Marco, FaceTime or
 # the phone, what to say), with the options on the card to tap or to say («o segundo», «FaceTime»).
 CALL_VERB = r"(?:liga me|liga|ligar|ligue|ligas|telefona me|telefona|telefonar|telefone|chama|chamar)"
@@ -321,7 +349,7 @@ SKIP_AD = re.compile(r"^(?:salta|saltar|passa|passar|ignora|ignorar|tira|tirar|f
 # bit... more... keep going until I tell you to stop», open this video): «quando lhe digo para abrir alguma coisa ele diz
 # que tem um erro... eu não quero nenhum delay... se eu te mandar fazer alguma tarefa eu quero vê-la tu a fazeres».
 # Opening, searching, scrolling, clicking and closing are understood here in a millisecond and the Mac does them on the
-# screen, where he sees the mouse go and the page move (mac/jarvis_hands.swift). Only what these rules don't know goes
+# screen, where he sees the mouse go and the page move (mac/farol_hands.swift). Only what these rules don't know goes
 # to the brain. `show` is the line the pill shows while it works; nothing is said out loud.
 GMAIL = "https://mail.google.com"
 SITES = {   # what he says, folded → (the name on the pill, the page)
@@ -430,7 +458,7 @@ VIDEO_WORDS = {"abre", "abrir", "abra", "clica", "clicar", "clique", "carrega", 
                "da", "play", "toca", "liga", "reproduz", "quero", "mostra", "seleciona", "escolhe", "me", "em", "no", "na", "nesse",
                "neste", "nessa", "nesta", "esse", "este", "essa", "esta", "aquele", "aquela", "o", "a", "um", "uma", "do", "ao",
                "de", "desta", "video", "videos", "short", "resultado", "youtube", "lista", "pagina", "ecra", "ai", "ali", "aqui",
-               "cima", "que", "ta", "aparece", "tens", "tenho", "numero", "n", "agora", "por", "favor", "jarvis", "pa", "mano"}
+               "cima", "que", "ta", "aparece", "tens", "tenho", "numero", "n", "agora", "por", "favor", "farol", "pa", "mano"}
 VIDEO_PLACE = re.compile(r"\b(lista|ai|ali|aqui|cima|ecra|pagina|primeiro|segundo|terceiro|quarto|quinto|sexto|ultimo|dois|tres|"
                          r"quatro|cinco|seis|[1-6])\b")
 
@@ -895,7 +923,7 @@ def first_name(c: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------- the brain's answer
-ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "note",
+ACTIONS = {"music", "play", "volume", "open_url", "open_app", "search", "timer", "reminder", "hub", "whatsapp", "task", "tell", "note",
            "weather", "lock", "open", "youtube", "quit_app", "hide", "scroll", "keys", "click", "type", "media", "fullscreen",
            "call", "message", "skip_ad", "look", "trick", "event", "move_event", "delete_event", "shot", "mail", "point", "speed"}
 
@@ -904,7 +932,7 @@ MEDIA_URL = re.compile(r"youtube\.com/(?:watch|shorts)|youtu\.be/|music\.youtube
 
 
 def stay(text: str, out: dict, here: str = "") -> bool:
-    """After this answer, does the Jarvis keep listening for the next order (16 Dec, David: «só pare de me ouvir quando
+    """After this answer, does the Farol keep listening for the next order (16 Dec, David: «só pare de me ouvir quando
     eu disser... às vezes tenho tarefas seguidas»)? Yes, unless what it just did makes sound the microphone would take
     for him: a video, music, a call he just joined."""
     if out.get("listen"):
@@ -973,13 +1001,67 @@ def spoken(text: str) -> str:
     return text.strip(" ,")
 
 
+# 18 Dez, Marco: «aquela voz do Farol... irritante... tens que melhorar essa merda». A voz boa é a ElevenLabs: com a
+# chave no Porta-chaves deste Mac (serviço «amg-elevenlabs»; ou ELEVENLABS_API_KEY), o Farol fala com ela; sem chave,
+# ou se ela falhar (créditos no fim, sem rede), fica a do Edge. config.json pode mudar a voz («eleven_voice», o ID) e o
+# modelo («eleven_model»). Por omissão: o George (calmo, grave, de mordomo, das vozes que qualquer conta tem) no Flash
+# v2.5, o modelo mais rápido (~0,1 s), a falar português.
+ELEVEN_VOICE, ELEVEN_MODEL = "JBFqnCBsd6RMkjVDRZzb", "eleven_flash_v2_5"
+_eleven_key: tuple[float, str] = (0.0, "")
+
+
+def eleven_key() -> str:
+    """A chave da ElevenLabs deste Mac (vista de 5 em 5 min, nunca escrita em ficheiros do repo)."""
+    global _eleven_key
+    import os
+    import subprocess
+    if os.environ.get("ELEVENLABS_API_KEY"):
+        return os.environ["ELEVENLABS_API_KEY"].strip()
+    if time.monotonic() - _eleven_key[0] < 300:
+        return _eleven_key[1]
+    key = ""
+    try:
+        key = subprocess.run(["security", "find-generic-password", "-s", "amg-elevenlabs", "-w"],
+                             capture_output=True, text=True, timeout=3).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _eleven_key = (time.monotonic(), key)
+    return key
+
+
+def eleven_choice() -> tuple[str, str]:
+    try:
+        c = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        c = {}
+    v = str(c.get("eleven_voice") or ELEVEN_VOICE)
+    m = str(c.get("eleven_model") or ELEVEN_MODEL)
+    return (v if re.fullmatch(r"[A-Za-z0-9]{10,40}", v) else ELEVEN_VOICE), (m if re.fullmatch(r"eleven_[a-z0-9_]+", m) else ELEVEN_MODEL)
+
+
+async def _eleven(text: str, key: str) -> bytes:
+    import httpx
+    voice_id, model = eleven_choice()
+    body = {"text": text, "model_id": model,
+            "voice_settings": {"stability": 0.5, "similarity_boost": 0.75, "style": 0.0, "use_speaker_boost": True}}
+    if "flash" in model or "turbo" in model:
+        body["language_code"] = "pt"
+    async with httpx.AsyncClient(timeout=12) as c:
+        r = await c.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}", params={"output_format": "mp3_44100_128"},
+                         headers={"xi-api-key": key, "accept": "audio/mpeg"}, json=body)
+    if r.status_code != 200 or not r.content:
+        raise RuntimeError(f"elevenlabs {r.status_code}: {r.text[:120]}")
+    return r.content
+
+
 async def voice(text: str) -> bytes | None:
     """The answer in Duarte's voice (MP3), or None (no edge-tts, no internet): then the Mac speaks with its own voice.
     The same text asked twice at once (the Hub got ahead of the Mac, see voice_soon) is made only once."""
     text = spoken(text)[:1500]
     if not text:
         return None
-    key = hashlib.sha1(f"{VOICE}|{VOICE_RATE}|{VOICE_PITCH}|{text}".encode()).hexdigest()[:24]
+    who = "eleven:" + ":".join(eleven_choice()) if eleven_key() else f"{chosen_voice()}|{VOICE_RATE}|{VOICE_PITCH}"
+    key = hashlib.sha1(f"{who}|{text}".encode()).hexdigest()[:24]
     cached = VOICES / f"{key}.mp3"
     if cached.exists():
         return cached.read_bytes()
@@ -1065,7 +1147,7 @@ async def _speak_line(text: str) -> bytes:
                           "Path:speech.config\r\n\r\n"
                           '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false",'
                           '"wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n')
-        cfg = TTSConfig(VOICE, VOICE_RATE, "+0%", VOICE_PITCH, "SentenceBoundary")
+        cfg = TTSConfig(chosen_voice(), VOICE_RATE, "+0%", VOICE_PITCH, "SentenceBoundary")
         await ws.send_str(ssml_headers_plus_data(connect_id(), date_to_string(),
                                                  mkssml(cfg, escape(remove_incompatible_characters(text)))))
         audio = bytearray()
@@ -1087,6 +1169,15 @@ async def _speak_line(text: str) -> bytes:
 
 
 async def _make(text: str, cached: Path) -> bytes | None:
+    k = eleven_key()
+    if k:
+        try:
+            audio = await _eleven(text, k)
+            VOICES.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(audio)
+            return audio
+        except Exception as e:   # sem créditos ou sem rede: a voz do Edge, para ele nunca ficar calado
+            logging.getLogger(__name__).warning("farol voz elevenlabs: %s", e)
     try:
         import edge_tts
     except ImportError:
@@ -1100,7 +1191,7 @@ async def _make(text: str, cached: Path) -> bytes | None:
         buf = bytearray()
 
         async def fetch():
-            async for chunk in edge_tts.Communicate(text, VOICE, rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
+            async for chunk in edge_tts.Communicate(text, chosen_voice(), rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
                 if chunk["type"] == "audio":
                     buf.extend(chunk["data"])
         try:
@@ -1133,7 +1224,7 @@ def parts(text: str) -> list[str]:
 # learns «when I snap my fingers, send», moves a meeting, says which e-mails come first, mails a screenshot, shows where a
 # thing is, works step by step watching the screen and stops at Esc): «quero fazer as funcionalidades todas iguais ou
 # melhores». Here the part with no AI: the words that ask for them, the tricks he taught and the calendar the Mac sends
-# (kept in ~/.team-agent/jarvis on this computer, never in the database or the sync).
+# (kept in ~/.team-agent/farol on this computer, never in the database or the sync).
 EYES = HOME / "brain" / "olhos"   # inside the brain's folder: Claude opens the pictures with its own Read tool
 TRICKS = HOME / "truques.json"
 AGENDA = HOME / "agenda.json"
@@ -1455,3 +1546,28 @@ def eyes(paths, data_url: str = "") -> list[Path]:
         if 1000 < len(raw) < 12_000_000:
             out.append(keep_eyes(raw, "png" if m.group(1) == "png" else "jpg"))
     return out[:4]
+
+
+def briefing(name: str, hour: int, tasks: list[str], plans: list[tuple], sessions: list[dict]) -> str:
+    """What he hears when the call is answered: where things stand, in four short sentences at most, without the brain
+    (it has to be there at once). `tasks` are his open titles, the first one first; `plans` are (title, done, total)."""
+    hello = "Bom dia" if 5 <= hour < 12 else "Boa tarde" if 12 <= hour < 20 else "Boa noite"
+    out = [f"{hello}, {name}."]
+    short = lambda t: t if len(t) <= 60 else t[:60].rsplit(" ", 1)[0]
+    waiting = [s for s in sessions if s["state"] in ("question", "permission")]
+    working = [s for s in sessions if s["state"] == "working"]
+    if waiting:
+        more = f", e mais {len(waiting) - 1}" if len(waiting) > 1 else ""
+        out.append(f"O Claude está à tua espera em «{short(waiting[0]['name'])}»{more}.")
+    elif working:
+        out.append("O Claude está a trabalhar " + (f"em «{short(working[0]['name'])}»." if len(working) == 1 else f"em {len(working)} coisas."))
+    if tasks:
+        n = "uma tarefa aberta" if len(tasks) == 1 else f"{len(tasks)} tarefas abertas"
+        out.append(f"Tens {n}; a primeira é «{short(tasks[0])}».")
+    elif plans:
+        title, done, total = plans[0]
+        out.append(f"O plano «{short(title)}» vai em {done} de {total}.")
+    else:
+        out.append("Não tens tarefas abertas.")
+    out.append("Em que pegamos?")
+    return " ".join(out)

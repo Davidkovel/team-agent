@@ -12,7 +12,19 @@ import os
 import sys
 from pathlib import Path
 
-REPO = Path.home() / ".team-agent" / "mac" / "team-agent"
+def _repo() -> Path:
+    """A pasta do team-agent que este Mac corre; ~/.team-agent/mac/repo.txt aponta para outra (um ramo por aprovar)."""
+    base = Path.home() / ".team-agent" / "mac"
+    try:
+        chosen = Path((base / "repo.txt").read_text().strip())
+        if (chosen / "widget").is_dir():
+            return chosen
+    except OSError:
+        pass
+    return base / "team-agent"
+
+
+REPO = _repo()
 
 
 def pull():

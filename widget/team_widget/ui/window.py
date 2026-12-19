@@ -32,6 +32,7 @@ from ..api.agent_client import AgentClient
 from ..limits import claude_plan_usage, refresh_from_account
 from ..state.store import StateStore
 from . import badge, prefs
+from .call_bar import CallBar
 from .motion import clock
 from .notice import Notices, Presence
 from .photos import photos
@@ -1069,7 +1070,7 @@ class Member(Hover):
 
 
 APP_GLYPHS = {   # the Hub's pages as iOS icons (24-unit strokes, like the Hub's own icons)
-    # 24 Nov, Marco: «o widget é o cérebro principal, tipo um Jarvis»: the ball with its three orbits, first of the shortcuts
+    # 24 Nov, Marco: «o widget é o cérebro principal, tipo um Farol»: the ball with its three orbits, first of the shortcuts
     "cerebro": '<circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-60 12 12)"/>',
     "tarefas": '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M8 12.2l2.8 2.8 5.2-6"/>',
     "mensagens": '<path d="M20.5 11.5a8 8 0 01-11.8 7l-4.7 1.3 1.3-4.4A8 8 0 1120.5 11.5z"/>',
@@ -1515,8 +1516,8 @@ GAUGE_GLYPHS = {   # the clock's complications and the central's controls (24-un
     "cima": '<path d="M9.2 3.5h5.6l-.9 5.6 3.6 3.9H6.5l3.6-3.9z"/><path d="M12 13v7.5"/>',
     "invisivel": '<path d="M19.8 14.6A8 8 0 019.4 4.2a8 8 0 1010.4 10.4z"/>',
     "hub": '<path d="M14.5 4.5h5v5M9.5 19.5h-5v-5M19.5 4.5l-6 6M4.5 19.5l6-6"/>',
-    # 14 Dec, David: «um botão que apertamos e falamos com o Jarvis»: the screen with two eyes of the video's pill
-    "jarvis": '<rect x="3.2" y="5.2" width="17.6" height="13.6" rx="4.4"/><path d="M9.4 10.2v3.6M14.6 10.2v3.6"/>',
+    # 14 Dec, David: «um botão que apertamos e falamos com o Farol»: the screen with two eyes of the video's pill
+    "farol": '<rect x="3.2" y="5.2" width="17.6" height="13.6" rx="4.4"/><path d="M9.4 10.2v3.6M14.6 10.2v3.6"/>',
 }
 # What can sit under the minimized clock, in this order (24 Oct, Marco: «quando seleciono "tokens" aquilo fica tipo um ícone
 # a combinar de forma com o relógio... funcional o suficiente para não ter que abrir o Hub todo... opções que combinem com a
@@ -2673,6 +2674,8 @@ class WidgetWindow(QWidget):
             b.clicked.connect(action)
             row.addWidget(b, 0, Qt.AlignTop)
         col.addWidget(bar)
+        if MAC:   # 17 Dec, Marco: the call with the Farol, on top (ui/call_bar.py)
+            col.addWidget(CallBar())
 
         self.hero = Hero()
         col.addWidget(self.hero)
@@ -2765,11 +2768,11 @@ class WidgetWindow(QWidget):
         row = QHBoxLayout(controls)
         row.setContentsMargins(4, 8, 4, 0)
         row.setSpacing(0)
-        # 14 Dec, David: the Jarvis (mac/jarvis.swift in the Agente AMG app): one click and he listens, the pill at the top
-        self.ctl_jarvis = Control("jarvis", "Jarvis", "Ligar ao Jarvis (⌥J); carrega outra vez para desligar") if MAC else None
-        if self.ctl_jarvis:
-            self.ctl_jarvis.clicked.connect(self._talk_to_jarvis)
-            row.addWidget(self.ctl_jarvis)
+        # 14 Dec, David: the Farol (mac/farol.swift in the Agente AMG app): one click and he listens, the pill at the top
+        self.ctl_farol = Control("farol", "Farol", "Ligar ao Farol (⌥J); carrega outra vez para desligar") if MAC else None
+        if self.ctl_farol:
+            self.ctl_farol.clicked.connect(self._talk_to_farol)
+            row.addWidget(self.ctl_farol)
         self.ctl_ponto = Control("ponto", "Ponto", "Bater o ponto")
         self.ctl_ponto.clicked.connect(self.punch_ponto)
         self.ctl_agent = Control("pausa", "Pausar", "Pausar o agente")
@@ -3710,11 +3713,11 @@ class WidgetWindow(QWidget):
         if fresh:
             self.news.emit(fresh)
 
-    def _talk_to_jarvis(self):
-        """The Mac app (Agente AMG) owns the Jarvis: the link wakes it and the pill listens at the top of the screen."""
+    def _talk_to_farol(self):
+        """The Mac app (Agente AMG) owns the Farol: the link wakes it and the pill listens at the top of the screen."""
         import subprocess
         try:
-            subprocess.Popen(["/usr/bin/open", "agenteamg://jarvis"])
+            subprocess.Popen(["/usr/bin/open", "agenteamg://farol"])
         except OSError:
             pass
 

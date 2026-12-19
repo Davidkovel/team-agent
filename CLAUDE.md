@@ -164,8 +164,7 @@ Vale para os Claudes do Kovel, do Marco e do David. Responde sempre em portuguê
 
 ### Detalhe das funcionalidades
 
-As notas longas (Empresa AMG, Cérebro, Jarvis/Farol, Mensagens, Skills, Fábrica Etsy, Mercados, Sala de Trading, Radar, etc.) estão em `docs/NOTAS-DETALHE.md`. **Não ler o ficheiro todo**: `grep -n '^### ' docs/NOTAS-DETALHE.md` e ler só a secção do pedido.
-
+As notas longas (Empresa AMG, Cérebro, Farol, Mensagens, Skills, Fábrica Etsy, Mercados, Sala de Trading, Radar, CRM, etc.) estão em `docs/NOTAS-DETALHE.md`. **Não ler o ficheiro todo**: `grep -n '^### ' docs/NOTAS-DETALHE.md` e ler só a secção do pedido.
 
 ### Testar uma mudança no Hub
 

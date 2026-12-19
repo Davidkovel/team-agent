@@ -203,8 +203,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal
 // the phone's «Mais» read this same list, and every page's eyebrow says its section (ui.head). docs/hub-paginas.md.
 const SECTIONS = { comando: ["01", "Comando"], agentes: ["02", "Agentes"], negocios: ["03", "Negócios"], trading: ["04", "Trading"], sistema: ["05", "Sistema"], arquivo: ["06", "Arquivo"] };
 const NAV = [
-  ["Cérebro", "cerebro", [["cerebro", "Cérebro"]], "comando"],   // 24 nov, Marco: «o widget é o cérebro principal, tipo um Jarvis»: tudo o que as IAs fazem, e o pedido que vai para a melhor
-  ["Jarvis", "jarvis", [["jarvis", "Jarvis"]], "comando"],   // 14 dez, David: «falar com o Jarvis num clique», no Mac (⌥J) e aqui no telemóvel
+  ["Cérebro", "cerebro", [["cerebro", "Cérebro"]], "comando"],   // 24 nov, Marco: «o widget é o cérebro principal, tipo um Farol»: tudo o que as IAs fazem, e o pedido que vai para a melhor
+  ["Farol", "farol", [["farol", "Farol"]], "comando"],   // 14 dez, David: «falar com o Farol num clique», no Mac (⌥J) e aqui no telemóvel
   ["Início", "home", [["home", "Início"]], "comando"],
   ["Consola", "lever", [["arquivo", "Consola"]], "comando"],   // 19 dez, David: uma alavanca P/D para cada coisa que corre sozinha
   ["Tarefas", "tasks", [["tarefas", "Tarefas"], ["aprovacoes", "Aprovações"], ["semana", "Semana"]], "comando"],
@@ -220,6 +220,7 @@ const NAV = [
   ["Radar", "target", [["radar", "Radar"], ["crm", "CRM"]], "negocios"],   // E-mails (3 nov): do Radar à resposta; CRM (2 nov): o seguimento do Radar até ao negócio
   ["Fábrica Etsy", "bag", [["etsy", "Fábrica Etsy"]], "negocios"],
   ["Sala de Trading", "trend", [["trading", "Sala de Trading"], ["fundednext", "FundedNext"], ["robos", "Robôs"], ["sinal", "Sinal na notícia"], ["reforco", "Reforço na notícia", true], ["gap", "Gap da manhã", true], ["mprofile", "Market Profile", true]], "trading"],   // 2 dez: menos separadores; os três últimos abrem pela «Mais ferramentas» da sala
+  ["Estudo 044", "target", [["estudo044", "Estudo 044"]], "trading"],   // Marco (farol-rebrand): o estudo das trades do 044, só leitura
   ["Análise", "chart", [["analise", "Análise"], ["uso", "Uso de IA"], ["despesas", "Despesas"]], "sistema"],
   ["Sistema", "gear", [["memoria", "Memória"], ["saude", "Saúde"], ["definicoes", "Definições"]], "sistema"],
 ];
@@ -1580,6 +1581,11 @@ async function start() {
   $("app").hidden = false;
   $("whoami").textContent = me.team_mode ? me.display_name : `${me.display_name} · ${me.role}`;
   $("maximize").innerHTML = icon("expand");
+  const query = new URLSearchParams(location.search);
+  if (query.get("mini") === "1" && query.get("cb") === "1" && query.get("cbdock") === "1" && route().tab === "cerebro") {
+    render(); // compact native overlay: no whole-workspace polling or socket
+    return;
+  }
   companies = await api("/api/hub/companies").catch(() => []);
   $("bell").onclick = openInbox;
   hubStart(); // sidebar tools, notifications, the command palette and the Team AI

@@ -1,6 +1,6 @@
-# Notas de detalhe do Agente AMG (movidas do CLAUDE.md a 2026-12-18 para poupar tokens)
+# Notas de detalhe do Agente AMG (movidas do CLAUDE.md para poupar tokens)
 
-Ler só a secção que o pedido precisar (grep -n '^### ' docs/NOTAS-DETALHE.md).
+Ler só a secção que o pedido precisar: grep -n '^### ' docs/NOTAS-DETALHE.md
 
 ### A Empresa AMG (a Batcave, antiga My Niggaz)
 
@@ -138,7 +138,7 @@ Coisas que custaram tempo e não se devem repetir:
 
 ### O Cérebro (24 nov, pedido do Marco)
 
-«O widget é o cérebro principal, tipo um Jarvis... a prompt toda visível... ver o ChatGPT a falar com o Claude.» `#/cerebro`,
+«O widget é o cérebro principal, tipo um Farol... a prompt toda visível... ver o ChatGPT a falar com o Claude.» `#/cerebro`,
 a 1.ª entrada de 01 · Comando e o 1.º atalho da central do widget (no lugar de «Hub»). `frontend/hub/cerebro.js` + `.css`,
 `backend/app/routers/cerebro.py`, `backend/app/codex_watch.py`, testes `tests/test_cerebro.py`.
 - **A bola** (canvas): os sócios à volta do núcleo, as janelas do Claude de cada um à volta dele (cor = estado), as IAs no anel
@@ -186,32 +186,32 @@ a 1.ª entrada de 01 · Comando e o 1.º atalho da central do widget (no lugar d
   - Por baixo da conversa há perguntas de um clique (`QUICK`): Ponto de situação, O que precisa de mim?, O que faço a
     seguir?, Planos. «Planear…» só escreve o começo da frase.
 
-### O Jarvis (14 dez, pedido do David)
+### O Farol (14 dez, pedido do David)
 
-«Um botão que apertamos e falamos com o Jarvis... esperto, que me pergunte quando há dúvidas... tudo interligado, o Mac e o
+«Um botão que apertamos e falamos com o Farol... esperto, que me pergunte quando há dúvidas... tudo interligado, o Mac e o
 telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a mesma conversa.
-- **Mac** (`mac/jarvis.swift`, dentro da app Agente AMG): ⌥J, o botão Jarvis do Controlo do widget (`ctl_jarvis` no
-  `window.py`) ou `agenteamg://jarvis[?q=texto]` abrem uma pílula no topo do ecrã (por baixo do notch), em vidro como o widget.
+- **Mac** (`mac/farol.swift`, dentro da app Agente AMG): ⌥J, o botão Farol do Controlo do widget (`ctl_farol` no
+  `window.py`) ou `agenteamg://farol[?q=texto]` abrem uma pílula no topo do ecrã (por baixo do notch), em vidro como o widget.
   Ouve em pt-PT no próprio Mac (`SFSpeechRecognizer`), pergunta ao Hub, fala e faz o que o Hub devolve (música, volume, links,
   apps, temporizadores, Lembretes, páginas do Hub, WhatsApp). Os cartões: tempo, escolher um contacto, mensagem, «posso mandar?»
-  (sim/não), feito, a tocar. Registo em `~/.team-agent/jarvis/jarvis.log`. Sem `@State` no Swift: o `swiftc` simples não traz
+  (sim/não), feito, a tocar. Registo em `~/.team-agent/farol/farol.log`. Sem `@State` no Swift: o `swiftc` simples não traz
   o plugin das macros do SwiftUI.
-- **Hub** (`backend/app/routers/jarvis.py`, `backend/app/jarvis.py`, testes `tests/test_jarvis.py`): `POST /api/jarvis/ask`
+- **Hub** (`backend/app/routers/farol.py`, `backend/app/farol.py`, testes `tests/test_farol.py`): `POST /api/farol/ask`
   (comandos rápidos sem IA; o resto vai ao Sonnet com o contexto da empresa; pede sempre um «sim» antes de mandar mensagens
-  ou arrancar uma tarefa numa janela do Claude), `/api/jarvis/voice` (MP3), `/api/jarvis/queue` (o que o telemóvel pede e só
-  o Mac faz), `/api/jarvis/contacts` (contactos do WhatsApp, só deste computador, em `~/.team-agent/jarvis`),
-  `/api/jarvis/history` e `/forget`. O sítio para o tempo vem da ligação à internet, com o nome acentuado pelo Open-Meteo.
-- **A voz**: edge-tts `pt-PT-DuarteNeural` (homem, calmo), a `-3%` e `-9Hz` (mais grave, escolhida a 16 dez), guardada em `~/.team-agent/jarvis/voz/`
+  ou arrancar uma tarefa numa janela do Claude), `/api/farol/voice` (MP3), `/api/farol/queue` (o que o telemóvel pede e só
+  o Mac faz), `/api/farol/contacts` (contactos do WhatsApp, só deste computador, em `~/.team-agent/farol`),
+  `/api/farol/history` e `/forget`. O sítio para o tempo vem da ligação à internet, com o nome acentuado pelo Open-Meteo.
+- **A voz**: edge-tts `pt-PT-DuarteNeural` (homem, calmo), a `-3%` e `-9Hz` (mais grave, escolhida a 16 dez), guardada em `~/.team-agent/farol/voz/`
   (200 ficheiros). O texto da resposta vai ao serviço do Microsoft Edge. Sem Hub ou sem internet, o Mac fala com a voz dele.
-- **Telemóvel** (`#/jarvis`, 1.ª entrada de 01 · Comando; `frontend/hub/jarvis.js` + `.css`): botão grande para falar
+- **Telemóvel** (`#/farol`, 1.ª entrada de 01 · Comando; `frontend/hub/farol.js` + `.css`): botão grande para falar
   (Whisper do Mac via `/api/cerebro/voice`), ou escrever; os mesmos cartões em vidro, a voz do Duarte por Web Audio
   (o toque desbloqueia o som no iPhone). Links, pesquisas, páginas do Hub e o WhatsApp já escrito ficam como botões.
-- **Chamar** (15 dez): ⌥J, a tecla «§» (deixa de escrever o carácter) ou dizer «Jarvis» (`mac/jarvis_wake.swift`, escuta
-  no próprio Mac). «Jarvis, desce» (palavra + 2 ou mais palavras) pergunta logo; só «Jarvis» abre a pílula a ouvir. À volta
+- **Chamar** (15 dez): ⌥J, a tecla «§» (deixa de escrever o carácter) ou dizer «Farol» (`mac/farol_wake.swift`, escuta
+  no próprio Mac). «Farol, desce» (palavra + 2 ou mais palavras) pergunta logo; só «Farol» abre a pílula a ouvir. À volta
   da pílula, uma luz azul-clara corre e pulsa com a voz dele; fechada não gasta nada, acesa ~16% de um núcleo.
 - **As mãos, à vista e sem espera** (15 dez, David, a partir de um reel: «pausa o jogo, abre o Chrome, YouTube, desce...
-  continua até eu dizer para», «nenhum delay... quero ver-te a fazer»), `mac/jarvis_hands.swift`. O Hub responde aos
-  comandos de ecrã em ~0 ms sem IA (`J.fast`, `backend/app/jarvis.py`) com `actions` e um `show` curto que a pílula mostra
+  continua até eu dizer para», «nenhum delay... quero ver-te a fazer»), `mac/farol_hands.swift`. O Hub responde aos
+  comandos de ecrã em ~0 ms sem IA (`J.fast`, `backend/app/farol.py`) com `actions` e um `show` curto que a pílula mostra
   («A abrir YouTube», «▶ O segundo vídeo», «Parei»); uma ação à vista não precisa de voz. O Mac faz: o rato desliza até ao
   sítio e clica (botões e links pelo texto, os vídeos do YouTube por ordem: «abre o segundo», «o último»), a página desce ou
   sobe suave, «continua a descer» desce até ouvir «para» (as palavras de parar são apanhadas no Mac, `isStop`, sem ir ao
@@ -229,13 +229,13 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
   `codesign -dr - "/Applications/Agente AMG.app"` (tem de dizer `certificate leaf`, não `cdhash`). No teclado português
   `cmd+[` não existe: voltar atrás é `cmd+←`.
 - **Telemóvel**: o que é das mãos (scroll, cliques, teclas, abrir apps) vai para a fila e o Mac faz (`MAC_ONLY`,
-  «Feito no Mac»). As imagens do vídeo de referência estão em `~/.team-agent/jarvis/video-referencia/`.
+  «Feito no Mac»). As imagens do vídeo de referência estão em `~/.team-agent/farol/video-referencia/`.
 - **Vê o ecrã, é honesto, ouve até ele dizer** (16 dez, David: «disse para abrir a câmara e ele disse que abriu mas não fez
   nada», «entrar na chamada... tive de dizer a frase do botão», «ligar o vídeo da lista e foi pesquisar», «só pare de me
   ouvir quando eu disser», «pára de me ouvir a meio»):
-  - **O ecrã vai com cada pedido**: `JarvisHands.screen` lê pela Acessibilidade o que se pode clicar na janela da frente
+  - **O ecrã vai com cada pedido**: `FarolHands.screen` lê pela Acessibilidade o que se pode clicar na janela da frente
     (`screen`: `[{"i","r","t"}]`, até 160, de cima para baixo; um botão só com ícone fica com o texto de dentro; caixas
-    com o estado, «caixa (sim)»). Lê-se quando ele começa a falar (ou ao ouvir «Jarvis») e serve 8 s. O cérebro recebe
+    com o estado, «caixa (sim)»). Lê-se quando ele começa a falar (ou ao ouvir «Farol») e serve 8 s. O cérebro recebe
     «O QUE ESTÁ NO ECRÃ» e escolhe pelo sentido (`{"type":"click","el":N}`: «entra na chamada» → «Entrar na chamada de
     voz»/«Join Voice»). Sem IA, `J.on_screen` apanha o que é quase à letra. Uma ambiguidade ou nada vai ao cérebro.
   - **App de chamadas à frente** (Discord, Zoom, Meet, FaceTime, Teams, Slack): «câmara», «microfone», «chamada» são botões
@@ -247,41 +247,41 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
     tentar). Depois do clique (AXPress nos botões, rato nos links; se o AXPress não mudou nada, tenta o rato), as mãos
     comparam o ecrã de antes e de depois (título, o elemento, os elementos à volta). `report` faz o resto: o que correu bem
     aparece na pílula («✓ Cliquei em…»), o que falhou é dito em voz alta. Os dois ficam na conversa do Hub
-    (`POST /api/jarvis/result`), e as ordens só de mãos também (`[A clicar em …]`).
-  - **Conversa**: aberto com ⌥J/«Jarvis», volta a ouvir depois de cada ordem (`stay` do Hub, falso quando agora toca um
+    (`POST /api/farol/result`), e as ordens só de mãos também (`[A clicar em …]`).
+  - **Conversa**: aberto com ⌥J/«Farol», volta a ouvir depois de cada ordem (`stay` do Hub, falso quando agora toca um
     vídeo, música ou entra numa chamada). Espera 40 s pela ordem seguinte e acaba com «obrigado», «é tudo», «podes ir»,
     «para de ouvir», «até já» (`isGoodbye`: «Até já.»).
-  - **Tempo para falar** (`Jarvis.endOfTurn`, o mesmo na pílula e na palavra «Jarvis»): acaba 0,8 s depois de uma frase
+  - **Tempo para falar** (`Farol.endOfTurn`, o mesmo na pílula e na palavra «Farol»): acaba 0,8 s depois de uma frase
     com «.?!», 1,1 s sem pontuação, 2,2 s se ficou em «e/o/que/para…». Enquanto há voz acima do barulho de fundo
-    (`hum`, que se ajusta sozinho) ainda está a falar. Máximo 40 s (30 s na palavra «Jarvis»). Na palavra «Jarvis», a
-    pílula abre ao ouvir o nome e mostra a frase enquanto ele fala. `JarvisWake.drop()` larga-a se a pílula fechar.
+    (`hum`, que se ajusta sozinho) ainda está a falar. Máximo 40 s (30 s na palavra «Farol»). Na palavra «Farol», a
+    pílula abre ao ouvir o nome e mostra a frase enquanto ele fala. `FarolWake.drop()` larga-a se a pílula fechar.
     Um «e»/«hum» solto não vai como pergunta (`fillers`). No telemóvel acaba ao fim de 0,9 s calado.
 - **Rápido, e cala-se quando ele fala por cima** (16 dez, David: «quero que seja tudo rápido... como se eu tivesse a ter
   uma conversa real com um agente profissional... se eu falar por cima para corrigir que ele me ouça e se cale logo, e
   responda logo quando eu acabar a frase»):
-  - **O cérebro já está arrancado** (`backend/app/jarvis_mind.py`): um `claude -p` em stream-json fica à espera, sem
+  - **O cérebro já está arrancado** (`backend/app/farol_mind.py`): um `claude -p` em stream-json fica à espera, sem
     gastar nada até chegar uma pergunta. Cada um responde a uma e sai; o seguinte arranca logo. Trocado ao fim de 25 min
-    (testado: parado 10 min responde em 1,7 s). A pílula pede `POST /api/jarvis/warm` ao abrir (no máximo de 20 em 20 s).
+    (testado: parado 10 min responde em 1,7 s). A pílula pede `POST /api/farol/warm` ao abrir (no máximo de 20 em 20 s).
   - **A voz começa antes de a resposta acabar**: o "say" lê-se enquanto o Sonnet o escreve (`say_so_far`) e a 1.ª frase
     vai logo para o edge-tts, numa ligação já aberta. A resposta traz `parts` (a 1.ª frase e o resto). O Mac pede todos
     os pedaços ao mesmo tempo e toca-os por ordem (`pump`).
   - **Medido no Mac**: o `ask` leva ~1,5 s (antes 3 a 5 s) e a voz começa 0,2 a 0,8 s depois. Cada pedido fica no
-    `jarvis.log` com milissegundos («voz: a primeira frase toca N ms depois do pedido», «acabou de falar»).
-  - **Um só ouvido** (`JarvisEar`): o microfone fica aberto a conversa toda (cada frase nova é só `fresh()`). A voz do
+    `farol.log` com milissegundos («voz: a primeira frase toca N ms depois do pedido», «acabou de falar»).
+  - **Um só ouvido** (`FarolEar`): o microfone fica aberto a conversa toda (cada frase nova é só `fresh()`). A voz do
     Duarte toca no mesmo motor de áudio, com o cancelamento de eco do macOS (`setVoiceProcessingEnabled`). Neste
     MacBook Air arranca com a saída em mono (com a saída normal dá o erro -10875). O macOS cancela tudo o que sai das
     colunas, por isso **o `say` não serve para testar com o eco ligado**:
-    `defaults write pt.amg.agente JarvisSemEco -bool true` desliga-o (e `defaults delete pt.amg.agente JarvisSemEco`).
+    `defaults write pt.amg.agente FarolSemEco -bool true` desliga-o (e `defaults delete pt.amg.agente FarolSemEco`).
     Sem ele, a voz toca pelo AVAudioPlayer e o eco sai pelas palavras.
-  - **Fala por cima** (`interrupts`): a falar, duas palavras que o Jarvis não está a dizer (ou uma de «espera, para,
+  - **Fala por cima** (`interrupts`): a falar, duas palavras que o Farol não está a dizer (ou uma de «espera, para,
     calma, olha…»; três com música) e ele cala-se logo (`shutUp`), ouve até ao fim e responde. O Hub marca a resposta
     cortada na conversa («interrompeu-te aqui», `cut`). A pensar, se ele continua a frase, a pergunta junta-se à
     anterior (`redo`: a anterior sai do histórico e a resposta dela é deitada fora).
   - **Fluido**: luz, pontos e onda a 60 fps; a onda mexe com a voz que está a tocar.
 - **Liga, manda mensagens e pergunta quando tem dúvidas** (15 dez, David: «disse liga ao Marco pelo FaceTime e ele disse
   que não percebeu», reel com «Qual Gabriel?» e «posso mandar?»: «quero que me dês opções e me faças perguntas logo que o
-  Jarvis tiver alguma dúvida... fazer tudo só por falar com o Jarvis»):
-  - **Sem IA, em ~0 ms** (`J.call`, `J.message` no `jarvis.py`): «liga ao Marco [pelo FaceTime / só voz / pelo iPhone /
+  Farol tiver alguma dúvida... fazer tudo só por falar com o Farol»):
+  - **Sem IA, em ~0 ms** (`J.call`, `J.message` no `farol.py`): «liga ao Marco [pelo FaceTime / só voz / pelo iPhone /
     pelo WhatsApp]», «faz uma videochamada ao…», «manda mensagem ao Marco a dizer que…», «diz ao Marco que…», «manda um
     iMessage ao…». Só é chamada/mensagem se o nome for um contacto ou um número (`_someone`): «liga o vídeo da lista» continua
     a ser um clique. Um nome que não está nos contactos vai ao cérebro, que pergunta como está guardado.
@@ -289,37 +289,48 @@ telemóvel.» Um agente pessoal de voz, o mesmo no Mac e no telemóvel, com a me
     (FaceTime vídeo, FaceTime áudio, pelo iPhone, WhatsApp, com ícones); mensagem → «Posso mandar?» (sim/não). O cérebro
     também pode devolver `"options"` (2 a 4) quando tem uma dúvida: viram um cartão «choose» com `app: "ask"`. Responde-se
     a tocar, pela ordem («a segunda», «o último») ou pelas palavras (`J.option_of`). Uma pergunta aberta dura 240 s.
-  - **O Mac faz a chamada a sério** (`phoneCall` no `jarvis.swift`): abre `facetime://`, `facetime-audio://` ou `tel://`
-    (iPhone pela Continuidade) e `JarvisHands.pressWhenSeen` carrega no «Ligar/Call» do aviso do macOS (procura nas janelas do
+  - **O Mac faz a chamada a sério** (`phoneCall` no `farol.swift`): abre `facetime://`, `facetime-audio://` ou `tel://`
+    (iPhone pela Continuidade) e `FarolHands.pressWhenSeen` carrega no «Ligar/Call» do aviso do macOS (procura nas janelas do
     Centro de Notificações e do FaceTime, também nas ações dos avisos, `Name:Ligar`); se já vê «Terminar», a chamada já
     começou. No WhatsApp abre a conversa e carrega em «Chamada de voz»/«Videochamada». iMessage pelo AppleScript das
     Mensagens (`imessage`; a 1.ª vez o macOS pede Automatização). «Salta o anúncio» espera até 10 s pelo «Ignorar» do
     YouTube (`skipAd`). Tudo conta a verdade pelo `handsReport`: se não carregou, diz «carrega tu em Ligar».
   - **No telemóvel** a chamada e o iMessage ficam como botão (`facetime:`, `facetime-audio:`, `tel:`, `wa.me`, `sms:`): o
-    Safari não liga nem manda sem um toque, e o Jarvis diz «Toca no botão…».
+    Safari não liga nem manda sem um toque, e o Farol diz «Toca no botão…».
   - **Quando o cérebro falha** diz porquê (`_why`): limite do plano Claude (e a hora a que volta), sem sessão, demorou; e
-    lembra que as ordens rápidas continuam a funcionar. Cada falha fica em `~/.team-agent/jarvis/brain.log`.
+    lembra que as ordens rápidas continuam a funcionar. Cada falha fica em `~/.team-agent/farol/brain.log`.
 - **Igual ou melhor que o Skydive da OpenAI** (16 dez, David, com um reel: «pesquisa sobre esse tal skydive e faz um sistema
-  igual para o nosso widget... as funcionalidades todas iguais ou melhores»). Mac em `mac/jarvis_sky.swift`, Hub na secção
-  «Skydive» do `backend/app/jarvis.py` (testes em `tests/test_jarvis.py`):
+  igual para o nosso widget... as funcionalidades todas iguais ou melhores»). Mac em `mac/farol_sky.swift`, Hub na secção
+  «Skydive» do `backend/app/farol.py` (testes em `tests/test_farol.py`):
   - **Olhos** (`look`): «olha para o ecrã», «o que achas disto?», «resume esta página» tira a janela da frente
-    (`screencapture -o -l`, precisa de Gravação do ecrã); «lê esta folha», «pela câmara» tira uma foto (`JarvisEye`,
-    precisa de Câmara). A imagem fica em `~/.team-agent/jarvis/brain/olhos/` (as últimas 40) e volta a `/api/jarvis/ask`
+    (`screencapture -o -l`, precisa de Gravação do ecrã); «lê esta folha», «pela câmara» tira uma foto (`FarolEye`,
+    precisa de Câmara). A imagem fica em `~/.team-agent/farol/brain/olhos/` (as últimas 40) e volta a `/api/farol/ask`
     em `images`; o cérebro abre-a com o Read. No telemóvel é o 📷 ao lado da caixa de texto (foto reduzida a 1600 px,
-    `image` em base64); acende quando o Jarvis pede para ver.
+    `image` em base64); acende quando o Farol pede para ver.
   - **Tarefas com vários passos** (`goal`): o cérebro devolve `"goal"`, o Mac faz as ações, lê o ecrã outra vez e pergunta
-    «PASSO N» até estar feito (máx. 12). Pára com Esc ou quando ele mexe no rato (`JarvisJob`: monitor global que ignora
-    os eventos das mãos, marcados com `JarvisHands.mark`, e mexidas < 36 px). Antes de enviar, apagar ou comprar pergunta.
+    «PASSO N» até estar feito (máx. 12). Pára com Esc ou quando ele mexe no rato (`FarolJob`: monitor global que ignora
+    os eventos das mãos, marcados com `FarolHands.mark`, e mexidas < 36 px). Antes de enviar, apagar ou comprar pergunta.
   - **Truques** (`truques.json`): «quando eu estalar os dedos, carrega em enviar» (sons: estalar, palmas, assobio, bater;
-    ou uma frase). O Mac ouve os sons com o `SoundAnalysis` no microfone da palavra «Jarvis» (mesmo com ela desligada, se
+    ou uma frase). O Mac ouve os sons com o `SoundAnalysis` no microfone da palavra «Farol» (mesmo com ela desligada, se
     houver truques). «Que truques sabes?», «esquece o truque…».
-  - **Calendário**: o Mac manda os próximos 21 dias ao Hub (`agenda.json`, `POST /api/jarvis/calendar`) e faz `event`,
+  - **Calendário**: o Mac manda os próximos 21 dias ao Hub (`agenda.json`, `POST /api/farol/calendar`) e faz `event`,
     `move_event`, `delete_event` pelo EventKit (apagar pergunta antes).
   - **E-mail**: «o que devo priorizar no e-mail?» abre o Gmail e olha; «escreve um e-mail ao Marco com um print disto»
     (`shot` + `mail`: o print fica copiado e é colado no corpo; o e-mail do contacto vem dos Contactos). Só envia depois
     do «sim» (`mail_send`, ⌘↩).
-  - **Apontar e ritmo**: «onde está o botão X?» põe um anel no ecrã (`point`, `JarvisRing`); cada clique das mãos também
-    mostra o anel. «Mexe-te mais devagar / normal / rápido» (`speed`, guardado em `jarvisPace`).
+  - **Apontar e ritmo**: «onde está o botão X?» põe um anel no ecrã (`point`, `FarolRing`); cada clique das mãos também
+    mostra o anel. «Mexe-te mais devagar / normal / rápido» (`speed`, guardado em `farolPace`).
+
+**17 dez (Marco): o Farol é o nome, a cara e a ponte para o Claude Code.**
+- **Sessões** (`backend/app/farol_claude.py`, testes `tests/test_farol_claude.py`): abre em fundo (`claude --bg`, só em
+  pastas já confiadas), lê o estado de `claude agents --json` e `~/.claude/jobs/*/state.json` (sem hooks), leva recados
+  (retoma as que ele abriu; às outras pela SendMessage) e avisa quando acabam, falham ou perguntam (`farol.watch`). Nunca
+  responde a permissões; pede «sim» se o que ele disse envia, apaga, publica, gasta ou faz push.
+- **Teclado**: abrir apps, cliques e teclas esperam que ele pare de escrever (`holdBack` no `farol.swift`).
+- **Cara**: a do robô do widget em cromado preto (`farol-*-black.png`, cópias em `frontend/assets/farol-*.png`), nunca outro
+  desenho; estados em `frontend/hub/farol-bot.js`, página `farol.js` + `.css`. **Sem verde**: preto, cromado e prata.
+- **Palavras dele**: o que dita fica como o disse (sem corretor); aos recados do Claude vão as palavras e, à parte, o que o
+  cérebro percebeu. Teste do ouvido: `~/.team-agent/farol/teste.wav` + `open agenteamg://farol-teste`.
 
 ### Mensagens (21 out, pedido do Marco)
 
@@ -912,24 +923,4 @@ completa de uma empresa) e `routers/radar.py`. «Todas as empresas, não só as 
   primeira mensagem (mesmas regras do Radar), que fica «por aprovar» até uma pessoa a abrir no WhatsApp/email; Operações (OPS)
   marca a próxima ação da fase (`NEXT`), sem apagar uma que a pessoa marcou para o futuro. Nada é enviado sozinho.
 - Só neste PC, como o Radar; a página relê de 30 em 30 s só enquanto está aberta.
-
-### Testar uma mudança no Hub
-
-1. Copiar os dados com a API de backup do SQLite (`sqlite3.connect(origem).backup(destino)`): copiar o `hub.db` com o Hub a correr dá "database disk image is malformed".
-2. Hub de teste, a partir de `backend/`: `DATABASE_URL=sqlite+aiosqlite:///<cópia> REDIS_URL= SYNC=0 ..\.venv\Scripts\python -m uvicorn app.main:app --port 8010` (com `FRONTEND_DIR=<cópia do frontend>` para não mostrar trabalho a meio no Hub verdadeiro).
-3. PC: Chrome headless com `--window-size=1500,1200 --screenshot=<png> "http://127.0.0.1:8010/#login=<token>&to=/tarefas"`; o token vem de `POST /api/auth/auto`.
-4. Telemóvel: uma página de teste com `<iframe src="/?phone=1#/home" width="393">` (o headless não fica mais estreito do que ~490 px, e o `#login=` apaga o `?phone=1`).
-5. No fim: apagar as páginas de teste e parar o Hub da 8010.
-6. Para mais do que uma captura (clicar, passar o rato, um telemóvel a sério, os pedidos que o Hub recusou, os erros da página e quanto
-   ela gasta do PC): `scripts/ver_hub.py passos.json`, um Chrome sem janela guiado por uma lista de passos (o cabeçalho do ficheiro diz quais).
-
-### Publicar
-
-1. O frontend mudou: subir o `?v=hubN` no `frontend/index.html`.
-2. `git add` só dos teus ficheiros, commit em português, `git fetch` + `git rebase origin/main` + `git push`.
-3. O backend mudou: reiniciar o Hub deste PC (parar o `uvicorn ... --port 8000` e o widget, correr `Abrir AMG.cmd`); os outros PCs reiniciam sozinhos quando fazem pull.
-4. Quando o `GET /api/version` muda, os telemóveis recarregam sozinhos em até 15 s.
-5. Escrever o que mudou na Memória do Hub (`scripts/memoria.py`, acima).
-
-The sections below were written for the old host setup; where they disagree with this one, this one is right.
 

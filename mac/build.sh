@@ -5,8 +5,8 @@ cd "$(dirname "$0")"
 APP="build/Agente AMG.app"
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 
-# jarvis.swift: a pílula do Jarvis (⌥J ou §). jarvis_wake.swift: acorda com a palavra «Jarvis». jarvis_hands.swift: as mãos (rato, scroll, cliques, teclas, abrir apps). Ouve no próprio Mac (Speech), fala (AVFoundation), lê os contactos do WhatsApp (sqlite3).
-swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift jarvis.swift jarvis_wake.swift jarvis_hands.swift jarvis_sky.swift -framework Cocoa -framework WebKit \
+# farol.swift: a pílula do Farol (⌥J ou §). farol_wake.swift: acorda com a palavra «Farol». farol_hands.swift: as mãos (rato, scroll, cliques, teclas, abrir apps). Ouve no próprio Mac (Speech), fala (AVFoundation), lê os contactos do WhatsApp (sqlite3).
+swiftc -O -o "$APP/Contents/MacOS/AgenteAMG" main.swift farol.swift farol_wake.swift farol_hands.swift farol_sky.swift farol_hud.swift farol_notch.swift -framework Cocoa -framework WebKit \
   -framework SwiftUI -framework Speech -framework AVFoundation -framework Carbon -framework EventKit -framework SoundAnalysis -lsqlite3
 
 # 17 nov: o ícone é o Farol (a barra de menus desenha-o em traço, main.swift), o pet do widget (já não a estrela da Mercedes)
@@ -23,6 +23,7 @@ cp build/icon_512.png  build/AppIcon.iconset/icon_256x256@2x.png
 cp build/icon_512.png  build/AppIcon.iconset/icon_512x512.png
 cp build/icon_1024.png build/AppIcon.iconset/icon_512x512@2x.png
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+cp ../widget/team_widget/assets/farol-idle-black.png "$APP/Contents/Resources/farol-robo.png"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,13 +40,13 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSMicrophoneUsageDescription</key><string>O Jarvis fica à escuta da palavra «Jarvis» e ouve o que lhe dizes quando o chamas (§ ou ⌥J).</string>
-  <key>NSSpeechRecognitionUsageDescription</key><string>O Jarvis passa a tua voz a texto aqui no Mac.</string>
-  <key>NSCameraUsageDescription</key><string>O Jarvis olha pela câmara quando lhe pedes («lê esta folha», «o que é isto?»).</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>O Jarvis vê, marca e muda os teus eventos quando lhe pedes.</string>
-  <key>NSCalendarsUsageDescription</key><string>O Jarvis vê, marca e muda os teus eventos quando lhe pedes.</string>
-  <key>NSContactsUsageDescription</key><string>O Jarvis encontra o e-mail de quem lhe dizes para escreveres.</string>
-  <key>NSAppleEventsUsageDescription</key><string>O Jarvis controla a música, os lembretes e o WhatsApp quando lhe pedes.</string>
+  <key>NSMicrophoneUsageDescription</key><string>O Farol fica à escuta da palavra «Farol» e ouve o que lhe dizes quando o chamas (§ ou ⌥J).</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>O Farol passa a tua voz a texto aqui no Mac.</string>
+  <key>NSCameraUsageDescription</key><string>O Farol olha pela câmara quando lhe pedes («lê esta folha», «o que é isto?»).</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>O Farol vê, marca e muda os teus eventos quando lhe pedes.</string>
+  <key>NSCalendarsUsageDescription</key><string>O Farol vê, marca e muda os teus eventos quando lhe pedes.</string>
+  <key>NSContactsUsageDescription</key><string>O Farol encontra o e-mail de quem lhe dizes para escreveres.</string>
+  <key>NSAppleEventsUsageDescription</key><string>O Farol controla a música, os lembretes e o WhatsApp quando lhe pedes.</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>pt.amg.agente</string>
     <key>CFBundleURLSchemes</key><array><string>agenteamg</string></array>
@@ -77,5 +78,5 @@ cp -R "$APP" /Applications/
 mkdir -p ~/.team-agent/mac && cp widget_mac.py ~/.team-agent/mac/
 # O Mac corre o seu próprio Hub (widget_mac.py): o venv do widget precisa também do backend.
 VENV=~/.team-agent/mac/venv
-[ -x $VENV/bin/pip ] && $VENV/bin/pip install -q -r ~/.team-agent/mac/team-agent/backend/requirements.txt
+[ -x $VENV/bin/pip ] && $VENV/bin/pip install -q -r ../backend/requirements.txt
 echo "Instalado em /Applications/Agente AMG.app"

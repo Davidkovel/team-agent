@@ -39,6 +39,7 @@ STORE = Path.home() / ".team-agent" / "recall-peers"   # what the other computer
 LOCAL_PROJECTS = Path.home() / ".team-agent" / "projetos.json"   # this computer's projects, for its own agent (agent/.../projects.py)
 PROJECTS_KEPT = 25
 PROJECT_DAYS = 60
+FAROL = Path.home() / ".team-agent" / "farol"   # arquivo-<login>.jsonl: every talk with the agent of the Mac
 STATE = Path.home() / ".team-agent" / "recall-share.json"   # {peer: {"folder/session": [mtime, size]}} of what went where
 FIRST = 90              # seconds after the Hub starts
 EVERY = 180             # between rounds (4 Nov: from 600, what was said on one computer is on the others in minutes)
@@ -105,10 +106,34 @@ def _text(message) -> str:
     return ""
 
 
+def _talks(f: Path) -> bool:
+    """The archive of the talks with the agent of the Mac (Farol / Jarvis, routers/farol.py: arquivo-<login>.jsonl)."""
+    return f.name.startswith("arquivo-") and f.suffix == ".jsonl" and f.parent.name == "farol"
+
+
 def digest(f: Path) -> list[list[str]]:
     """[when, who, text] of one conversation, as recall_tool.py reads it: what the person and Claude said, without the tool
     output and the system wrappers (most of the file). Of a very long one, the newest FILE_CHARS.
-    A note of Claude's own memory (<project>/memory/*.md) goes whole, as one thing Claude said."""
+    A note of Claude's own memory (<project>/memory/*.md) goes whole, as one thing Claude said.
+    The talks with the agent of the Mac (21 dez, David: «tudo o que falarmos no Jarvis vá para a memória») go as one."""
+    if _talks(f):
+        items = []
+        for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            text = str(row.get("text") or "").strip()
+            if text:
+                items.append([time.strftime("%Y-%m-%d %H:%M", time.localtime(row.get("at") or 0)),
+                              "claude" if row.get("who") == "farol" else "pessoa", text[:TEXT]])
+        total, keep = 0, []
+        for item in reversed(items):
+            total += len(item[2])
+            if total > FILE_CHARS:
+                break
+            keep.append(item)
+        return keep[::-1]
     if f.suffix == ".md":
         when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(f.stat().st_mtime))
         text = f.read_text(encoding="utf-8", errors="ignore").strip()
@@ -139,6 +164,9 @@ def digest(f: Path) -> list[list[str]]:
 
 def _where_from(f: Path) -> tuple[str, str]:
     """(project folder, session name) of a conversation or of a note of Claude's memory."""
+    if _talks(f):
+        from . import farol as F
+        return F.nome().lower(), f.stem
     return (f.parents[1].name, f"memoria-{f.stem}") if f.suffix == ".md" else (f.parent.name, f.stem)
 
 
@@ -148,9 +176,10 @@ def _key(f: Path) -> str:
 
 def pending(sent: dict, root: Path | None = None) -> list[tuple[Path, str, float, int]]:
     """The conversations this peer has not got as they are now, newest first."""
+    talks = [] if root else list(FAROL.glob("arquivo-*.jsonl"))   # only this computer's own, never in a test's folder
     root = root or PROJECTS
     cutoff, out = time.time() - DAYS * 86400, []
-    for f in [*root.glob("*/*.jsonl"), *root.glob("*/memory/*.md")]:
+    for f in [*root.glob("*/*.jsonl"), *root.glob("*/memory/*.md"), *talks]:
         try:
             st = f.stat()
         except OSError:

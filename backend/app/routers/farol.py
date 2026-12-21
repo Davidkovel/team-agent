@@ -39,7 +39,7 @@ from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
 from . import office as office_router
-from .cerebro import PAGES, _context, _owner_login, _skills, brain_prompt, company, plan, recall
+from .cerebro import PAGES, STOP, _context, _owner_login, _skills, brain_prompt, company, plan, recall
 from .local import only_local
 
 router = APIRouter(prefix="/api")
@@ -240,6 +240,7 @@ def history(user: User) -> list[dict]:
 
 def remember(user: User, said: str, answer: dict, device: str):
     rows = history(user)
+    old = len(rows)
     now = round(time.time())
     if said:
         rows.append({"who": "eu", "text": said[:1500], "at": now, "device": device})
@@ -249,7 +250,70 @@ def remember(user: User, said: str, answer: dict, device: str):
         # an order done with the hands is kept too («[A entrar na chamada]»), so the brain knows what was tried
         text = answer.get("say") or card.get("title") or f"[{answer['show']}]"
         rows.append({"who": "farol", "text": text[:1500], "card": card.get("kind", ""), "note": note[:300], "at": now, "device": device})
+    _archive(user, rows[old:])
     _keep(user, rows)
+
+
+# 21 dez, David: «eu quero que tudo o que nós falarmos no Jarvis vá para a memória». The history keeps only the last KEEP
+# turns (what the brain rereads); every turn also goes, whole and for good, to arquivo-<login>.jsonl in this folder: the
+# brain finds older talks there (_before), the agents' `recall` and scripts/lembrar.py search it
+# (agent/team_agent/tools/recall_tool.py) and recall_share.py sends it to the person's other computers.
+def _arch_file(user: User):
+    return F.HOME / f"arquivo-{re.sub(r'[^a-z0-9_-]', '', user.username.lower()) or 'eu'}.jsonl"
+
+
+def _archive(user: User, rows: list[dict]):
+    if not rows:
+        return
+    f = _arch_file(user)
+    try:
+        F.HOME.mkdir(parents=True, exist_ok=True)
+        if not f.exists():   # the first time, what the history still has goes in first
+            rows = history(user) + rows
+        with f.open("a", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    except OSError as e:
+        log.warning("farol arquivo: %s", e)
+
+
+def _before(user: User, text: str, limit: int = 4) -> str:
+    """Older talks with him that speak of what he says now, from the archive (the recent ones the brain reads already)."""
+    words = {w for w in re.findall(r"[a-z0-9]{4,}", F.fold(text)) if w not in STOP}
+    if not words:
+        return ""
+    try:
+        raw = _arch_file(user).read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return ""
+    rows = []
+    for line in raw:
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            pass
+    cut = time.time() - 3 * 3600
+    recent = {(r.get("at"), r.get("text")) for r in [r for r in history(user) if r.get("at", 0) >= cut][-10:]}   # as _talk
+    need = 1 if len(words) < 3 else 2
+    hits = []
+    for i, r in enumerate(rows):
+        if (r.get("at"), r.get("text")) in recent:
+            continue
+        score = sum(w in F.fold(str(r.get("text") or "")) for w in words)
+        if score >= need:
+            hits.append((score, r.get("at", 0), i))
+    shown, out = set(), []
+    for _, _, i in sorted(hits, reverse=True):
+        j = i if rows[i].get("who") == "eu" else max(0, i - 1)   # the question and what was answered to it
+        if j in shown:
+            continue
+        shown.add(j)
+        pair = [r for r in rows[j:j + 2] if (r.get("at"), r.get("text")) not in recent]
+        when = datetime.fromtimestamp(rows[j].get("at", 0)).strftime("%d/%m/%Y %H:%M")
+        out.append(f"- {when} " + " → ".join(f"{F.nome() if r.get('who') == 'farol' else user.display_name}: {str(r.get('text'))[:300]}" for r in pair))
+        if len(out) >= limit:
+            break
+    return ("Conversas antigas contigo que falam disto (do arquivo; usa-as se servirem, não as repitas):\n"
+            + "\n".join(out)) if out else ""
 
 
 # questions he was still saying when the Mac sent them (he went on talking while Farol thought): they and their answers
@@ -928,6 +992,7 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
               + (f"\n\nO QUE ESTÁ NO ECRÃ (janela da frente, o que se pode clicar):\n{seen}" if seen else "")
               + (f"\n\nIMAGENS acabadas de tirar (abre cada uma com a ferramenta Read e olha com atenção antes de "
                  f"responder; é isto que ele te pede para ver):\n{pics}" if pics else "")
+              + (f"\n\n{old}" if (old := await asyncio.to_thread(_before, user, f"{text} {goal}")) else "")
               + f"\n\nConversa recente:\n{_talk(user) or '(nenhuma: é o início)'}\n\n{now}")
     system = _system(user)
     err = ""

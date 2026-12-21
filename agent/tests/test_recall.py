@@ -38,6 +38,20 @@ def test_without_anything_from_other_computers_it_works_as_before(tmp_path, monk
     assert recall_tool.search("hub nuvem", root=tmp_path / "nada", peers=tmp_path / "nada") == []
 
 
+def test_finds_what_was_said_to_jarvis(tmp_path, monkeypatch):
+    """21 dez, David: «tudo o que nós falarmos no Jarvis vá para a memória» (routers/farol.py, arquivo-<login>.jsonl)."""
+    monkeypatch.setattr(recall_tool, "INDEX", tmp_path / "index")
+    farol = tmp_path / "farol"
+    farol.mkdir()
+    (farol / "config.json").write_text(json.dumps({"nome": "Jarvis"}))
+    (farol / "arquivo-david.jsonl").write_text(
+        json.dumps({"who": "eu", "text": "Lembra-te que o poster do E30 vermelho é o preferido", "at": 1766300000}) + "\n"
+        + json.dumps({"who": "farol", "text": "Fica guardado: o E30 vermelho.", "at": 1766300001}) + "\n", encoding="utf-8")
+    hits = recall_tool.search("poster e30 vermelho", root=tmp_path / "nada", peers=tmp_path / "nada", farol=farol)
+    assert hits and hits[0]["project"] == "Jarvis" and hits[0]["who"] == "pessoa" and "E30" in hits[0]["text"]
+    assert recall_tool.search("poster e30 vermelho", root=tmp_path / "nada", peers=tmp_path / "nada", farol=None) == []
+
+
 def test_the_cloud_agent_sees_its_code_change(tmp_path):
     from team_agent.core import agent
     (tmp_path / "a.py").write_text("x = 1")

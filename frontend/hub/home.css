@@ -1577,3 +1577,21 @@ html.is-phone .wl-time { display: none; }
   filter: grayscale(1) brightness(.8) contrast(1.35) drop-shadow(0 0 10px rgba(var(--wl), .2)); }
 .wl-emblem::after { content: ""; position: absolute; left: 12%; right: 12%; bottom: -8px; height: 14px; border-radius: 50%;
   background: radial-gradient(closest-side, rgba(var(--wl), .22), transparent); filter: blur(4px); }
+
+/* 27 dez 2026 (auditoria AMG): faixa «Hoje» no topo do Início. */
+.hj-wrap { margin: 0 0 14px; }
+.hj { display: grid; grid-template-columns: 1.6fr 1fr 1.2fr 1fr; gap: 10px; }
+.hj-card { padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); min-width: 0; }
+.hj-card.hj-alert { border-color: rgba(255,179,64,.45); }
+.hj-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: #9aa1aa; }
+.hj-h a { color: #c9ced6; text-decoration: none; font-size: 12px; }
+.hj-n { font-size: 28px; font-weight: 650; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.hj-n small { font-size: 12px; font-weight: 400; color: #9aa1aa; margin-left: 6px; }
+.hj-warn { margin: 6px 0 0; color: #ffb340; font-size: 13px; }
+.hj-sub { margin: 6px 0 0; color: #9aa1aa; font-size: 12px; overflow-wrap: anywhere; }
+.hj-fases { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hj-fase { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.06); }
+.hj-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.hj-links a { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.06); color: inherit; text-decoration: none; }
+@media (max-width: 1100px) { .hj { grid-template-columns: 1fr 1fr; } }
+html.is-phone .hj { grid-template-columns: 1fr; }

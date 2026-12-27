@@ -201,9 +201,19 @@ def _start_local_server(url: str) -> bool:
     port = str(urlparse(url).port or 8000)
     flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
     # Listens on the network (Radmin) so the Hubs of the other computers can trade changes with this one.
-    host = "0.0.0.0"
+    # 27 dez 2026 (Mac do Marco): por omissão só neste Mac (127.0.0.1). O telemóvel e os outros Hubs chegam pelo
+    # tailscale serve, que faz proxy para 127.0.0.1:8000. HUB_HOST=0.0.0.0 volta a abrir à rede.
+    host = os.environ.get("HUB_HOST", "127.0.0.1" if sys.platform == "darwin" else "0.0.0.0")
+    # 27 dez 2026: o Hub passa a deixar registo em ~/.team-agent/logs/hub.log (antes ia para /dev/null).
+    try:
+        log_dir = DATA_DIR / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_file = open(log_dir / "hub.log", "ab")
+    except OSError:
+        log_file = subprocess.DEVNULL
     subprocess.Popen([str(python), "-m", "uvicorn", "app.main:app", "--host", host, "--port", port], cwd=backend, env=env,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+                     stdout=log_file, stderr=subprocess.STDOUT if log_file is not subprocess.DEVNULL else subprocess.DEVNULL,
+                     creationflags=flags)
     for _ in range(30):
         time.sleep(0.5)
         if is_up(url):

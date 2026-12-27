@@ -1216,6 +1216,58 @@ document.addEventListener("click", async (e) => {
   loadHome(["team"]);
 }, true);
 
+/* ---------- Hoje: o que fazer agora (27 dez 2026, auditoria AMG) ----------
+   Faixa no topo do Início com dados reais: CRM (negócios por fase, parados em «novo»), tarefas tuas abertas e os módulos
+   da Consola ligados neste Mac. Sem memecoins. Só lê; os botões levam às páginas. */
+const HOJE_FASES = { novo: "Novo", contactado: "Contactado", respondeu: "Respondeu", reuniao: "Reunião", proposta: "Proposta", fechou: "Ganho", nao: "Perdido" };
+async function hojeBody() {
+  const [crm, tasks, mods] = await Promise.all([
+    api("/api/crm").catch(() => null),
+    api("/api/tasks").catch(() => null),
+    api("/api/modulos").catch(() => null),
+  ]);
+  const leads = crm?.leads || [];
+  const porFase = {};
+  leads.forEach((c) => { porFase[c.stage] = (porFase[c.stage] || 0) + 1; });
+  const novos = porFase.novo || 0;
+  const abertos = leads.filter((c) => !["fechou", "nao"].includes(c.stage)).length;
+  const parados = crm?.resumo?.parados ?? leads.filter((c) => c.parado).length;
+  const lista = Array.isArray(tasks) ? tasks : (tasks?.tasks || []);
+  const minhas = lista.filter((x) => !["COMPLETED", "DONE"].includes(x.status) && !x.trashed_at && (!x.assignee || x.assignee === me?.username));
+  const ajuda = lista.filter((x) => x.status === "NEEDS_HELP").length;
+  const modsLista = Array.isArray(mods) ? mods : (mods?.mods || []);
+  const ligados = modsLista.filter((m) => m.on && m.id !== "memes");
+  const fases = Object.entries(porFase).map(([k, n]) => `<span class="hj-fase">${esc(HOJE_FASES[k] || k)} <b>${n}</b></span>`).join("");
+  return `<div class="hj">
+    <div class="hj-card hj-crm ${novos && novos === abertos ? "hj-alert" : ""}">
+      <div class="hj-h"><b>CRM</b><a href="#/crm">Abrir o CRM →</a></div>
+      <div class="hj-n">${crm ? leads.length : "—"}<small>negócios</small></div>
+      ${crm && novos ? `<p class="hj-warn">${novos} ${novos === 1 ? "está" : "estão"} em «Novo»: ainda ninguém fez o primeiro contacto.</p>` : ""}
+      <div class="hj-fases">${fases || (crm ? "Sem negócios" : "Sem dados")}</div>
+      ${crm ? `<p class="hj-sub">${abertos} abertos · ${parados} parados</p>` : ""}
+    </div>
+    <div class="hj-card">
+      <div class="hj-h"><b>Tarefas</b><a href="#/tarefas">Abrir →</a></div>
+      <div class="hj-n">${tasks ? minhas.length : "—"}<small>abertas</small></div>
+      ${ajuda ? `<p class="hj-warn">${ajuda} a precisar de ajuda</p>` : `<p class="hj-sub">Nenhuma a precisar de ajuda</p>`}
+    </div>
+    <div class="hj-card">
+      <div class="hj-h"><b>Módulos ligados</b><a href="#/arquivo">Consola →</a></div>
+      <div class="hj-n">${mods ? ligados.length : "—"}<small>neste Mac</small></div>
+      <p class="hj-sub">${ligados.map((m) => esc(m.name)).join(" · ") || (mods ? "Nenhum" : "Sem dados")}</p>
+    </div>
+    <div class="hj-card">
+      <div class="hj-h"><b>Atalhos</b></div>
+      <div class="hj-links"><a href="#/radar">Radar</a><a href="#/crm">CRM</a><a href="#/tarefas">Tarefas</a><a href="#/trading">Sala de Trading</a><a href="#/skills">Skills</a></div>
+    </div>
+  </div>`;
+}
+async function hojeMount() {
+  const el = $("in-hoje");
+  if (!el) return;
+  try { el.innerHTML = await hojeBody(); } catch (e) { el.innerHTML = `<p class="hj-sub">Não consegui ler o resumo de hoje.</p>`; }
+}
+
 HUB_VIEWS.home = async function viewHome() {
   let ignite = false; // the car comes out of the dark once per session; after that it is simply there
   try { ignite = !sessionStorage.getItem("hub.lights"); sessionStorage.setItem("hub.lights", "1"); } catch { /* private window: no start-up */ }
@@ -1229,7 +1281,8 @@ HUB_VIEWS.home = async function viewHome() {
   // (tokens da semana e trades dos agentes) e as tarefas como no iPhone ao lado dos atalhos, tudo no mesmo vidro.
   chatClose(true);
   $("view").innerHTML = `<div class="page inicio v6 v8">${heroHtml(new Date(), ignite)}
-    <section class="v6-agents"><div id="in-agents"></div></section>
+    <section class="hj-wrap" id="in-hoje"></section>
+  <section class="v6-agents"><div id="in-agents"></div></section>
     <div id="in-alert" class="in-alert"></div>
     <section class="gz-strip"><div class="gz" id="in-tokens"></div><div class="gz" id="in-radar"></div></section>
     <section class="gz-main">
@@ -1240,6 +1293,7 @@ HUB_VIEWS.home = async function viewHome() {
   $("qk").onsubmit = (e) => { e.preventDefault(); quickSend(false); };
   $("qk-in").onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); quickSend(true); } };
   startHomeClock();
+  hojeMount();
   loadHome().then(() => { if (focusGet()) mount($("in-focus"), focusBody, 1).then(focusRun); });
 };
 

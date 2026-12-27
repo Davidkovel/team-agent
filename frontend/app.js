@@ -205,7 +205,7 @@ const SECTIONS = { comando: ["01", "Comando"], agentes: ["02", "Agentes"], negoc
 const NAV = [
   ["Cérebro", "cerebro", [["cerebro", "Cérebro"]], "comando"],   // 24 nov, Marco: «o widget é o cérebro principal, tipo um Farol»: tudo o que as IAs fazem, e o pedido que vai para a melhor
   ["Farol", "farol", [["farol", "Farol"]], "comando"],   // 14 dez, David: «falar com o Farol num clique», no Mac (⌥J) e aqui no telemóvel
-  ["Início", "home", [["home", "Início"]], "comando"],
+  ["Hoje", "home", [["home", "Hoje"]], "comando"],   // 27 dez 2026: o Início passa a chamar-se Hoje (vista de ação do dia)
   ["Consola", "lever", [["arquivo", "Consola"]], "comando"],   // 19 dez, David: uma alavanca P/D para cada coisa que corre sozinha
   ["Tarefas", "tasks", [["tarefas", "Tarefas"], ["aprovacoes", "Aprovações"], ["semana", "Semana"]], "comando"],
   ["E-mails", "mail", [["emails", "E-mails"]], "comando"],   // 13 nov, David: «nem consigo abrir o gmail no hub»: entrada própria, já não escondida no Radar
@@ -237,6 +237,23 @@ const FORA = [
   ["Memecoins", "bolt", [["meme-cerebro", "Cérebro"], ["memes", "Quem acerta"], ["meme-calls", "Calls"], ["meme-moedas", "Moedas"], ["meme-agentes", "Agentes"], ["aovivo", "Ao vivo", true]], "arquivo"],   // 16 nov, Marco: «o maior cérebro de memecoins», os agentes que vigiam DEX e redes (+ gmgn-tracker)
   ["Mercados", "candles", [["mercados", "Mercados"]], "arquivo"],
 ];
+// 27 dez 2026 (auditoria AMG): a barra mostra primeiro o que dá trabalho diário (Hoje, Tarefas, Radar/CRM, Sala de Trading,
+// Skills); o resto fica dobrado em «Mais», fechado por omissão. Nenhuma rota sai: o Ctrl+K, o telemóvel e os endereços continuam iguais.
+const SIDE_DIA = ["home", "tarefas", "radar", "trading", "skills"];
+const sideId = (e) => e[2][0][0];
+function sideHtml(r) {
+  const link = ([label, ic, pages, sec], i, extra) =>
+    `<a class="side-link ${extra} ${pages.some(([id]) => id === r.tab) ? "active" : ""} ${pages.filter(([, , hidden]) => !hidden).length > 1 ? "is-folder" : ""}" href="#/${pages[0][0]}" data-nav="${i}">${icon(ic)}<span>${t(label)}</span>${badgeHtml(pages[0][0])}</a>`;
+  const idx = NAV.map((e, i) => [e, i]);
+  const dia = SIDE_DIA.map((id) => idx.find(([e]) => sideId(e) === id)).filter(Boolean);
+  const resto = idx.filter(([e]) => !SIDE_DIA.includes(sideId(e)));
+  const restoAtivo = resto.some(([e]) => e[2].some(([id]) => id === r.tab));
+  return `<div class="side-group"><i>01</i>${t("Dia")}</div>`
+    + dia.map(([e, i]) => link(e, i, "")).join("")
+    + `<div class="side-group side-more" data-more role="button"><i>02</i>${t("Mais")}<small>${resto.length}</small></div>`
+    + resto.map(([e, i], k) => (k === 0 || e[3] !== resto[k - 1][0][3] ? `<div class="side-sub more-item">${t(SECTIONS[e[3]][1])}</div>` : "") + link(e, i, "more-item")).join("")
+    + `<span hidden data-more-active="${restoAtivo ? 1 : 0}"></span>`;
+}
 const TABS = [...NAV, ...FORA].flatMap(([, , pages]) => pages);
 // the icon of a page inside its entry's folder (the Finder card of the sidebar); a page not here takes its entry's icon
 const PAGE_ICON = { crm: "users", vinted: "bag", aprovacoes: "check", semana: "calendar", galeria: "grid", aovivo: "bolt", agentes: "bot",
@@ -266,11 +283,10 @@ function route() {
 
 function render() {
   const r = route();
-  $("tabs").innerHTML = NAV.map(([label, ic, pages, sec], i) =>
-    (sec !== (NAV[i - 1] || [])[3] ? `<div class="side-group ${sec === "arquivo" ? "side-arch" : ""}" ${sec === "arquivo" ? 'data-arch role="button"' : ""}><i>${SECTIONS[sec][0]}</i>${t(SECTIONS[sec][1])}</div>` : "")
-    + `<a class="side-link ${sec === "arquivo" && i !== NAV.findIndex(([, , , s2]) => s2 === "arquivo") ? "arch-item" : ""} ${pages.some(([id]) => id === r.tab) ? "active" : ""} ${pages.filter(([, , hidden]) => !hidden).length > 1 ? "is-folder" : ""}" href="#/${pages[0][0]}" data-nav="${i}">${icon(ic)}<span>${t(label)}</span>${badgeHtml(pages[0][0])}</a>`).join("");
+  $("tabs").innerHTML = sideHtml(r);
   // 06 · Arquivo: folded unless asked for (or a page of it is open); the group's title opens and closes it
   $("tabs").classList.toggle("arch-open", localStorage.getItem("amg-arch") === "1" || navOf(r.tab)?.entry[3] === "arquivo");
+  $("tabs").classList.toggle("more-open", localStorage.getItem("amg-more") === "1" || $("tabs").querySelector("[data-more-active]")?.dataset.moreActive === "1");
   $("side-fly").hidden = true;
   $("view").scrollTop = 0;
   $("view").onclick = null; // a page's own click handling ends with the page
@@ -307,6 +323,12 @@ if (matchMedia("(hover: hover)").matches) {
   $("side-fly").onmouseleave = flyLater;
 }
 $("tabs").addEventListener("click", (e) => {
+  if (e.target.closest("[data-more]")) {
+    const open = !$("tabs").classList.contains("more-open");
+    localStorage.setItem("amg-more", open ? "1" : "0");
+    $("tabs").classList.toggle("more-open", open);
+    return;
+  }
   if (!e.target.closest("[data-arch]")) return;
   const open = !$("tabs").classList.contains("arch-open");
   localStorage.setItem("amg-arch", open ? "1" : "0");

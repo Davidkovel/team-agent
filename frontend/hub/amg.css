@@ -611,3 +611,12 @@ html.is-phone .tf-ch-grid { grid-template-columns: 1fr; }
 #tabs.arch-open .side-arch::before { transform: rotate(90deg); }
 .side-arch:hover { color: #9aa1aa; }
 #tabs:not(.arch-open) .arch-item { display: none; }
+
+/* 27 dez 2026 (auditoria AMG): barra lateral com o dia à frente e o resto dobrado em «Mais». */
+.side-more { cursor: pointer; user-select: none; display: flex; align-items: center; gap: 6px; }
+.side-more::before { content: "›"; order: 9; margin-left: auto; font-size: 12px; color: #5d646d; transition: transform .2s; }
+#tabs.more-open .side-more::before { transform: rotate(90deg); }
+.side-more:hover { color: #9aa1aa; }
+.side-more small { font-size: 10px; color: #5d646d; }
+#tabs:not(.more-open) .more-item { display: none; }
+.side-sub { padding: 8px 12px 2px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: #5d646d; }

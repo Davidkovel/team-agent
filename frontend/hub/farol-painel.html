@@ -15,7 +15,7 @@
 <style>
 :root {
   --bg: #0a0b0d; --p1: #111317; --p2: #171a1f; --p3: #1f232a; --line: rgba(255,255,255,.07); --line2: rgba(255,255,255,.13);
-  --text: #eceef1; --muted: #8b929c; --faint: #5b626c; --green: #5fcf8c; --green2: #3fe07f; --blue: #6fa8ff; --amber: #e2b55c;
+  --text: #f3f5f8; --muted: #a4acb8; --faint: #737b87; --green: #5fcf8c; --green2: #3fe07f; --blue: #6fa8ff; --amber: #e2b55c;
   --red: #ef6f5e; --amg: #e10600;
   --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
   --disp: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
@@ -23,7 +23,21 @@
   --chrome: linear-gradient(180deg, #ffffff 0%, #d9dde3 45%, #8f969f 55%, #e9ecf0 100%);
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: transparent; color: var(--text); font: 13px/1.4 var(--ui); -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none; }
+html, body { margin: 0; height: 100%; background: transparent; color: var(--text); font: 16px/1.6 var(--ui); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow: hidden; user-select: none; }
+body.big-read { font-size: 18px; line-height: 1.68; }
+body.big-read .msg, body.big-read .exec-body { font-size: 18px; line-height: 1.7; }
+.read-toggle { margin-left: auto; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line2); background: var(--p2); color: #d7dce3; font: 600 12.5px var(--ui); }
+.read-toggle.on { border-color: var(--green); color: #fff; background: rgba(95,207,140,.14); }
+.exec-card { max-width: 680px; background: var(--p1); border: 1px solid var(--line2); border-radius: 14px; padding: 16px 18px; margin: 10px 0 14px; user-select: text; }
+.exec-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.exec-tag { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 3px 8px; border-radius: 6px; background: var(--p3); color: var(--green); }
+.exec-title { font: 600 17px/1.35 var(--disp); color: #fff; flex: 1; min-width: 0; }
+.exec-body { font: 400 16px/1.62 var(--ui); color: #eef1f5; white-space: pre-wrap; word-break: break-word; }
+.exec-srcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.exec-src { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 7px; background: var(--p2); border: 1px solid var(--line); color: var(--blue); font: 500 12.5px var(--ui); text-decoration: none; max-width: 310px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exec-src:hover { border-color: var(--blue); color: #fff; }
+.copy-btn { padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line2); background: var(--p2); color: #eef1f5; font: 600 12.5px var(--ui); flex: none; }
+.copy-btn:hover { border-color: var(--green); color: #fff; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
 input, textarea { font: inherit; color: var(--text); user-select: text; }
 .app { position: absolute; inset: 0; display: grid; grid-template-columns: 196px 1fr; background: var(--bg);
@@ -108,7 +122,7 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 .mini small { color: var(--muted); font-size: 11px; }
 /* conversa */
 .chat { display: flex; flex-direction: column; gap: 8px; }
-.msg { max-width: 84%; padding: 8px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; user-select: text; }
+.msg { max-width: 680px; padding: 12px 16px; border-radius: 14px; font-size: 16px; line-height: 1.6; white-space: pre-wrap; user-select: text; }
 .msg.me { align-self: flex-end; background: #1d3b2a; border: 1px solid rgba(95,207,140,.25); border-bottom-right-radius: 4px; }
 .msg.fa { align-self: flex-start; background: var(--p2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
 .msg.think { color: var(--muted); }
@@ -309,10 +323,10 @@ async function speakText(text, btn, opts = {}) {
     const a = new Audio(url);
     curAudio = a;
     if (btn) btn.textContent = "A falar · " + (srvMs || ms) + " ms";
-    a.onended = a.onerror = () => { URL.revokeObjectURL(url); if (btn) { btn.textContent = prev || "🔊 Ouvir"; btn.classList.remove("playing"); } if (curAudio === a) { curAudio = null; curSpeakBtn = null; } };
+    a.onended = a.onerror = () => { URL.revokeObjectURL(url); if (btn) { btn.textContent = prev || "Ouvir"; btn.classList.remove("playing"); } if (curAudio === a) { curAudio = null; curSpeakBtn = null; } };
     await a.play();
   } catch (e) {
-    if (btn) { btn.textContent = prev || "🔊 Ouvir"; btn.classList.remove("playing"); }
+    if (btn) { btn.textContent = prev || "Ouvir"; btn.classList.remove("playing"); }
     curAudio = null; curSpeakBtn = null;
     toast(e.message || "Não consegui reproduzir a voz");
   }
@@ -361,7 +375,34 @@ async function load() {
 }
 async function refresh() { try { E = await api("/api/farol/empresa"); nav(); } catch {} }
 function go(k, extra) { if (extra?.tf) tfilter = extra.tf; page = k; sessionStorage.setItem("fp-page", k); nav(); render(); if (["operacoes", "memoria"].includes(k)) loadExtra(false); }
-function head(t, sub = "") { $("ttl").textContent = t; $("sub").textContent = sub; }
+window._COPY_BUF = [];
+function regCopy(txt) { const i = window._COPY_BUF.length; window._COPY_BUF.push(txt || ""); return i; }
+function copyExec(idx, btn) {
+  const txt = window._COPY_BUF[idx] || "";
+  if (!txt) return;
+  navigator.clipboard?.writeText(txt).then(() => {
+    if (btn) { const prev = btn.textContent; btn.textContent = "Copiado"; setTimeout(() => { btn.textContent = prev; }, 1600); }
+    toast("Copiado para a área de transferência");
+  }).catch(() => toast("Não foi possível copiar"));
+}
+function toggleBigRead() {
+  const on = document.body.classList.toggle("big-read");
+  localStorage.setItem("fp-bigread", on ? "1" : "0");
+  const b = $("bigread-btn"); if (b) { b.classList.toggle("on", on); b.textContent = on ? "Leitura 18px" : "Leitura grande"; }
+}
+if (localStorage.getItem("fp-bigread") === "1") document.body.classList.add("big-read");
+function head(t, sub = "") {
+  $("ttl").textContent = t; $("sub").textContent = sub;
+  if (!$("bigread-btn")) {
+    const hdr = $("ttl")?.parentElement?.parentElement || $("ttl")?.parentElement;
+    if (hdr) {
+      const btn = document.createElement("button");
+      btn.id = "bigread-btn"; btn.className = "read-toggle" + (document.body.classList.contains("big-read") ? " on" : "");
+      btn.textContent = document.body.classList.contains("big-read") ? "Leitura 18px" : "Leitura grande";
+      btn.onclick = toggleBigRead; hdr.appendChild(btn);
+    }
+  }
+}
 function render() {
   if (!E) return;
   $("dock").hidden = !["inicio", "conversa"].includes(page);
@@ -369,10 +410,10 @@ function render() {
   AFTER[page]?.();
 }
 
-const WMO = (c, h) => { const night = h >= 20 || h < 7; if (c <= 1) return night ? "🌙" : "☀️"; if (c <= 3) return night ? "☁️" : "⛅"; if (c <= 48) return "🌫"; if (c <= 67 || (c >= 80 && c <= 82)) return "🌧"; if (c <= 77) return "❄️"; return "⛈"; };
+const WMO = (c, h) => { if (c <= 1) return "Céu limpo"; if (c <= 3) return "Pouco nublado"; if (c <= 48) return "Nevoeiro"; if (c <= 67 || (c >= 80 && c <= 82)) return "Chuva"; if (c <= 77) return "Neve"; return "Trovoada"; };
 const kpi = (n, label, go, hot) => `<button class="card mini" data-go="${go}" style="text-align:left"><b style="${hot ? `color:${hot}` : ""}">${n ?? "—"}</b><small>${label}</small></button>`;
 const sess = (c) => { const [w, col] = st(c.state); return `<div class="row"><div class="t"><b>${esc(c.name)}</b><small>${dot(col)}${w} · ${esc(c.folder)}</small>${c.summary ? `<small style="display:block;margin-top:3px;color:#aeb4bd;white-space:normal">${esc(c.summary.slice(0, 220))}</small>` : ""}</div>${["question", "permission", "idle", "working"].includes(c.state) ? `<button class="btn" data-msg="${esc(c.id)}">Recado</button>` : ""}</div>`; };
-const taskRow = (t, who = true) => `<div class="row"><button class="chk" data-tdone="${t.id}" title="Feita"></button><div class="t"><b>${esc(t.title)}</b><small>${t.stage === "blocked" ? '<span style="color:var(--red)">⛔ bloqueada</span>' : t.stage === "review" ? "por rever" : "por fazer"}${who && t.who ? ` · ${esc(firstName(t.who))}` : ""}${t.company ? ` · ${esc(t.company)}` : ""}${t.deadline ? " · até " + new Date(t.deadline).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : ""}</small></div></div>`;
+const taskRow = (t, who = true) => `<div class="row"><button class="chk" data-tdone="${t.id}" title="Feita"></button><div class="t"><b>${esc(t.title)}</b><small>${t.stage === "blocked" ? '<span style="color:var(--red)">bloqueada</span>' : t.stage === "review" ? "por rever" : "por fazer"}${who && t.who ? ` · ${esc(firstName(t.who))}` : ""}${t.company ? ` · ${esc(t.company)}` : ""}${t.deadline ? " · até " + new Date(t.deadline).toLocaleDateString("pt-PT", { day: "numeric", month: "short" }) : ""}</small></div></div>`;
 const daysLate = (q) => q ? Math.floor((Date.now() / 1000 - q) / 86400) : 0;
 
 const VIEWS = {
@@ -395,19 +436,19 @@ const VIEWS = {
         ${kpi(r.quentes, "empresas quentes no Radar", "radar", "var(--green)")}
         ${kpi(E.people.filter((x) => x.status === "ONLINE").length + "/" + E.people.length, "da equipa online", "equipa")}</div>
       <div class="qbar">
-        <button class="qbtn" data-quick="Qual deve ser a prioridade número 1 agora?">⚡ Prioridade #1</button>
-        <button class="qbtn" data-quick="Quantos negócios temos parados no CRM?">📊 Negócios parados</button>
-        <button class="qbtn" data-quick="O que está bloqueado?">🚧 Bloqueios</button>
-        <button class="qbtn" data-act="testvoice">🔊 Testar voz</button>
+        <button class="qbtn" data-quick="Qual deve ser a prioridade número 1 agora?"> Prioridade #1</button>
+        <button class="qbtn" data-quick="Quantos negócios temos parados no CRM?"> Negócios parados</button>
+        <button class="qbtn" data-quick="O que está bloqueado?"> Bloqueios</button>
+        <button class="qbtn" data-act="testvoice">Testar voz</button>
       </div>
-      <div class="lab">Precisa de ti</div>${needs.map(([g, t, s, cta, tf]) => `<button class="row" data-go="${g}" ${tf ? `data-gotf="${tf}"` : ""} style="width:100%;text-align:left"><span style="width:6px;height:28px;border-radius:3px;background:var(--amber);flex:none"></span><div class="t"><b>${esc(t)}</b>${s ? `<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s)}</small>` : ""}</div><span class="need-act">${esc(cta || "Abrir ›")}</span></button>`).join("") || '<div class="empty">Nada à tua espera. 👌</div>'}
+      <div class="lab">Precisa de ti</div>${needs.map(([g, t, s, cta, tf]) => `<button class="row" data-go="${g}" ${tf ? `data-gotf="${tf}"` : ""} style="width:100%;text-align:left"><span style="width:6px;height:28px;border-radius:3px;background:var(--amber);flex:none"></span><div class="t"><b>${esc(t)}</b>${s ? `<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s)}</small>` : ""}</div><span class="need-act">${esc(cta || "Abrir ›")}</span></button>`).join("") || '<div class="empty">Nada à tua espera. </div>'}
       <div class="lab">Agora mesmo</div>${now.map(([w, t, s]) => `<div class="row"><div class="t"><b>${dot("var(--green)")}${esc(w)} · ${esc(t)}</b><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s || "")}</small></div></div>`).join("") || '<div class="empty">Ninguém a trabalhar com o Claude agora.</div>'}
       ${E.agenda.length ? `<div class="lab">Agenda</div>${E.agenda.slice(0, 4).map((a) => `<div class="row"><div class="t"><b>${esc(a.title || a.titulo || "")}</b><small>${esc(a.when || a.quando || a.start || "")}</small></div></div>`).join("")}` : ""}`;
   },
   conversa() {
     head("Conversa", `O mesmo ${S.nome} da voz: o que pedires aqui ele faz.`);
     const rows = (S.turns || []).filter((t) => t.text).slice(-24);
-    return `<div class="chat" id="chat">${rows.map((t) => t.who === "farol" ? `<div class="msg fa"><div>${esc(t.text)}</div><div style="margin-top:5px"><button class="speak-btn" data-speak="${esc(t.text)}" title="Ouvir resposta">🔊 Ouvir</button></div></div>` : `<div class="msg me">${esc(t.text)}</div>`).join("") || '<div class="empty">Ainda não falaram hoje.</div>'}</div>`;
+    return `<div class="chat" id="chat">${rows.map((t) => t.who === "farol" ? `<div class="msg fa"><div>${esc(t.text)}</div><div style="margin-top:5px"><button class="speak-btn" data-speak="${esc(t.text)}" title="Ouvir resposta">Ouvir</button></div></div>` : `<div class="msg me">${esc(t.text)}</div>`).join("") || '<div class="empty">Ainda não falaram hoje.</div>'}</div>`;
   },
   equipa() {
     head("Equipa", "Os três, o que cada um está a fazer e o Claude de cada um");
@@ -475,22 +516,30 @@ const VIEWS = {
     return `<div class="score"><div class="ring" style="--p:${p.score}"><b>${p.score}</b></div><div>
         <h3>${good ? "O teu Mac está ótimo" : p.score >= 60 ? "O teu Mac podia estar melhor" : "O teu Mac está a sofrer"}</h3>
         <div class="stats"><span><i style="background:#e78ad0"></i>Memória ${p.mem}%</span><span><i style="background:var(--amber)"></i>CPU ${p.cpu}%</span>
-          <span><i style="background:var(--blue)"></i>${p.disk_free_gb} GB livres</span>${p.battery != null ? `<span><i style="background:var(--green)"></i>Bateria ${p.battery}%${p.charging ? " ⚡" : ""}</span>` : ""}</div></div>
+          <span><i style="background:var(--blue)"></i>${p.disk_free_gb} GB livres</span>${p.battery != null ? `<span><i style="background:var(--green)"></i>Bateria ${p.battery}%${p.charging ? " " : ""}</span>` : ""}</div></div>
         <button class="ib" data-act="pcre" title="Ver de novo" style="margin-left:auto"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 11-2.3-5.7M20 4v5h-5"/></svg></button></div>
       <button class="opt" data-act="pcall">${ic('<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>').replace("<svg", '<svg style="width:22px;height:22px;stroke:var(--green);fill:none;stroke-width:1.8"')}<div><b>Otimizar</b><small>Limpa ${p.caches_h} de caches das apps (refazem-se sozinhas)</small></div></button>
       <div class="lab">Quem mais pesa agora</div>
       ${p.heavy.map((h, i) => `<div class="row"><div class="t"><b>${esc(h.name)}</b><small>CPU ${h.cpu}% · ${h.pids.length} ${h.pids.length === 1 ? "processo" : "processos"}</small></div><span style="font:600 12px var(--mono);color:var(--muted)">${h.mem}</span><button class="del" data-kill="${i}" title="Fechar">×</button></div>`).join("")}`;
   },
   operacoes() {
-    head("Operações", "O que o Farol, o Claude e o Mac estão a fazer, com o estado real");
+    head("Operações", "Prompts compiladas, pesquisas profundas, dossiês Ten Fold e estado real");
     if (!OPS) return '<div class="empty">A ler as operações…</div>';
     const COL = { "a executar": "var(--green)", "à tua espera": "var(--amber)", "enviado ao Mac": "var(--blue)", "concluído": "var(--green)", "falhou": "var(--red)", "respondido": "var(--faint)" };
     const live = OPS.items.filter((o) => o.live), past = OPS.items.filter((o) => !o.live);
+    const docs = past.filter((o) => o.prompt && o.prompt.length > 20).slice(0, 8);
+    const KIND = { prompt: "Prompt Claude", research: "Pesquisa", tenfold: "Ten Fold", action: "Registo" };
+    const execCard = (o) => {
+      const cidx = regCopy(o.prompt);
+      const srcs = (o.sources || []).length ? `<div class="exec-srcs">${o.sources.map((s) => `<a class="exec-src" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.domain || s.title || s.url)}</a>`).join("")}</div>` : "";
+      return `<div class="exec-card"><div class="exec-head"><span class="exec-tag">${esc(KIND[o.kind] || "Documento")}</span><div class="exec-title">${esc(o.title)}</div><button class="copy-btn" onclick="copyExec(${cidx}, this)">Copiar</button></div><div class="exec-body">${esc(o.prompt)}</div>${srcs}</div>`;
+    };
     const row = (o) => `<div class="row"><span class="odot" style="background:${COL[o.state] || "var(--faint)"}"></span><div class="t"><b>${esc(o.title)}</b><small>${esc(o.say || "")}${o.at ? ` · ${when(o.at)}` : ""}${o.ms != null ? ` · ${(o.ms / 1000).toFixed(o.ms < 1000 ? 2 : 1)} s` : ""}${o.via ? ` · ${esc(o.via)}` : ""}</small></div><span class="st" style="color:${COL[o.state] || "var(--muted)"}">${esc(o.state)}</span></div>`;
     return `<div class="ops-sum">${Object.entries(OPS.counts || {}).map(([k, n]) => `<span class="chip"><i class="odot" style="background:${COL[k] || "var(--faint)"};margin-right:6px"></i>${n} ${esc(k)}</span>`).join("") || '<span class="chip">Sem operações ainda</span>'}</div>
+      ${docs.length ? `<div class="lab">Prompts &amp; Pesquisas (Leitura Executiva)</div>${docs.map(execCard).join("")}` : ""}
       <div class="lab">Agora</div>${live.map(row).join("") || '<div class="empty">Nada a correr agora.</div>'}
       <div class="lab">Pedidos recentes ao Farol</div>${past.slice(0, 30).map(row).join("") || '<div class="empty">Ainda sem pedidos registados.</div>'}
-      <p style="color:var(--faint);font-size:11px;margin-top:10px">«enviado ao Mac» quer dizer que a ordem foi para a fila do Mac; só o Mac sabe se a cumpriu. «respondido» é uma resposta sem ação.</p>`;
+      <p style="color:var(--faint);font-size:12px;margin-top:10px">«enviado ao Mac» quer dizer que a ordem foi para a fila do Mac; só o Mac sabe se a cumpriu. «respondido» é uma resposta sem ação.</p>`;
   },
   memoria() {
     const n = G ? G.nodes.filter((x) => !["grupo", "centro"].includes(x.kind)).length : (S.nos || []).length;
@@ -515,7 +564,7 @@ const VIEWS = {
     head("Hábitos", hs.length ? `${hs.filter((h) => h.today).length} de ${hs.length} feitos hoje` : "Coisas para fazer todos os dias");
     return `<div class="in"><input id="hq" placeholder="Novo hábito (ex.: ginásio, ler 20 páginas) e Enter" autocomplete="off"></div>
       <div style="margin-top:10px">${hs.map((h) => `<div class="row"><button class="chk${h.today ? " on" : ""}" data-hab="${esc(h.name)}" data-on="${h.today ? 1 : 0}"></button>
-        <div class="t"><b style="text-transform:capitalize">${esc(h.name)}</b><small>${h.streak ? `🔥 ${h.streak} ${h.streak === 1 ? "dia" : "dias"} seguidos` : "começa hoje"}</small></div>
+        <div class="t"><b style="text-transform:capitalize">${esc(h.name)}</b><small>${h.streak ? ` ${h.streak} ${h.streak === 1 ? "dia" : "dias"} seguidos` : "começa hoje"}</small></div>
         <button class="del" data-hdel="${esc(h.name)}">×</button></div>`).join("") || '<div class="empty">Ainda sem hábitos. Diz ao Farol «fui ao ginásio» e ele marca.</div>'}</div>`;
   },
   timers() {
@@ -638,7 +687,7 @@ function renderInspector() {
   for (const l of (G.links || [])) { if (l.a === n.id) neighIds.add(l.b); else if (l.b === n.id) neighIds.add(l.a); }
   const neighs = G.nodes.filter((x) => neighIds.has(x.id) && x.id !== "amg").slice(0, 8);
   const col = ORC[n.origem] || "#ccc";
-  el.innerHTML = `<div class="ginsp"><div class="ginsp-head"><span class="odot" style="background:${col};margin-top:5px"></span><div style="flex:1;min-width:0"><h3>${esc(n.label)}</h3><div class="ginsp-meta">${esc(n.origem.toUpperCase())}${n.estado ? " · " + esc(n.estado) : ""}${n.detail ? " · " + esc(n.detail) : ""}</div></div><button class="del" data-act="closeinsp" title="Fechar (Esc)">×</button></div>${neighs.length ? `<div class="ginsp-links">${neighs.map((x) => `<button class="chip" data-gn="${esc(x.id)}"><i class="odot" style="background:${ORC[x.origem] || "#ccc"};margin-right:5px"></i>${esc(x.label.slice(0, 28))}</button>`).join("")}</div>` : ""}<div class="ginsp-acts"><button class="btn go" data-quick="Analisa e dá-me o ponto de situação e próximo passo para: ${esc(n.label)}">⚡ Perguntar ao ${esc(S.nome)}</button>${n.page ? `<button class="btn" data-hub="${esc(n.page)}">Abrir no Hub</button>` : ""}</div></div>`;
+  el.innerHTML = `<div class="ginsp"><div class="ginsp-head"><span class="odot" style="background:${col};margin-top:5px"></span><div style="flex:1;min-width:0"><h3>${esc(n.label)}</h3><div class="ginsp-meta">${esc(n.origem.toUpperCase())}${n.estado ? " · " + esc(n.estado) : ""}${n.detail ? " · " + esc(n.detail) : ""}</div></div><button class="del" data-act="closeinsp" title="Fechar (Esc)">×</button></div>${neighs.length ? `<div class="ginsp-links">${neighs.map((x) => `<button class="chip" data-gn="${esc(x.id)}"><i class="odot" style="background:${ORC[x.origem] || "#ccc"};margin-right:5px"></i>${esc(x.label.slice(0, 28))}</button>`).join("")}</div>` : ""}<div class="ginsp-acts"><button class="btn go" data-quick="Analisa e dá-me o ponto de situação e próximo passo para: ${esc(n.label)}"> Perguntar ao ${esc(S.nome)}</button>${n.page ? `<button class="btn" data-hub="${esc(n.page)}">Abrir no Hub</button>` : ""}</div></div>`;
 }
 function graphList() {
   const ml = $("ml"); if (!ml) return;
@@ -721,7 +770,11 @@ async function ask(text, pick) {
     const r = await api("/api/farol/ask", { text: text || "", pick, device: "phone", here: "no painel do entalhe do Mac" });
     const st = opState(r);
     const replyText = r.say || "Sem resposta.";
-    $("think").outerHTML = `<div class="msg fa"><div>${esc(replyText)}</div><div style="margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">${st ? `<small style="color:var(--muted)">${esc(st)}${r.ms != null ? ` · ${(r.ms / 1000).toFixed(2)} s` : ""}</small>` : ""}<button class="speak-btn" data-speak="${esc(replyText)}" title="Ouvir resposta">🔊 Ouvir</button></div></div>${confirmHTML(r)}`;
+    const docText = r.summary || r.prompt || "";
+    const cidx = docText ? regCopy(docText) : -1;
+    const srcsHtml = (r.sources || []).length ? `<div class="exec-srcs">${r.sources.map((s) => `<a class="exec-src" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.domain || s.title || s.url)}</a>`).join("")}</div>` : "";
+    const docHtml = docText ? `<div class="exec-card" style="margin-top:10px"><div class="exec-head"><span class="exec-tag">${esc(r.kind === "prompt" ? "Prompt Claude" : r.kind === "tenfold" ? "Ten Fold" : "Pesquisa")}</span><div class="exec-title">${esc(r.card?.title || "Resultado")}</div><button class="copy-btn" onclick="copyExec(${cidx}, this)">Copiar</button></div><div class="exec-body">${esc(docText)}</div>${srcsHtml}</div>` : "";
+    $("think").outerHTML = `<div class="msg fa"><div>${esc(replyText)}</div>${docHtml}<div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">${st ? `<small style="color:var(--muted)">${esc(st)}${r.ms != null ? ` · ${(r.ms / 1000).toFixed(2)} s` : ""}</small>` : ""}<button class="speak-btn" data-speak="${esc(replyText)}" title="Ouvir resposta">Ouvir</button></div></div>${confirmHTML(r)}`;
     S = await api("/api/farol/painel");
     loadExtra();
   } catch (e) { $("think").outerHTML = `<div class="msg fa">Não consegui: ${esc(e.message)}</div>`; }
@@ -806,7 +859,7 @@ document.addEventListener("click", async (e) => {
   if ((b = el("[data-reveal]"))) return mac({ reveal: b.dataset.reveal });
   if ((b = el("[data-rrun]"))) return ask(`faz a rotina ${b.dataset.rrun}`);
   if ((b = el("[data-rodel]"))) { await P("rotina", { name: b.dataset.rodel, steps: [] }); return reloadS(); }
-  if ((b = el("[data-tdone]"))) { b.classList.add("on"); try { await api(`/api/tasks/${b.dataset.tdone}`, { __m: "PATCH", status: "COMPLETED" }); await refresh(); setTimeout(render, 250); toast("Feita ✓"); } catch (er) { b.classList.remove("on"); toast(er.message); } return; }
+  if ((b = el("[data-tdone]"))) { b.classList.add("on"); try { await api(`/api/tasks/${b.dataset.tdone}`, { __m: "PATCH", status: "COMPLETED" }); await refresh(); setTimeout(render, 250); toast("Feita "); } catch (er) { b.classList.remove("on"); toast(er.message); } return; }
   if ((b = el("[data-kill]"))) {
     const h = pcs.heavy[+b.dataset.kill];
     if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "?"; return toast(`Toca outra vez para fechar ${h.name}`); }

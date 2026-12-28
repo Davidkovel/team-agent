@@ -125,7 +125,7 @@ struct FNotchView: View {
                                 .symbolRenderingMode(.multicolor).font(.system(size: 15))
                             Text("\(t)°").font(.system(size: 18, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.96))
                             if !n.weatherDesc.isEmpty {
-                                Text("· \(n.weatherDesc)").font(.system(size: 11.5, weight: .medium)).foregroundColor(.white.opacity(0.65)).lineLimit(1)
+                                Text("· \(n.weatherDesc)").font(.system(size: 12.5, weight: .medium)).foregroundColor(.white.opacity(0.65)).lineLimit(1)
                             }
                         } else {
                             Text("Benedita, Alcobaça").font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.9))
@@ -168,7 +168,7 @@ struct FNotchView: View {
                             Circle()
                                 .fill(p.online ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.24))
                                 .frame(width: 6, height: 6)
-                            Text(p.name).font(.system(size: 11, weight: p.online ? .semibold : .regular))
+                            Text(p.name).font(.system(size: 12.5, weight: p.online ? .semibold : .regular))
                                 .foregroundColor(p.online ? .white.opacity(0.92) : .white.opacity(0.45))
                                 .lineLimit(1)
                         }
@@ -235,7 +235,7 @@ struct FNotchView: View {
     func notchKpi(title: String, value: String, accent: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Text(value).font(.system(size: 16, weight: .semibold)).monospacedDigit().foregroundColor(accent)
+                Text(value).font(.system(size: 17.5, weight: .semibold)).monospacedDigit().foregroundColor(accent)
                 Text(title.uppercased()).font(.system(size: 8.5, weight: .bold)).kerning(1.0).foregroundColor(.white.opacity(0.42))
             }
             .frame(maxWidth: .infinity)

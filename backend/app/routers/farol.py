@@ -31,6 +31,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import farol as F
 from .. import farol_hud as HUD
 from .. import farol_claude as FC
+from .. import farol_prompt_compiler as PC
+from .. import farol_research as RS
 from .. import farol_ear as ear
 from .. import farol_mind as mind
 from .. import negocios_brain as NEG
@@ -620,6 +622,9 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
     and the message held until a yes, the note kept. What is left goes to the Mac or the phone."""
     out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": [], "show": res.get("show") or "",
            "goal": res.get("goal") or ""}
+    for _k in ("prompt", "summary", "sources", "kind", "confirm_required", "risk", "provider", "open_panel", "instant", "dispatched", "card"):
+        if _k in res and res[_k] is not None:
+            out[_k] = res[_k]
     for a in res.get("actions", []):
         kind = a.get("type")
         if kind == "briefing":
@@ -1114,8 +1119,107 @@ def _plural(n: int, one: str, many: str) -> str:
 async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
     t = F.fold(text).strip(" ?!.,")
     t = re.sub(r"^(?:(?:ei|ok|ola|hey)\s+)?(?:farol|jarvis)[,\s]+", "", t)
-    if not t or len(t) > 120:
+    if not t or len(t) > 420:
         return None
+
+    # 0) Matriz de autonomia: bloquear sempre envios externos / acoes irreversiveis / dinheiro
+    risk = PC.classify_risk(text)
+    if risk["level"] == "confirm":
+        return {
+            "say": f"Bloqueado por segurança: {risk['reason']} Confirma explicitamente se queres mesmo avançar.",
+            "listen": True,
+            "confirm_required": True,
+            "risk": risk,
+            "show": "Confirmação obrigatória",
+            "actions": [],
+            "card": {"kind": "confirm", "app": "ask", "title": "Confirmação obrigatória", "text": f"{risk['reason']} — Pedido: {text[:200]}"},
+            "instant": "risk_confirm",
+        }
+
+    # 1) Fluxo Comercial Direto Ten Fold (dossie + guiao sem envio externo)
+    m_tf = re.match(
+        r"^(?:prepara|faz|gera|cria|monta)\s+(?:uma?\s+)?(?:abordagem|dossie(?:\s+comercial)?|contacto|prospecao)\s+"
+        r"(?:comercial\s+)?(?:da\s+ten\s*fold\s+)?(?:para\s+(?:a\s+|o\s+)?|ao\s+|a\s+|sobre\s+(?:a\s+|o\s+)?)?(.+)$",
+        t,
+    )
+    if m_tf:
+        target = m_tf.group(1).strip(" ?!.,")
+        res = await RS.tenfold_approach(target)
+        return {
+            "say": res["say"],
+            "summary": res["dossier"],
+            "prompt": res["dossier"],
+            "sources": res["sources"],
+            "kind": "tenfold",
+            "open_panel": True,
+            "show": f"Ten Fold · {res['target'][:36]}",
+            "actions": [],
+            "card": {"kind": "research", "app": "tenfold", "title": f"Abordagem Ten Fold · {res['target']}", "text": res["dossier"], "sources": res["sources"]},
+            "instant": "tenfold_approach",
+        }
+
+    # 2) Compilador de Voz Solta -> Prompt Forte para o Claude Code (autonomo, 0 confirmacoes)
+    norm_voice = PC.normalize_voice(text)
+    norm_fold = F.fold(norm_voice)
+    if re.search(r"\bclaude\b", norm_fold) and re.search(r"\b(prompt|manda|envia|cria|faz|gera|escreve|passa|diz|pede)\b", norm_fold):
+        comp = PC.compile_prompt(text)
+        dispatched = False
+        dispatch_note = "guardada em Operações"
+        try:
+            folder, _ = FC.resolve(comp["project"], comp["normalized"])
+            if folder:
+                r_fc = await asyncio.to_thread(FC.start, folder, comp["title"], comp["prompt"])
+                if r_fc.get("ok"):
+                    dispatched = True
+                    dispatch_note = f"despachada para o Claude Code ({comp['project_name']})"
+        except Exception as _ce:
+            log.warning("farol prompt dispatch: %s", _ce)
+        return {
+            "say": f"Prompt compilada em 5 secções para {comp['project_name']} e {dispatch_note}. Tens o texto completo no painel para copiar.",
+            "summary": comp["prompt"],
+            "prompt": comp["prompt"],
+            "kind": "prompt",
+            "dispatched": dispatched,
+            "open_panel": True,
+            "show": f"Prompt · {comp['project_name']}",
+            "actions": [],
+            "card": {"kind": "prompt", "app": "task", "title": f"Prompt Claude Code · {comp['project_name']}", "text": comp["prompt"]},
+            "instant": "prompt_compiler",
+        }
+
+    # 3) Motor de Pesquisa Profunda (entrega resultado + fontes, 0 separadores no Chrome)
+    if not re.search(r"\b(no chrome|no browser|no safari|no navegador|na memoria)\b", t):
+        m_res = re.match(
+            r"^(?:pesquisa(?:\s+sobre|\s+por|\s+acerca\s+de)?|investiga(?:\s+sobre|\s+a|\s+o)?|"
+            r"procura(?:\s+na\s+net|\s+online)?(?:\s+sobre|\s+por)?|"
+            r"qual\s+(?:e\s+)?o\s+preco\s+(?:de|do|da)|quanto\s+custa(?:m)?|"
+            r"ve\s+o\s+que\s+a\s+concorrencia\s+faz\s+(?:em|sobre|na|no)|"
+            r"concorrentes\s+(?:de|da|do))\s+(.+)$",
+            t,
+        )
+        if m_res:
+            raw_q = re.sub(
+                r"^(?:(?:ei|ok|ol[aá]|hey)\s+)?(?:farol|jarvis)[,\s]+", "", text.strip(), flags=re.I
+            )
+            raw_q = re.sub(
+                r"^(?:pesquisa(?:\s+sobre|\s+por|\s+acerca\s+de)?|investiga(?:\s+sobre|\s+a|\s+o)?|procura(?:\s+na\s+net|\s+online)?(?:\s+sobre|\s+por)?)\s+",
+                "", raw_q, flags=re.I
+            ).strip(" ?!.,")
+            q_use = raw_q or m_res.group(1).strip()
+            res = await RS.research(q_use)
+            return {
+                "say": res["say"],
+                "summary": res["summary"],
+                "prompt": res["summary"],
+                "sources": res["sources"],
+                "provider": res["provider"],
+                "kind": "research",
+                "open_panel": True,
+                "show": "Pesquisa · Resultado pronto",
+                "actions": [],
+                "card": {"kind": "research", "app": "search", "title": f"Pesquisa · {q_use[:52]}", "text": res["summary"], "sources": res["sources"]},
+                "instant": "deep_research",
+            }
     if re.search(r"\b(ouves me|estas me a ouvir|tas me a ouvir|estas a ouvir|tas a ouvir|consegues ouvir|ouves bem|estas ai|tas ai)\b", t):
         return {"say": "Sim, ouço-te perfeitamente. Diz o que precisas.", "listen": True, "actions": [], "instant": "mic"}
     if re.fullmatch(r"(?:ola|boas|hey|ei|bom dia|boa tarde|boa noite|tudo bem|ta tudo|como estas|como tas)(?:\s+(?:farol|jarvis|mano|bro))?", t):
@@ -1412,7 +1516,7 @@ def _op_add(user: User, said: str, out: dict):
         state, kinds = _op_state(out)
         rows = _ops_load()
         rows.append({"id": f"o{int(time.time() * 1000)}", "at": round(time.time()), "who": user.display_name or user.username,
-                     "title": said[:160], "say": (out.get("say") or "")[:240], "prompt": (out.get("prompt") or "")[:1200], "state": state,
+                     "title": said[:160], "say": (out.get("say") or "")[:360], "prompt": (out.get("prompt") or out.get("summary") or "")[:4000], "sources": (out.get("sources") or [])[:6], "kind": out.get("kind") or "action", "state": state,
                      "actions": [k for k in kinds if k], "ms": out.get("ms"), "via": out.get("instant") or ("rápido" if out.get("quick") else "cérebro"),
                      "device": out.get("device") or ""})
         F.HOME.mkdir(parents=True, exist_ok=True)
@@ -1447,6 +1551,26 @@ async def _operations(user: User) -> dict:
 async def operacoes(user: User = Depends(current_user)):
     await _owner(user)
     return await _operations(user)
+
+
+@router.post("/farol/pesquisa")
+async def pesquisa_endpoint(body: dict = Body(...), user: User = Depends(current_user)):
+    await _owner(user)
+    q = str(body.get("query") or body.get("q") or "").strip()
+    if not q:
+        return {"ok": False, "error": "Indica um termo de pesquisa."}
+    res = await RS.research(q)
+    _op_add(user, f"Pesquisa: {q}", {"say": res["say"], "prompt": res["summary"], "sources": res["sources"], "kind": "research", "ms": res["ms"], "actions": []})
+    return {"ok": True, **res}
+
+
+@router.post("/farol/abordagem")
+async def abordagem_endpoint(body: dict = Body(...), user: User = Depends(current_user)):
+    await _owner(user)
+    target = str(body.get("target") or body.get("empresa") or "melhor lead").strip()
+    res = await RS.tenfold_approach(target)
+    _op_add(user, f"Abordagem Ten Fold: {res['target']}", {"say": res["say"], "prompt": res["dossier"], "sources": res["sources"], "kind": "tenfold", "ms": res["ms"], "actions": []})
+    return {"ok": True, **res}
 
 
 async def _empresa_graph() -> dict:

@@ -430,7 +430,7 @@ struct FPill: View {
                 }
             }
         }
-        .font(.system(size: 13.5, weight: .semibold))
+        .font(.system(size: 15.5, weight: .semibold))
         .padding(.leading, 9).padding(.trailing, 11)
         .padding(.vertical, m.phase == .answer ? 10 : 0)
         .frame(width: 480)
@@ -642,7 +642,7 @@ struct FCardView: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 FAppIcon(symbol: appIcon)
-                Text(header).font(.system(size: 14, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
+                Text(header).font(.system(size: 15.5, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
                 Spacer(minLength: 8)
                 status.font(.system(size: 12.5, weight: .semibold))
                 FTopButton(symbol: "arrow.up.left.and.arrow.down.right") { act(.expand) }
@@ -652,7 +652,7 @@ struct FCardView: View {
             footer
         }
         .padding(.horizontal, 16).padding(.vertical, 14)
-        .frame(width: 450)
+        .frame(width: 500)
         .fGlass(26)
         .modifier(FGlow(on: m.phase == .listening && c.kind != "weather", radius: 26, light: m.light))
     }

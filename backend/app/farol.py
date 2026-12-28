@@ -830,8 +830,9 @@ def hands(t: str, pages: dict | None = None, screen: list[dict] | None = None) -
         if out is not None:
             return out
     m = SEARCH.match(t)
-    if m and not SEARCH_NOT.search(m.group(1)):
+    if m and not SEARCH_NOT.search(m.group(1)) and re.search(r"\b(no chrome|no browser|no safari|no navegador|abre no google)\b", t):
         q = SEARCH_TAIL.sub("", TAIL.sub("", m.group(1))).strip()
+        q = re.sub(r"\b(?:no chrome|no browser|no safari|no navegador|abre no google)\b", "", q).strip()
         if q:
             return _hands([{"type": "search", "query": q}], f"Google: «{q}»")
     m = HIDE.match(t)

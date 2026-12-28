@@ -792,6 +792,12 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
     if len(opts) >= 2 and not out.get("card"):   # 19 dez, Marco: «não gosto daquela saída de opções... ele que espere eu falar»
         _later(user, {"kind": "choose", "app": "ask", "options": opts})   # sem botões: «a segunda» ou o nome chegam na mesma
         out.update(listen=True)
+    # 27 dez: o que a resposta instantânea diz de si (cartão, via, fallback) chega ao painel, ao Ctrl+K e ao registo de operações
+    if res.get("card") and not out.get("card"):
+        out["card"] = res["card"]
+    for k in ("instant", "quick", "fallback"):
+        if res.get(k):
+            out[k] = res[k]
     return out
 
 
@@ -862,7 +868,31 @@ def _fallback(text: str, err: str = "") -> dict:
     if m:
         q = F.restore(text, m.group(1))
         return {"say": "", "show": f"Google: «{q}»", "listen": False, "actions": [{"type": "search", "query": q}]}
+    if _HUB_SNAPSHOT.get("text") and time.time() - _HUB_SNAPSHOT.get("at", 0) < 6 * 3600:
+        # 27 dez: sem Claude (limite das 5 h, sem sessão), o Farol dá na mesma o ponto de situação real do Hub
+        return {"say": f"{why.rstrip('?.')} Sem o Claude agora, fica o ponto de situação do Hub: {_HUB_SNAPSHOT['text']}",
+                "listen": False, "actions": [], "fallback": True}
     return sorry
+
+
+_HUB_SNAPSHOT: dict = {}
+
+
+async def _snapshot(user: User, db: AsyncSession):
+    """Guarda um resumo curto e real (tarefas, bloqueadas, CRM) para o fallback quando o Claude não responde."""
+    try:
+        state = await company(db, user)
+        txt = (f"{len(state['tasks'])} tarefas abertas ({len(state['mine'])} tuas), {len(state['blocked'])} bloqueadas, "
+               f"{len(state['late'])} atrasadas")
+        try:
+            from .. import crm as CRM
+            r = (await asyncio.to_thread(CRM.board))["resumo"]
+            txt += f"; CRM com {r['abertos']} negócios abertos, {r['parados']} parados, {r['atrasados']} atrasados"
+        except Exception:
+            pass
+        _HUB_SNAPSHOT.update(text=txt + ".", at=time.time())
+    except Exception as e:
+        log.warning("farol snapshot: %s", e)
 
 
 def _system(user: User) -> str:
@@ -975,6 +1005,7 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
             text = heard = r["again"]
     if not text:
         return {"say": ""}
+    await _snapshot(user, db)
     trick = F.trick_for(text=text)   # «bom dia» he taught: what it stands for
     if trick:
         heard, text = heard or text, trick
@@ -982,7 +1013,14 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
     quick = F.fast(text, here, last, PAGES, screen)
+    if quick is None and pick is None and not screen:   # 27 dez: perguntas de estado respondidas pelo Hub, sem IA
+        try:
+            quick = await _instant(user, db, text)
+        except Exception as e:
+            log.warning("farol instant: %s", e)
     res = quick if quick is not None else await _brain(user, db, text, device, here, screen)
+    if quick is not None:
+        res["quick"] = True
     res["heard"] = text   # his own words: what decides whether a job for Claude needs a «sim»
     out = await _finish(user, res, db)
     if heard:
@@ -1043,6 +1081,218 @@ def _route(out: dict, device: str) -> dict:
     return out
 
 
+# ------------------------------------------------------------------------------------ respostas instantâneas (sem IA)
+# 27 dez 2026, Marco: o Farol «a responder rápido e super funcional» como o Jarvis da Kobi. As perguntas de estado
+# (CRM, tarefas, bloqueadas, timers, lembretes, operações) leem-se direto do Hub em milissegundos, sem esperar pelo
+# Claude. Só frases curtas e claras: uma análise («analisa», «porque», «qual primeiro») continua a ir para o cérebro.
+_INSTANT_NO = re.compile(r"\b(analisa\w*|analise|porque|por que|compara\w*|explica\w*|prepara\w*|relatorio|escreve\w*|"
+                         r"cria\w*|sugere|sugest\w*|recomenda\w*|primeiro|prioridade\w*|estrategia|plano|manda\w*|envia\w*)\b")
+_UNIT = {"s": 1, "seg": 1, "segundo": 1, "segundos": 1, "m": 60, "min": 60, "mins": 60, "minuto": 60, "minutos": 60,
+         "h": 3600, "hora": 3600, "horas": 3600}
+_TIMER_SET = re.compile(r"^(?:(?:poe|pom|poem|cria|mete|faz|inicia|comeca|liga|arranca|quero|da me|da-me|marca)\s+)?"
+                        r"(?:me\s+)?(?:um\s+|o\s+)?(?:timer|temporizador|cronometro|alarme)\s+(?:de\s+|para\s+|daqui a\s+)?"
+                        r"(\d+(?:[.,]\d+)?)\s*(segundos?|seg|s|minutos?|mins?|m|horas?|h)\b(?:\s+(?:para|de|do|da)\s+(.{1,60}))?$")
+_TIMER_SET2 = re.compile(r"^(?:(?:poe|pom|poem|cria|mete|faz|inicia|comeca|liga|arranca)\s+)?(?:me\s+)?(?:um\s+)?"
+                         r"(\d+(?:[.,]\d+)?)\s*(segundos?|minutos?|mins?|horas?)\s+(?:de\s+)?(?:timer|temporizador|cronometro)$")
+
+
+def _plural(n: int, one: str, many: str) -> str:
+    return f"{n} {one if n == 1 else many}"
+
+
+async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
+    t = F.fold(text).strip(" ?!.,")
+    t = re.sub(r"^(?:(?:ei|ok|ola|hey)\s+)?(?:farol|jarvis)[,\s]+", "", t)
+    if not t or len(t) > 120:
+        return None
+    m = _TIMER_SET.match(t) or _TIMER_SET2.match(t)
+    if m:
+        secs = float(m.group(1).replace(",", ".")) * _UNIT.get(m.group(2), 60)
+        label = (m.group(3) if m.lastindex and m.lastindex >= 3 and m.group(3) else "") or ""
+        if 0 < secs <= 24 * 3600:
+            tm = await asyncio.to_thread(V.timer_add, secs, label)
+            return {"say": f"Timer de {_dur(secs)} a contar{f' ({tm['label']})' if tm['label'] else ''}.", "listen": False,
+                    "actions": [], "card": {"kind": "sent", "app": "timer", "title": "Timer", "text": tm["label"] or _dur(secs)},
+                    "instant": "timer"}
+    if _INSTANT_NO.search(t):
+        return None
+    words = t.split()
+    if len(words) > 14:
+        return None
+
+    if re.search(r"\b(timers?|temporizador(es)?)\b", t) and re.search(r"\b(que|quais|quantos|ha|ativos|a contar|faltam?|lista|mostra|ver)\b", t):
+        now = time.time()
+        ts = [x for x in V.load()["timers"] if x["end"] > now]
+        if not ts:
+            return {"say": "Não há nenhum timer a contar.", "actions": [], "instant": "timers"}
+        bits = [f"{x['label'] or 'timer'} (faltam {_dur(x['end'] - now)})" for x in ts[:5]]
+        return {"say": f"{_plural(len(ts), 'timer a contar', 'timers a contar')}: " + "; ".join(bits) + ".", "actions": [], "instant": "timers"}
+
+    if re.search(r"\blembretes?\b", t) and not re.search(r"\b(lembra|lembrar|poe|cria|marca|apaga)\b", t):
+        rs = [r for r in V.load()["lembretes"] if not r.get("done")]
+        if not rs:
+            return {"say": "Não tens lembretes por fazer.", "actions": [], "instant": "lembretes"}
+        def w(r):
+            return datetime.fromtimestamp(r["due"]).strftime("%d/%m %H:%M") if r.get("due") else "sem hora"
+        return {"say": f"{_plural(len(rs), 'lembrete', 'lembretes')}: " + "; ".join(f"{r['text']} ({w(r)})" for r in rs[:6]) + ".",
+                "actions": [], "instant": "lembretes"}
+
+    if re.search(r"\boperac(ao|oes)\b", t) or re.search(r"\bo que (esta|andas) a (correr|fazer|executar)\b", t):
+        ops = await _operations(user)
+        act = [o for o in ops["items"] if o["state"] in ("a executar", "à tua espera", "enviado ao Mac")]
+        if not act:
+            last = ops["items"][:3]
+            tail = (" As últimas: " + "; ".join(f"{o['title']} ({o['state']})" for o in last) + ".") if last else ""
+            return {"say": "Não há nada a correr agora." + tail, "actions": [], "instant": "operacoes"}
+        return {"say": f"{_plural(len(act), 'operação ativa', 'operações ativas')}: "
+                + "; ".join(f"{o['title']} ({o['state']})" for o in act[:6]) + ".", "actions": [], "instant": "operacoes"}
+
+    if re.search(r"\bbloquead", t) and re.search(r"\b(tarefa|tarefas|o que|que|quais|ha|algo|mostra|ver)\b", t):
+        state = await company(db, user)
+        bl = state["blocked"]
+        if not bl:
+            return {"say": "Não há nenhuma tarefa bloqueada agora.", "actions": [], "instant": "bloqueadas"}
+        mine = [x for x in bl if x.assignee_id == user.id]
+        return {"say": f"{_plural(len(bl), 'tarefa bloqueada', 'tarefas bloqueadas')}"
+                + (f", {len(mine)} tua{'s' if len(mine) != 1 else ''}" if mine else ", nenhuma tua") + ": "
+                + "; ".join(f"«{x.title}»" for x in bl[:5]) + ".", "actions": [], "instant": "bloqueadas"}
+
+    if re.search(r"\b(negocios?|crm|leads?|pipeline|funil)\b", t) and re.search(
+            r"\b(quantos|quantas|parados?|atrasad\w*|abertos?|estado|como esta|como estao|situacao|ponto de situacao|resumo)\b", t):
+        from .. import crm as CRM
+        try:
+            b = await asyncio.to_thread(CRM.board)
+        except Exception:
+            return None
+        r = b["resumo"]
+        fases = ", ".join(f"{f['n']} em {STAGE_PT.get(f['k'], f['k']).lower()}" for f in b["funil"]["fases"] if f["n"])
+        top = [q for q in b["radar"][:1]]
+        say = (f"O CRM tem {_plural(r['abertos'], 'negócio aberto', 'negócios abertos')}"
+               + (f" ({fases})" if fases else "") + f": {r['parados']} parados, {r['atrasados']} com a próxima ação atrasada, "
+               f"{r['hoje']} para hoje.")
+        if r["quentes"]:
+            say += f" No Radar há {_plural(r['quentes'], 'empresa quente', 'empresas quentes')} fora do CRM"
+            say += f", a melhor é {top[0]['nome']} ({top[0]['pontos']}/100)." if top else "."
+        return {"say": say, "actions": [], "instant": "crm"}
+
+    if re.search(r"\btarefas?\b", t) and re.search(r"\b(quantas|abertas|pendentes|estado|resumo|tenho|temos|faltam)\b", t) \
+            and not re.search(r"\b(nova|cria|faz|adiciona)\b", t):
+        state = await company(db, user)
+        say = (f"Há {_plural(len(state['tasks']), 'tarefa aberta', 'tarefas abertas')} na equipa, {len(state['mine'])} tuas"
+               f"; {len(state['blocked'])} bloqueadas, {len(state['late'])} atrasadas, {len(state['approvals'])} aprovações à espera.")
+        late = [x.title for x in state["late"][:3]]
+        if late:
+            say += " Atrasadas: " + "; ".join(f"«{x}»" for x in late) + "."
+        return {"say": say, "actions": [], "instant": "tarefas"}
+    return None
+
+
+# ------------------------------------------------------------------------------------ registo de operações
+# Cada pedido ao Farol fica com o que fez e o estado verdadeiro: «respondido», «concluído» (feito aqui no Hub),
+# «enviado ao Mac» (vai para a fila do Mac, ainda não se sabe se correu), «à tua espera» (falta o teu sim) ou «falhou».
+OPS_FILE = F.HOME / "operacoes.json"
+_OPS_LOCAL_DONE = {"timer", "note", "crm_add", "lembrar", "habito", "rotina", "hub"}
+
+
+def _op_state(out: dict) -> tuple[str, list[str]]:
+    acts = out.get("actions") or []
+    kinds = [a.get("type") for a in acts]
+    card = out.get("card") or {}
+    if out.get("error"):
+        return "falhou", kinds
+    if card.get("kind") == "confirm" or (out.get("listen") and PENDING):
+        if card.get("kind") == "confirm":
+            return "à tua espera", kinds
+    if any(a.get("where") == "mac" for a in acts) or any(k in MAC_ONLY for k in kinds):
+        return "enviado ao Mac", kinds
+    if card.get("kind") == "sent" or any(k in _OPS_LOCAL_DONE for k in kinds):
+        return "concluído", kinds
+    return "respondido", kinds
+
+
+def _ops_load() -> list[dict]:
+    try:
+        return json.loads(OPS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _op_add(user: User, said: str, out: dict):
+    if not said or said.startswith("("):
+        return
+    try:
+        state, kinds = _op_state(out)
+        rows = _ops_load()
+        rows.append({"id": f"o{int(time.time() * 1000)}", "at": round(time.time()), "who": user.display_name or user.username,
+                     "title": said[:160], "say": (out.get("say") or "")[:240], "state": state,
+                     "actions": [k for k in kinds if k], "ms": out.get("ms"), "via": out.get("instant") or ("rápido" if out.get("quick") else "cérebro"),
+                     "device": out.get("device") or ""})
+        F.HOME.mkdir(parents=True, exist_ok=True)
+        OPS_FILE.write_text(json.dumps(rows[-200:], ensure_ascii=False), encoding="utf-8")
+    except Exception as e:
+        log.warning("farol ops: %s", e)
+
+
+async def _operations(user: User) -> dict:
+    rows = [r for r in _ops_load()][::-1]
+    live = []
+    try:
+        for s in await asyncio.to_thread(FC.sessions):
+            st = {"working": "a executar", "question": "à tua espera", "permission": "à tua espera", "failed": "falhou",
+                  "done": "concluído"}.get(s["state"])
+            if st:
+                live.append({"id": f"c-{s['id']}", "at": None, "title": f"Claude · {s['name']}", "say": (s.get("summary") or "")[:200],
+                             "state": st, "actions": ["claude"], "via": "Claude Code", "live": True})
+    except Exception as e:
+        log.warning("farol ops sessions: %s", e)
+    queued = [{"id": f"q-{i}", "at": round(q.get("at") or 0), "title": f"Mac · {q.get('type')}", "say": "",
+               "state": "enviado ao Mac", "actions": [q.get("type")], "via": "fila do Mac", "live": True}
+              for i, q in enumerate(QUEUE[-10:])][::-1]
+    items = live + queued + rows
+    counts = {}
+    for o in items:
+        counts[o["state"]] = counts.get(o["state"], 0) + 1
+    return {"items": items[:60], "counts": counts, "ativas": sum(1 for o in items if o["state"] in ("a executar", "à tua espera", "enviado ao Mac"))}
+
+
+@router.get("/farol/operacoes")
+async def operacoes(user: User = Depends(current_user)):
+    await _owner(user)
+    return await _operations(user)
+
+
+async def _empresa_graph() -> dict:
+    """O grafo da empresa: negócios abertos do CRM, Radar quente, tarefas abertas/bloqueadas e planos, cada nó com a origem."""
+    nodes, links = [], []
+    groups = [("crm", "CRM"), ("radar", "Radar"), ("tarefas", "Tarefas"), ("planos", "Planos")]
+    for gid, label in groups:
+        nodes.append({"id": f"g:{gid}", "label": label, "kind": "grupo", "origem": gid})
+        links.append({"a": "amg", "b": f"g:{gid}"})
+    nodes.insert(0, {"id": "amg", "label": "AMG", "kind": "centro", "origem": "empresa"})
+    try:
+        from .. import crm as CRM
+        b = await asyncio.to_thread(CRM.board)
+        now = time.time()
+        leads = [c for c in b["leads"] if c["stage"] not in ("fechou", "nao")]
+        leads.sort(key=lambda c: (-(c["parado"] > 0), -(((c.get("proxima") or {}).get("quando") or 9e12) < now)))
+        for c in leads[:14]:
+            nid = f"crm:{c.get('id') or c['nome']}"
+            late = ((c.get("proxima") or {}).get("quando") or 9e12) < now - 3600
+            nodes.append({"id": nid, "label": c["nome"][:40], "kind": "negocio", "origem": "crm", "page": "crm",
+                          "estado": "atrasado" if late else "parado" if c["parado"] else "em dia",
+                          "detail": " · ".join(x for x in [STAGE_PT.get(c["stage"], c["stage"]), c.get("local") or "",
+                                                           f"parado há {c['parado']} d" if c["parado"] else ""] if x)})
+            links.append({"a": "g:crm", "b": nid})
+        for q in b["radar"][:8]:
+            nid = f"radar:{q.get('nid') or q['nome']}"
+            nodes.append({"id": nid, "label": q["nome"][:40], "kind": "radar", "origem": "radar", "page": "radar",
+                          "estado": f"{q.get('pontos', '?')}/100", "detail": (q.get("local") or "")[:50]})
+            links.append({"a": "g:radar", "b": nid})
+    except Exception as e:
+        log.warning("farol grafo crm: %s", e)
+    return {"nodes": nodes, "links": links}
+
+
 # --------------------------------------------------------------------------------------------------- endpoints
 @router.post("/farol/ask")
 async def ask(body: dict = Body(...), user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
@@ -1087,6 +1337,7 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     out.setdefault("actions", [])
     out["stay"] = F.stay(text, out, here)   # keep listening for the next order, unless a video, music or a call now plays
     out["ms"] = round((time.monotonic() - started) * 1000)
+    out["device"] = device
     if device != "mac":
         out["goal"] = ""
     said = out.pop("said", "") or (f"(passo {step} de «{goal[:60]}»)" if goal else "") or (f"✨ {F.SOUNDS.get(sound, sound)}: {text}" if sound else "") \
@@ -1096,6 +1347,7 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
         out["redone"] = True
     else:
         remember(user, said, out, device)
+        _op_add(user, said, out)
     # the voice, made ahead: the Mac plays the first sentence while the rest is made; the phone asks for it whole
     out["parts"] = F.parts(out.get("say") or "") if device == "mac" else []
     for part in out["parts"] or ([out["say"]] if out.get("say") else []):
@@ -1113,7 +1365,43 @@ async def hud(user: User = Depends(current_user), db: AsyncSession = Depends(get
 async def vida(user: User = Depends(current_user)):
     """A memória do Farol em grafo (a página #/farol desenha-a à volta do orbe), os hábitos, as rotinas e os copiados."""
     await _owner(user)
-    return await asyncio.to_thread(V.graph)
+    g = await asyncio.to_thread(V.graph)
+    g["nos"] = [{**n, "origem": "memoria"} for n in g["nos"]]
+    return g
+
+
+@router.get("/farol/grafo")
+async def grafo(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """27 dez: o grafo de conhecimento com a memória pessoal E a empresa (CRM, Radar, tarefas, planos), cada nó com a origem."""
+    from .work import TASK_STAGE
+    await _owner(user)
+    v = await asyncio.to_thread(V.graph)
+    emp = await _empresa_graph()
+    nodes, links = emp["nodes"], emp["links"]
+    nodes.append({"id": "g:memoria", "label": "Memória", "kind": "grupo", "origem": "memoria"})
+    links.append({"a": "amg", "b": "g:memoria"})
+    for i, n in enumerate(v["nos"][-40:]):
+        nid = f"mem:{i}"
+        nodes.append({"id": nid, "label": n["text"][:60], "kind": "memoria", "origem": "memoria", "cat": n["cat"], "detail": n["cat"]})
+        links.append({"a": "g:memoria", "b": nid})
+    state = await company(db, user)
+    users = {u.id: (u.display_name or u.username) for u in (await db.execute(select(User))).scalars()}
+    for t in state["tasks"][:16]:
+        nid = f"tarefa:{t.id}"
+        st = TASK_STAGE.get(t.status, "")
+        nodes.append({"id": nid, "label": t.title[:60], "kind": "tarefa", "origem": "tarefas", "page": "tarefas",
+                      "estado": "bloqueada" if st == "blocked" else st, "detail": " · ".join(x for x in [users.get(t.assignee_id, ""), t.company or ""] if x)})
+        links.append({"a": "g:tarefas", "b": nid})
+    for pl in state["plans"][:8]:
+        nid = f"plano:{pl.id}"
+        nodes.append({"id": nid, "label": (getattr(pl, "title", "") or getattr(pl, "name", "") or f"Plano {pl.id}")[:60],
+                      "kind": "plano", "origem": "planos", "page": "planos", "estado": "", "detail": ""})
+        links.append({"a": "g:planos", "b": nid})
+    counts = {}
+    for n in nodes:
+        if n["kind"] not in ("grupo", "centro"):
+            counts[n["origem"]] = counts.get(n["origem"], 0) + 1
+    return {"nodes": nodes, "links": links, "counts": counts}
 
 
 # ------------------------------------------------------------------------------------- o painel do entalhe (farol-painel.html)
@@ -1129,7 +1417,7 @@ async def painel(user: User = Depends(current_user)):
     turns = history(user)
     return {**v, "nome": F.nome(), "user": user.display_name or user.username, "login": user.username,
             "model": BRAIN, "models": MODELS, "turns": turns[-30:], "level": 1 + len(turns) // 25,
-            "xp": len(turns) % 25, "contacts": len(F.load_contacts())}
+            "xp": len(turns) % 25, "contacts": len(F.load_contacts()), "voice": F.voice_info()}
 
 
 # as empresas dos três (CLAUDE.md do Marco e o Escritório): nome, o que é, palavras que as encontram em tarefas e sessões
@@ -1258,6 +1546,13 @@ async def painel_do(what: str, body: dict = Body(default={}), user: User = Depen
         await asyncio.to_thread(V.cfg_set, "model", m)
         mind.warm(BRAIN, _system(user), F.HOME / "brain")
         return {"model": BRAIN}
+    if what == "voz":
+        if b.get("voice"):
+            await asyncio.to_thread(V.cfg_set, "voice", F._valid_voice(str(b.get("voice"))))
+        if b.get("rate"):
+            await asyncio.to_thread(V.cfg_set, "voice_rate", F._valid_rate(str(b.get("rate"))))
+        F.voice_warm()
+        return F.voice_info()
     if what == "contactos":
         q = F.fold(str(b.get("q") or ""))
         cs = F.load_contacts()
@@ -1352,11 +1647,20 @@ async def result(body: dict = Body(...), user: User = Depends(current_user)):
 
 @router.post("/farol/voice")
 async def speak(body: dict = Body(...), user: User = Depends(current_user)):
-    """The answer read by Duarte (pt-PT, calm), as MP3; the Mac and the phone play it, 503 means «use your own voice»."""
-    audio = await F.voice(str(body.get("text") or ""))
+    """The answer read by Duarte/Raquel (pt-PT, natural), as MP3; 503 means use local voice."""
+    t0 = time.monotonic()
+    v_name = str(body.get("voice") or "").strip() or None
+    v_rate = str(body.get("rate") or "").strip() or None
+    audio = await F.voice(str(body.get("text") or ""), voice_name=v_name, rate=v_rate)
     if not audio:
         raise HTTPException(503, "Sem voz agora.")
-    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    ms = int((time.monotonic() - t0) * 1000)
+    eng = "elevenlabs" if (F.eleven_key() and not v_name and not v_rate) else "edge-tts"
+    return Response(content=audio, media_type="audio/mpeg", headers={
+        "Cache-Control": "no-store",
+        "X-Voice-Ms": str(ms),
+        "X-Voice-Engine": eng,
+    })
 
 
 @router.post("/farol/contacts", dependencies=[Depends(only_local)])

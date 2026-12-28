@@ -370,3 +370,28 @@ html.cb-floating-sphere #view:has(.cb-dock) .cb-page { position:fixed; inset:0; 
   .cb-dock .cb-dock-people,.cb-dock #cb-dock-info,.cb-dock .cb-dock-open { display:none!important; }
   .cb-dock::after { content:"KID"; position:absolute; inset:49% auto auto 50%; transform:translate(-50%,-50%); color:#e4ecfc; font:600 8px var(--ui); letter-spacing:.08em; pointer-events:none; }
 }
+
+/* ---------- O que o Cérebro está a ver (27 dez 2026) ---------- */
+.cb-ctx { border-radius: 18px; background: var(--cb-1); box-shadow: inset 0 0 0 1px var(--cb-line); padding: 12px; }
+.cb-ctx:empty { display: none; }
+.cb-ctx header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 2px 9px; }
+.cb-ctx header b { font: 600 13.5px var(--display); letter-spacing: -.01em; }
+.cb-ctx header small { font: 500 11px var(--ui); color: var(--cb-t3); }
+.cb-cx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.cb-cx { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 1px 8px; padding: 8px 10px; border-radius: 12px;
+  background: var(--cb-2); color: inherit; text-decoration: none; transition: background .15s; min-width: 0; }
+.cb-cx:hover { background: var(--cb-3); }
+.cb-cx span { font: 600 11.5px var(--ui); color: var(--cb-t2); }
+.cb-cx b { font: 650 16px var(--display); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.cb-cx small { grid-column: 1 / -1; font: 500 11px/1.3 var(--ui); color: var(--cb-t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-cx.bad b { color: var(--cb-bad); }
+.cb-cx.warn b { color: var(--cb-warn); }
+.cb-cx-top { margin-top: 8px; }
+.cb-cx-top summary { cursor: pointer; font: 600 12px var(--ui); color: var(--cb-ice); list-style: none; padding: 2px; }
+.cb-cx-top summary::-webkit-details-marker { display: none; }
+.cb-cx-top ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cb-cx-top li { display: flex; flex-direction: column; padding: 6px 9px; border-radius: 10px; background: var(--cb-2); min-width: 0; }
+.cb-cx-top li b { font: 600 12.5px var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cb-cx-top li span { font: 500 11px var(--ui); color: var(--cb-t3); }
+.cb-thinking { margin-left: 8px; font: 500 12px var(--ui); color: var(--cb-t3); }
+.cb-bub.failed + .cb-act { margin-top: 6px; align-self: flex-start; }

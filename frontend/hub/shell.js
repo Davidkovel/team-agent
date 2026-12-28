@@ -411,14 +411,38 @@ function drawPalette(results = []) {
   const at = (item) => palItems.indexOf(item);
   const group = (title, list) => list.length ? `<div class="pal-group">${title}</div>${list.map((x) => row(x, at(x))).join("")}` : "";
   const brainFirst = sentence ? group(t("Cérebro"), brain) : "";
-  $("pal-list").innerHTML = (q ? "" : `${brainPulse}${group(t("Pede ao cérebro"), sugg)}`) + brainFirst
+  $("pal-list").innerHTML = (q ? "" : `${brainPulse}${group(t("Pede ao cérebro"), sugg)}${brainOps}`) + brainFirst
     + group(t("Resultados"), found) + group(t("Comandos"), commands) + (sentence ? "" : group(t("Cérebro"), brain))
     || `<div class="empty-state"><p>${t("Nada encontrado.")}</p></div>`;
   $("pal-list").querySelector(".on")?.scrollIntoView({ block: "nearest" });
 }
-const BRAIN_SUGGESTIONS = ["Qual é a prioridade mais importante neste momento?", "Mostra-me o que está bloqueado.",
-  "Organiza o trabalho da Ten Fold.", "Em que estão os agentes a trabalhar?"];
-let brainPulse = "", brainTurn = 0;
+const BRAIN_SUGGESTIONS = ["Qual é a prioridade do dia?", "Quantos negócios temos parados no CRM?",
+  "O que há de quente no Radar?", "O que está bloqueado?"];
+let brainPulse = "", brainTurn = 0, brainOps = "";
+const brainTook = (ms) => ms == null ? "" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 2 : 1)} s`;
+const BRAIN_OP_COLOR = { "a executar": "var(--green, #5fcf8c)", "à tua espera": "#e3bd6b", "enviado ao Mac": "#7fb3ff", "concluído": "var(--green, #5fcf8c)", "falhou": "#ff8a80" };
+// 27 dez: as últimas operações reais do Farol (/api/farol/operacoes), com o estado verdadeiro, numa faixa discreta do Ctrl+K vazio
+async function loadBrainOps() {
+  try {
+    const o = await request("/api/farol/operacoes");
+    const items = (o.items || []).slice(0, 4);
+    brainOps = items.length ? `<div class="pal-group">${esc(t("Últimas operações"))}</div><div class="brain-ops" style="display:flex;flex-direction:column;gap:2px;padding:0 12px 6px">`
+      + items.map((x) => `<div class="brain-op" style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted, #9aa1ab);min-width:0">`
+        + `<i style="width:6px;height:6px;border-radius:50%;flex:none;background:${BRAIN_OP_COLOR[x.state] || "var(--faint, #6b7280)"}"></i>`
+        + `<span class="ell" style="flex:1;min-width:0">${esc(x.title || "")}</span>`
+        + `<small style="white-space:nowrap">${esc(x.state || "") }${x.ms != null ? ` · ${esc(brainTook(x.ms))}` : ""}</small></div>`).join("") + `</div>` : "";
+    if (!$("palette").hidden && !$("palette").classList.contains("pal-brain") && !$("pal-q")?.value.trim()) drawPalette();
+  } catch (e) { brainOps = ""; }
+}
+// o estado real devolvido pelo backend, nunca um «Feito.» inventado
+function brainState(out) {
+  const acts = out.actions || [], card = out.card || {};
+  if (out.error || out.fallback) return t("falhou: o cérebro não respondeu, fica o ponto de situação do Hub");
+  if (card.kind === "confirm") return t("à tua espera do teu sim");
+  if (acts.some((a) => a.where === "mac" || ["music", "play", "volume", "open_app", "open", "quit_app", "click", "type", "scroll", "keys", "timer", "reminder"].includes(a.type))) return t("enviado ao Mac");
+  if (card.kind === "sent" || acts.some((a) => ["hub", "note", "crm_add", "lembrar", "habito", "rotina"].includes(a.type))) return t("concluído");
+  return out.instant ? t("respondido na hora, com os dados do Hub") : t("respondido");
+}
 // o estado do cérebro em cima das sugestões: o que está aberto, bloqueado, atrasado e à espera dele (os números reais do Hub)
 async function loadBrainPulse() {
   try {
@@ -458,11 +482,29 @@ async function askBrain(text, pick = null) {
   }).join("");
   const card = out.card || {}, opts = card.options || out.options || [];
   const sent = card.kind === "sent" ? `<li>${icon("check")}<span>${esc(card.title || "")}${card.text ? ` · ${esc(card.text)}` : ""}</span><em>${esc(t("feito"))}</em></li>` : "";
+  const said = String(out.say || out.show || "").trim(), state = brainState(out), took = brainTook(out.ms);
   box.innerHTML = `${asked ? `<div class="brain-q">${esc(asked)}</div>` : ""}
-    <div class="brain-a">${md(out.say || t("Feito."))}</div>
+    <div class="brain-a${said ? "" : " bad"}">${said ? md(said) : esc(`${t("Sem resposta do cérebro")} · ${state}`)}</div>
+    <div class="brain-meta" style="margin-top:6px;font-size:11px;color:var(--faint, #6b7280);display:flex;align-items:center;gap:8px"><span>${esc(state)}${took ? ` · ${esc(took)}` : ""}</span>${said ? `<button type="button" class="btn sm" data-bspeak="1" style="padding:2px 8px;font-size:11px">🔊 Ouvir</button>` : ""}</div>
     ${opts.length ? `<div class="brain-opts">${opts.map((o, i) => `<button type="button" class="btn sm" data-pick="${i}">${esc(typeof o === "string" ? o : o.label || o.name || "")}</button>`).join("")}</div>` : ""}
     ${did || sent ? `<ul class="brain-did">${sent}${did}</ul>` : ""}`;
-  box.onclick = (e) => { const b = e.target.closest("[data-pick]"); if (b) askBrain("", Number(b.dataset.pick)); };
+  box.onclick = async (e) => {
+    const p = e.target.closest("[data-pick]");
+    if (p) return askBrain("", Number(p.dataset.pick));
+    const sb = e.target.closest("[data-bspeak]");
+    if (sb && said) {
+      sb.disabled = true; sb.textContent = "A falar…";
+      try {
+        const tk = localStorage.getItem("token") || sessionStorage.getItem("token") || "";
+        const r = await fetch("/api/farol/voice", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", ...(tk ? { Authorization: "Bearer " + tk } : {}) }, body: JSON.stringify({ text: said }) });
+        if (!r.ok) throw new Error();
+        const url = URL.createObjectURL(await r.blob());
+        const a = new Audio(url);
+        a.onended = a.onerror = () => { URL.revokeObjectURL(url); sb.disabled = false; sb.textContent = "🔊 Ouvir"; };
+        await a.play();
+      } catch { sb.disabled = false; sb.textContent = "🔊 Ouvir"; }
+    }
+  };
   input.focus();
 }
 const BRAIN_DID = { task: ["bot", "Sessão do Claude a arrancar"], tell: ["bot", "Recado à sessão"], note: ["layers", "Guardado na Memória"],
@@ -484,6 +526,7 @@ function togglePalette(open = $("palette").hidden, at = null) {
   $("palette").classList.toggle("pal-at", !!at);
   $("palette").classList.remove("pal-brain"); brainTurn++;
   loadBrainPulse();
+  loadBrainOps();
   $("palette").style.cssText = at ? `--pal-top:${Math.round(at.top)}px;--pal-right:${Math.round(innerWidth - at.right)}px` : "";
   $("palette").innerHTML = `<div class="pal-box"><div class="pal-in">${icon("search")}<input id="pal-q" placeholder="${t("Procurar ou executar um comando…")}" autocomplete="off"><kbd>Esc</kbd></div>
     <div class="pal-list" id="pal-list"></div></div>`;

@@ -59,10 +59,13 @@
 
   /* ---------- page ---------- */
   // The questions asked most, one click (each one sends; «Planeia…» only writes the start so the person finishes it)
-  const QUICK = [["Ponto de situação: o que se passa na empresa agora?", "Ponto de situação"],
+  const QUICK = [["Ponto de situação: o que se passa na empresa agora? Junta tarefas, negócios do CRM, Radar e trading.", "Ponto de situação"],
     ["O que é que precisa de mim agora? O mais urgente primeiro.", "O que precisa de mim?"],
-    ["O que devo fazer a seguir, por ordem?", "O que faço a seguir?"],
-    ["Como estão os planos partilhados? Quais estão parados?", "Planos"],
+    ["O que devo fazer a seguir, por ordem, para ganhar dinheiro esta semana?", "O que faço a seguir?"],
+    ["Como estão os negócios do CRM? Quais estão parados em «Novo» e quem devo contactar primeiro?", "Negócios do CRM"],
+    ["Que empresas do Radar valem a pena e ainda não estão no CRM?", "Oportunidades do Radar"],
+    ["Que tarefas estão abertas, bloqueadas ou atrasadas? Cria uma tarefa se faltar alguma.", "Tarefas"],
+    ["Como está o trading e os módulos do Hub?", "Trading e módulos"],
     ["Planeia comigo: ", "Planear…"]];
   function chatBlock() {
     return `<div class="cb-chat">
@@ -101,6 +104,7 @@
           ${chatBlock()}
         </section>
         <aside class="cb-right">
+          <section class="cb-ctx" id="cb-ctx" aria-label="${esc(t("O que o Cérebro está a ver"))}"></section>
           <nav class="cb-seg" id="cb-seg"><button type="button" data-tab="agora">${esc(t("Agora"))}</button><button type="button" data-tab="gpt">ChatGPT</button><button type="button" data-tab="fio">${esc(t("O fio"))}</button></nav>
           <div class="cb-list" id="cb-list"></div>
         </aside>
@@ -278,6 +282,7 @@
       else if (res.ok && !res.headers.get("X-AMG-Offline")) {
         const d = await res.json();
         if (kidRequest !== ctrl || root !== $("cb") || auth !== token) return;
+        if (d?.enabled === false) { kidDisabled = true; kidAllowed = false; kidUpdate(null, false, started); return; }   // 200 «desligado» (antes 404)
         kidAllowed = d?.v === 1 && Number.isInteger(d.now);
         kidUpdate(d, kidAllowed, started);
         if (kidAllowed) void loadKidVersion();
@@ -424,6 +429,30 @@
     ].join(""));
   }
 
+  // O que o Cérebro está a ver (GET /api/cerebro/contexto): os mesmos números que ele lê antes de responder.
+  async function loadCtx() {
+    const el = $("cb-ctx");
+    if (!el) return;
+    try {
+      const c = await api("/api/cerebro/contexto");
+      if (!$("cb-ctx")) return;
+      const crm = c.crm || {};
+      const mods = c.modulos || [];
+      const on = mods.filter((m) => m.on).length;
+      const novo = (crm.fases || {}).novo || 0;
+      const row = (href, label, value, sub, tone = "") => `<a class="cb-cx ${tone}" href="${href}"><span>${esc(t(label))}</span><b>${esc(value)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</a>`;
+      paint($("cb-ctx"), `<header><b>${esc(t("O que o Cérebro está a ver"))}</b><small>${esc(t("dados reais do Hub"))}</small></header><div class="cb-cx-grid">
+        ${c.crm ? row("#/crm", "CRM", `${crm.abertos ?? 0}`, novo ? t("{n} em «Novo»", { n: novo }) : t("{n} parados", { n: crm.parados ?? 0 }), novo ? "bad" : "") : row("#/crm", "CRM", "—", t("Sem dados"))}
+        ${c.crm ? row("#/radar", "Radar", `${crm.quentes ?? 0}`, t("fora do CRM")) : ""}
+        ${row("#/tarefas", "Tarefas", `${c.tasks ?? 0}`, (c.blocked || 0) + (c.late || 0) ? t("{n} bloqueadas ou atrasadas", { n: (c.blocked || 0) + (c.late || 0) }) : t("{n} tuas", { n: c.mine ?? 0 }), (c.blocked || 0) + (c.late || 0) ? "warn" : "")}
+        ${row("#/projetos", "Projetos", `${(c.projects || []).length}`, (c.projects || []).map((p) => p.name).slice(0, 2).join(", "))}
+        ${row("#/memoria", "Memória", `${c.memory ?? 0}`, t("notas"))}
+        ${mods.length ? row("#/arquivo", "Módulos", `${on}/${mods.length}`, t("ligados")) : ""}
+        ${c.trading ? row("#/fundednext", "Trading", c.trading.mt5 ? "MT5" : "—", c.trading.mt5 ? t("{n} contas", { n: c.trading.accounts || 0 }) : t("MT5 sem ligação")) : ""}
+      </div>${(crm.top || []).length ? `<details class="cb-cx-top"><summary>${esc(t("Negócios que pedem atenção"))}</summary><ul>${crm.top.slice(0, 5).map((x) => `<li><b>${esc(x.nome)}</b><span>${esc([x.local, x.parado ? t("parado há {n} dias", { n: x.parado }) : "", x.radar ? `Radar ${x.radar}/100` : ""].filter(Boolean).join(" · "))}</span></li>`).join("")}</ul></details>` : ""}`);
+    } catch (e) { /* o painel é um extra: a conversa continua */ }
+  }
+
   /* ---------- the stage: the black hole ---------- */
   let bg = null, disk = [], dpr = 1, lastT = 0;
   function prepare(w, h) {
@@ -545,7 +574,8 @@
       const mem = m.status === "ok" && (p.notes || []).length ? `<small class="cb-mem">${esc(t("Da Memória"))}: ${p.notes.map((x) => esc(x.title)).join(" · ")}</small>` : "";
       return `<div class="cb-msg brain ${first ? "first" : ""}">${last ? `<span class="cb-av hole"></span>` : `<span class="cb-av"></span>`}
         <div class="cb-col">${first ? `<small class="cb-who">${esc(t("Cérebro"))}${p.label ? `<em>${esc(p.label)}</em>` : ""}</small>` : ""}
-          <div class="cb-bub ${m.status}">${m.status === "thinking" ? `<span class="cb-typing"><i></i><i></i><i></i></span>` : esc(m.text)}</div>
+          <div class="cb-bub ${m.status}">${m.status === "thinking" ? `<span class="cb-typing"><i></i><i></i><i></i></span><small class="cb-thinking">${esc(t("a pensar com o estado do Hub…"))}</small>` : esc(m.text)}</div>
+          ${m.status === "failed" && m.reply_to ? `<button type="button" class="cb-act" data-retry="${m.reply_to}">${esc(t("Tentar outra vez"))}</button>` : ""}
           ${m.status === "ok" ? `<div class="cb-under">${p.engines ? aiRow(p.engines.map((e) => e.name)) : ""}<button type="button" class="cb-say" data-say="${m.id}" title="${esc(t("Ouvir"))}">${svgSpeaker()}</button></div>` : ""}${mem}${acts}</div></div>`;
     }
     const mine = m.user === st.me;
@@ -562,6 +592,7 @@
     const out = [];
     if (p.new_plan) out.push(`<div class="cb-card"><small>${esc(t("Plano proposto"))}</small><b>${esc(p.new_plan.title)}</b>
       <ol>${p.new_plan.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>${btn("plan", "Criar plano partilhado", true)}</div>`);
+    if (p.new_task) out.push(`<div class="cb-card"><small>${esc(t("Tarefa proposta"))}</small><b>${esc(p.new_task.title)}</b>${btn("task", "Criar tarefa", !p.new_plan && !p.note)}</div>`);
     if (p.note) out.push(`<div class="cb-card"><small>${esc(t("Para a Memória"))}</small><b>${esc(p.note.title)}</b><p>${esc(p.note.content)}</p>${btn("note", "Guardar na Memória", !p.new_plan)}</div>`);
     const work = p.action && p.action !== "nenhuma";
     const main = { claude: ["claude", "Abrir no Claude Code"], chatgpt: ["chatgpt", "Perguntar ao ChatGPT"], escritorio: ["office", "Mandar para o Escritório"] }[p.action];
@@ -624,6 +655,13 @@
         const np = a.plan.new_plan;
         const r = await api("/api/plans", { method: "POST", body: { title: np.title, goal: q.text, steps: np.steps } });
         mark(`${t("Plano")} #${r.id} ${t("criado")}`); note(t("Está no Escritório, em Missões > Planos. Qualquer sócio o continua."));
+        return;
+      }
+      if (kind === "task" && a && a.plan && a.plan.new_task) {
+        const nt = a.plan.new_task;
+        const prio = ["low", "normal", "high", "urgent"].includes(nt.priority) ? nt.priority : "normal";
+        const r = await api("/api/tasks", { method: "POST", body: { title: nt.title, description: `${t("Pedido ao Cérebro")}: ${q.text}`, priority: prio, assignee: st.me } });
+        mark(`${t("Tarefa")} #${r.id} ${t("criada")}`); note(t("Está em Tarefas."));
         return;
       }
       if (kind === "note" && a && a.plan && a.plan.note) {
@@ -887,6 +925,8 @@
       if (seg) { st.tab = seg.dataset.tab; paintRight(); return; }
       const a = e.target.closest("[data-act]");
       if (a) { a.disabled = true; act(a.dataset.act, a.dataset.q, a.dataset.m).finally(() => { a.disabled = false; }); return; }
+      const rt_ = e.target.closest("[data-retry]");
+      if (rt_) { const q = st.chat.find((m) => m.id === Number(rt_.dataset.retry)); if (q) sendChat(q.text, q.via); return; }
       const qk = e.target.closest("[data-quick]");
       if (qk) {
         const [q] = QUICK[Number(qk.dataset.quick)];
@@ -919,11 +959,13 @@
     document.addEventListener("keydown", keys);
     new ResizeObserver(() => { st.sig = ""; st.redraw = true; layout(); }).observe($("cb-stage"));
     if (window.speechSynthesis) speechSynthesis.getVoices();
-    await Promise.all([load(), loadChat()]);
+    await Promise.all([load(), loadChat(), loadCtx()]);
     cancelAnimationFrame(st.raf); st.raf = requestAnimationFrame(loop);
     clearInterval(st.timer); clearInterval(st.chatTimer);
     st.timer = setInterval(() => { if (!$("cb")) { clearInterval(st.timer); stopRec(); return; } if (!document.hidden) load(); }, 3000);
     st.chatTimer = setInterval(() => { if (!$("cb")) { clearInterval(st.chatTimer); return; } if (!document.hidden) loadChat(); }, 1500);
+    clearInterval(st.ctxTimer);
+    st.ctxTimer = setInterval(() => { if (!$("cb")) { clearInterval(st.ctxTimer); return; } if (!document.hidden) loadCtx(); }, 30000);
     if (!MINI) setTimeout(() => $("cb-q")?.focus({ preventScroll: true }), 60);
   };
   if (!DOCK) {

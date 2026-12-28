@@ -231,3 +231,87 @@ def ready() -> str | None:
         if not start_local_server(url):
             return "Não consegui arrancar o servidor do Hub"
     return None
+
+
+
+_FAROL_TOKEN: dict[str, str] = {}
+
+
+def _farol_headers(url: str, refresh: bool = False) -> dict[str, str]:
+    user = configured_user() or os.environ.get("TEAM_WIDGET_USER") or "marco"
+    tok = None if refresh else _FAROL_TOKEN.get(url)
+    if not tok:
+        tok = session(url, user)
+        if not tok and user != "marco":
+            tok = session(url, "marco")
+        if tok:
+            _FAROL_TOKEN[url] = tok
+    h = {"X-Team-Widget": "1", "X-Team-Key": team_key()}
+    if tok:
+        h["Authorization"] = f"Bearer {tok}"
+    return h
+
+
+def _farol_req(url: str, path: str, method: str = "GET", body: dict | None = None, timeout: int = 6) -> bytes:
+    data = json.dumps(body).encode() if body is not None else None
+    for attempt in range(2):
+        headers = _farol_headers(url, refresh=(attempt == 1))
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as res:
+                return res.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and attempt == 0:
+                continue
+            raise
+    raise OSError("Farol auth failed")
+
+
+def get_farol_pulse(url: str, timeout: int = 5) -> tuple[dict | None, int | None]:
+    """GET /api/farol/empresa with measured round-trip latency in ms."""
+    t0 = time.perf_counter()
+    try:
+        raw = _farol_req(url, "/api/farol/empresa", "GET", None, timeout=timeout)
+        ms = int(round((time.perf_counter() - t0) * 1000))
+        return json.loads(raw), ms
+    except (OSError, ValueError, urllib.error.URLError):
+        return None, None
+
+
+def get_farol_voice(url: str, timeout: int = 5) -> dict | None:
+    """GET /api/farol/painel and return voice_info dict."""
+    try:
+        raw = _farol_req(url, "/api/farol/painel", "GET", None, timeout=timeout)
+        data = json.loads(raw)
+        return data.get("voice") if isinstance(data, dict) else None
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+
+
+def set_farol_voice(url: str, voice: str | None = None, rate: str | None = None) -> dict | None:
+    """POST /api/farol/painel/voz to update PT-PT voice and/or speaking rate."""
+    body = {}
+    if voice:
+        body["voice"] = voice
+    if rate:
+        body["rate"] = rate
+    try:
+        raw = _farol_req(url, "/api/farol/painel/voz", "POST", body, timeout=8)
+        return json.loads(raw)
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+
+
+def speak_farol_voice(url: str, text: str, voice: str | None = None, rate: str | None = None) -> bytes | None:
+    """POST /api/farol/voice and return MP3 audio bytes for a quick PT-PT voice test."""
+    body = {"text": text}
+    if voice:
+        body["voice"] = voice
+    if rate:
+        body["rate"] = rate
+    try:
+        return _farol_req(url, "/api/farol/voice", "POST", body, timeout=15)
+    except (OSError, ValueError, urllib.error.URLError):
+        return None

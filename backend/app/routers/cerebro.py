@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import codex_watch, crew, limits
 from ..db import get_db
 from ..db import SessionLocal
-from ..models import Approval, BrainMessage, Memory, Notification, Plan, Task, User
+from ..models import Approval, BrainMessage, Memory, Notification, Plan, Project, Task, User
 from ..realtime import rt
 from ..services import iso
 from ..security import current_user, sees_all
@@ -217,8 +217,11 @@ def _kid_read(path: Path, now: int) -> dict:
 @router.get("/cerebro/stream/assistant-status")
 async def assistant_status(response: Response, user: User = Depends(current_user)):
     # The service worker skips stream routes. Never add private status to /api/cerebro.
+    response.headers["Cache-Control"] = "private, no-store"
     if user.username.casefold() != "mark" or os.environ.get("AMG_KID_LOCAL_PRESENCE") != "1":
-        raise HTTPException(404)
+        # 27 dez 2026: antes era 404 e o browser registava o erro na consola. Agora 200 «desligado», sem estado nenhum;
+        # o frontend (loadKid) desliga-se da mesma maneira quando vê enabled=false.
+        return {"v": 1, "enabled": False, "state": "off", "now": int(time.time())}
     response.headers["Cache-Control"] = "private, no-store"
     now = int(time.time())
     from ..kid_activity import history
@@ -277,7 +280,7 @@ PAGES = {"home": "Início", "tarefas": "Tarefas", "escritorio": "Escritório", "
          "mensagens": "Mensagens", "memoria": "Memória", "projetos": "Projetos", "semana": "Semana", "etsy": "Loja Etsy",
          "trading": "Trading", "mercados": "Mercados", "radar": "Radar", "emails": "E-mails", "crm": "Clientes", "uso": "Uso",
          "skills": "Skills", "vinted": "Vinted", "fundednext": "FundedNext", "aovivo": "Ao vivo", "despesas": "Despesas",
-         "equipa": "Equipa", "saude": "Saúde dos PCs"}
+         "equipa": "Equipa", "saude": "Saúde dos PCs", "hoje": "Hoje", "copy": "Copy Trading"}
 
 SYSTEM = """És o Cérebro da Empresa AMG: o chefe de gabinete dos sócios Marco, Kovel e David (agentes de IA, sites, vídeo,
 trading, loja Etsy, clientes). Pensas como o diretor de operações de uma empresa grande: sabes o que se passa, dizes o que
@@ -294,9 +297,16 @@ para o agente do escritório · [ação: nenhuma] quando é só conversa.
 [plano: Título | passo 1; passo 2; passo 3] quando pedem para planear ou organizar trabalho com vários passos (3 a 8 passos
 curtos, cada um uma coisa que se faz).
 [nota: Título | o que fica decidido] quando pedem para te lembrares de uma coisa ou quando se decide algo que a equipa
-deve saber sempre."""
+deve saber sempre.
+[tarefa: Título | prioridade] quando pedem para criar, apontar ou lembrar uma tarefa concreta (prioridade: baixa, normal,
+alta ou urgente; pode faltar). A pessoa confirma com um botão, nada é criado sozinho.
+
+O contexto traz também os NEGÓCIOS (CRM e Radar), os projetos, os módulos do Hub e o Trading. Quando perguntam o ponto de
+situação, o que precisa de atenção ou o que fazer a seguir, junta o trabalho (tarefas) e o dinheiro (negócios parados,
+leads do Radar) e diz o passo concreto que rende mais."""
 ACTION = re.compile(r"\[a[cç][aã]o:\s*(claude|chatgpt|escritorio|escritório|nenhuma)\]\s*$", re.I)
-TAG = re.compile(r"[ \t]*\[(a[cç][aã]o|abrir|plano|nota):\s*([^\]\n]{1,1500})\][ \t]*", re.I)
+TAG = re.compile(r"[ \t]*\[(a[cç][aã]o|abrir|plano|nota|tarefa):\s*([^\]\n]{1,1500})\][ \t]*", re.I)
+PRIO = {"baixa": "low", "low": "low", "normal": "normal", "media": "normal", "alta": "high", "high": "high", "urgente": "urgent", "urgent": "urgent"}
 SESSION_PT = {"working": "a trabalhar", "waiting": "à espera de resposta", "idle": "livre", "stalled": "parada"}
 STAGE_PT = {"todo": "por fazer", "in_progress": "em curso", "blocked": "bloqueada", "review": "para rever", "approval": "à espera de aprovação"}
 WEEKDAYS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
@@ -323,6 +333,9 @@ def read_tags(text: str) -> tuple[str, dict]:
                 steps = [" ".join(x.split())[:400] for x in re.split(r";|\s\d+[.)]\s", rest) if x.strip()][:12]
                 if title and steps:
                     out["new_plan"] = {"title": title, "steps": steps}
+            elif kind == "tarefa":
+                if title:
+                    out["new_task"] = {"title": title[:200], "priority": PRIO.get(_fold(rest.strip()), "normal")}
             elif title and rest.strip():
                 out["note"] = {"title": title, "content": rest.strip()[:2000]}
     clean = re.sub(r"\n{3,}", "\n\n", TAG.sub("", text)).strip()
@@ -441,9 +454,102 @@ def _context(office: dict, state: dict | None = None, notes: list | None = None,
     return "\n\n".join(out)
 
 
+# ---------- o Hub vivo (27 dez 2026): negócios, projetos, módulos e trading, lidos das mesmas fontes das páginas ----------
+_LIVE: dict = {"at": 0.0, "data": None}
+_LIVE_TTL = 20.0
+
+
+def _live_read() -> dict:
+    """CRM/Radar (crm.board), módulos (modulos.listing) e trading (ficheiros locais). Cada parte falha sozinha."""
+    out: dict = {}
+    try:
+        from .. import crm
+        from collections import Counter
+        b = crm.board()
+        r = b["resumo"]
+        fases = Counter(c["stage"] for c in b["leads"] if c["stage"] not in ("fechou", "nao"))
+        top = sorted([c for c in b["leads"] if c["stage"] not in ("fechou", "nao")],
+                     key=lambda c: (-(c["parado"] or 0), -(((c.get("vale") or {}).get("pontos")) or 0)))[:6]
+        out["crm"] = {"abertos": r["abertos"], "parados": r["parados"], "atrasados": r["atrasados"], "hoje": r["hoje"],
+                      "reunioes": r["reunioes"], "quentes": r["quentes"], "ganhos": r["ganhos"], "perdidos": r["perdidos"],
+                      "fases": dict(fases),
+                      "top": [{"nome": c["nome"], "local": c.get("local") or "", "stage": c["stage"], "parado": c["parado"] or 0,
+                               "radar": ((c.get("vale") or {}).get("pontos"))} for c in top],
+                      "radar": [{"nome": q["nome"], "local": q.get("local") or "", "pontos": q.get("pontos")} for q in b["radar"][:5]]}
+    except Exception as e:
+        log.info("cerebro crm: %s", e)
+        out["crm"] = None
+    try:
+        from .. import modulos
+        out["modulos"] = [{"id": m["id"], "name": m["name"], "on": bool(m["on"]), "running": bool(m["running"])} for m in modulos.listing()]
+    except Exception as e:
+        log.info("cerebro modulos: %s", e)
+        out["modulos"] = None
+    try:
+        from ..tradingroom import fundednext as fn
+        fw = fn.summary()
+        out["trading"] = {"accounts": fw.get("accounts", 0), "mt5": bool(fw.get("mt5"))} if isinstance(fw, dict) else None
+    except Exception:
+        out["trading"] = None
+    return out
+
+
+async def live_hub() -> dict:
+    if _LIVE["data"] is None or time.time() - _LIVE["at"] > _LIVE_TTL:
+        _LIVE["data"] = await asyncio.to_thread(_live_read)
+        _LIVE["at"] = time.time()
+    return _LIVE["data"]
+
+
+def live_text(live: dict, projects: list | None = None) -> str:
+    out = []
+    c = live.get("crm")
+    if c:
+        fases = ", ".join(f"{n} em «{k}»" for k, n in c["fases"].items()) or "nenhum"
+        out.append(f"NEGÓCIOS (CRM #/crm e Radar #/radar): {c['abertos']} negócios abertos ({fases}); {c['parados']} parados sem "
+                   f"atividade, {c['atrasados']} com a próxima ação atrasada, {c['hoje']} para hoje, {c['reunioes']} reuniões marcadas; "
+                   f"ganhos {c['ganhos']}, perdidos {c['perdidos']}; {c['quentes']} empresas do Radar que valem a pena e ainda não estão no CRM."
+                   + ("\nOs que pedem atenção primeiro:\n" + "\n".join(
+                       f"- {x['nome']}" + (f" · {x['local']}" if x['local'] else "") + f" · {x['stage']}"
+                       + (f" · parado há {x['parado']} dias" if x['parado'] else "") + (f" · Radar {x['radar']}/100" if x['radar'] else "")
+                       for x in c["top"]) if c["top"] else "")
+                   + ("\nDo Radar, ainda fora do CRM:\n" + "\n".join(
+                       f"- {q['nome']}" + (f" · {q['local'][:40]}" if q['local'] else "") + (f" · Radar {q['pontos']}/100" if q['pontos'] else "")
+                       for q in c["radar"]) if c["radar"] else ""))
+    if projects is not None:
+        out.append(f"Projetos ({len(projects)}): " + (", ".join(f"{p.name} ({p.status})" for p in projects[:10]) or "nenhum"))
+    m = live.get("modulos")
+    if m is not None:
+        lig = [x["name"] for x in m if x["on"]]
+        des = [x["name"] for x in m if not x["on"]]
+        out.append(f"Módulos do Hub: {len(lig)} ligados" + (f" ({', '.join(lig)})" if lig else "")
+                   + f"; {len(des)} desligados" + (f" ({', '.join(des)})" if des else "") + ".")
+    t = live.get("trading")
+    if isinstance(t, dict):
+        out.append(f"Trading (FundedNext/MT5): {t.get('accounts', 0)} contas ligadas · MT5 {'ligado' if t.get('mt5') else 'sem ligação'}.")
+    return "\n\n".join(out)
+
+
+def hub_fallback(state: dict, live: dict) -> str:
+    """Quando o Claude não responde (limite, sem rede), o Cérebro responde na mesma com os números reais do Hub."""
+    bits = [f"O Claude não respondeu agora, por isso vai o ponto de situação direto do Hub: {len(state['tasks'])} tarefas abertas"]
+    if state["blocked"]:
+        bits.append(f"{len(state['blocked'])} bloqueadas")
+    if state["late"]:
+        bits.append(f"{len(state['late'])} atrasadas")
+    c = live.get("crm") or {}
+    if c:
+        bits.append(f"{c.get('abertos', 0)} negócios abertos no CRM, {c.get('parados', 0)} parados")
+        if c.get("fases", {}).get("novo"):
+            bits.append(f"{c['fases']['novo']} ainda em «Novo» sem primeiro contacto")
+    return ", ".join(bits) + "."
+
+
 async def _answer(question_id: int, brain_id: int, user_id: int):
     """The brain answers one question, in the background: the person's message is already on every screen."""
     extra = {}
+    live: dict = {}
+    state: dict = {"tasks": [], "blocked": [], "late": []}
     try:
         async with SessionLocal() as db:
             user = await db.get(User, user_id)
@@ -453,14 +559,25 @@ async def _answer(question_id: int, brain_id: int, user_id: int):
             q = await db.get(BrainMessage, question_id)
             state = await company(db, user)
             notes = await recall(db, user, q.text)
+            projects = list((await db.execute(select(Project).order_by(Project.id))).scalars())
             context = _context(office, state, notes, user)
             await db.commit()
+        live = await live_hub()
+        extra_ctx = live_text(live, projects)
+        if extra_ctx:
+            context = f"{context}\n\n{extra_ctx}"
         talk = "\n".join(f"{'Cérebro' if m.role == 'brain' else m.user.display_name}: {m.text}" for m in reversed(history)
                          if m.id != question_id)
         prompt = (f"{context}\n\nConversa até aqui:\n{talk or '(nada)'}\n\n"
                   f"Agora {user.display_name} diz: {q.text}")
-        text, _ = await council_ask(SYSTEM.replace("{pages}", ", ".join(PAGES)), prompt)
-        text, extra = read_tags(text)
+        try:
+            text, _ = await council_ask(SYSTEM.replace("{pages}", ", ".join(PAGES)), prompt)
+        except Exception as e:   # limite de 5 h, sem rede: responde com o Hub em vez de «Não consegui responder»
+            log.warning("cerebro: Claude falhou (%s); resposta direta do Hub", e)
+            text = hub_fallback(state, live) + f"\n[abrir: crm]"
+            extra = {"fonte": "hub", "motivo": str(e)[:160]}
+        text, tags = read_tags(text)
+        extra = {**extra, **tags}
         if notes:
             extra["notes"] = [{"id": m.id, "title": m.title} for m in notes]
         status = "ok"
@@ -483,10 +600,32 @@ async def council_ask(system: str, prompt: str) -> tuple[str, float]:
     return await ask_claude(system, prompt, BRAIN_MODEL, PROMPTS / "brain", timeout=150)
 
 
+@router.get("/cerebro/contexto")
+async def contexto(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """O que o Cérebro lê antes de responder, em números, para a página o mostrar (27 dez 2026)."""
+    state = await company(db, user)
+    projects = list((await db.execute(select(Project).order_by(Project.id))).scalars())
+    mem = int((await db.execute(select(func.count(Memory.id)))).scalar() or 0)
+    await db.commit()
+    live = await live_hub()
+    return {"tasks": len(state["tasks"]), "mine": len(state["mine"]), "blocked": len(state["blocked"]), "late": len(state["late"]),
+            "approvals": len(state["approvals"]), "plans": len(state["plans"]), "unread": state["unread"], "memory": mem,
+            "projects": [{"name": p.name, "status": p.status} for p in projects[:10]],
+            "crm": live.get("crm"), "modulos": live.get("modulos"), "trading": live.get("trading"),
+            "tarefas": [{"id": t.id, "title": t.title, "status": t.status} for t in state["tasks"][:8]]}
+
+
 @router.get("/cerebro/chat")
 async def chat_list(after: int = 0, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     q = select(BrainMessage).order_by(BrainMessage.id.desc()).limit(80)
     rows = (await db.execute(q)).scalars().all()
+    # uma resposta «a pensar» há mais de 4 min ficou perdida (Hub reiniciado a meio): deixa de ficar a pensar para sempre
+    limit = datetime.now(timezone.utc) - timedelta(minutes=4)
+    stuck = [m for m in rows if m.status == "thinking" and aware(m.created_at) and aware(m.created_at) < limit]
+    for m in stuck:
+        m.status, m.text = "failed", "A resposta perdeu-se (o Hub reiniciou a meio). Pergunta outra vez."
+    if stuck:
+        await db.commit()
     return {"messages": [msg_out(m) for m in reversed(rows)], "me": user.username}
 
 

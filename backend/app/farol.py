@@ -21,6 +21,7 @@ import logging
 import re
 import time
 import unicodedata
+from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote_plus
@@ -53,15 +54,58 @@ def named(text: str) -> str:
 # 16 Dec, David found -6%/-3Hz still «muito a NPC», not professional enough; of six samples he picked this deeper one.
 # 17 Dec, Marco: the lowered pitch sounded like a robot. Natural now; ~/.team-agent/farol/config.json may name another
 # voice ("voice": "en-US-AndrewMultilingualNeural").
-VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "+0%", "+0Hz"
+VOICE, VOICE_RATE, VOICE_PITCH = "pt-PT-DuarteNeural", "+10%", "+0Hz"
+PT_VOICES = [
+    {"id": "pt-PT-DuarteNeural", "name": "Duarte", "desc": "Masculina PT-PT · natural e direta"},
+    {"id": "pt-PT-RaquelNeural", "name": "Raquel", "desc": "Feminina PT-PT · clara e expressiva"},
+]
+VOICE_RATES = [
+    {"id": "+0%", "label": "Calma"},
+    {"id": "+10%", "label": "Natural"},
+    {"id": "+15%", "label": "Rápida"},
+]
+
+
+def _valid_voice(name: str | None) -> str:
+    n = str(name or "").strip()
+    return n if re.fullmatch(r"[a-z]{2}-[A-Z]{2}-\w+Neural", n) else VOICE
+
+
+def _valid_rate(rate: str | None) -> str:
+    r = str(rate or "").strip()
+    return r if re.fullmatch(r"[+-](?:[0-9]|1[0-9]|2[0-5])%", r) else VOICE_RATE
+
+
+def _cfg_val(key: str) -> str:
+    for path, nested in ((HOME / "vida.json", "cfg"), (CONFIG, None)):
+        try:
+            d = json.loads(path.read_text(encoding="utf-8"))
+            if nested:
+                d = d.get(nested) or {}
+            v = str(d.get(key) or "").strip()
+            if v:
+                return v
+        except (OSError, ValueError, AttributeError):
+            pass
+    return ""
 
 
 def chosen_voice() -> str:
-    try:
-        name = str(json.loads(CONFIG.read_text(encoding="utf-8")).get("voice") or "")
-    except (OSError, ValueError, AttributeError):
-        return VOICE
-    return name if re.fullmatch(r"[a-z]{2}-[A-Z]{2}-\w+Neural", name) else VOICE
+    return _valid_voice(_cfg_val("voice"))
+
+
+def chosen_rate() -> str:
+    return _valid_rate(_cfg_val("voice_rate"))
+
+
+def voice_info() -> dict:
+    return {
+        "voice": chosen_voice(),
+        "rate": chosen_rate(),
+        "engine": "elevenlabs" if eleven_key() else "edge-tts",
+        "voices": PT_VOICES,
+        "rates": VOICE_RATES,
+    }
 
 
 def fold(text: str) -> str:
@@ -1010,11 +1054,16 @@ EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]")
 
 
 def spoken(text: str) -> str:
-    """What the voice reads: no markdown, quotes or emoji, one line."""
-    text = EMOJI.sub("", text or "")
-    text = re.sub(r"[*_`#«»\"]", "", text)
-    text = re.sub(r"\s*[—–•]\s*", ", ", text)   # a dash or a bullet is a pause
-    text = re.sub(r"([:;,.!?])(?:\s*,)+", r"\1", " ".join(text.split()))   # never «olá: ,» or «Feito , mandei»
+    """What the voice reads: no markdown, URLs, long IDs, quotes or emoji, one crisp spoken line."""
+    text = str(text or "")
+    text = re.sub(r"\[([^\]]+)\]\((?:https?://|/)[^)]+\)", r"\1", text)
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"#\d{5,}", "", text)
+    text = EMOJI.sub("", text)
+    text = re.sub(r'[*_`#«»"~|\[\]✓✔⛔⚡]', "", text)
+    text = re.sub(r"\s*(?:->|→|—|–|•|·)\s*", ", ", text)
+    text = re.sub(r"\s+([:;,.!?])", r"\1", text)
+    text = re.sub(r"([:;,.!?])(?:\s*,)+", r"\1", " ".join(text.split()))
     return text.strip(" ,")
 
 
@@ -1071,23 +1120,41 @@ async def _eleven(text: str, key: str) -> bytes:
     return r.content
 
 
-async def voice(text: str) -> bytes | None:
-    """The answer in Duarte's voice (MP3), or None (no edge-tts, no internet): then the Mac speaks with its own voice.
-    The same text asked twice at once (the Hub got ahead of the Mac, see voice_soon) is made only once."""
+_MEM_VOICE: OrderedDict[str, bytes] = OrderedDict()
+
+
+def _mem_put(key: str, data: bytes):
+    _MEM_VOICE[key] = data
+    _MEM_VOICE.move_to_end(key)
+    while len(_MEM_VOICE) > 64:
+        _MEM_VOICE.popitem(last=False)
+
+
+async def voice(text: str, voice_name: str | None = None, rate: str | None = None) -> bytes | None:
+    """The answer in Duarte/Raquel voice (MP3), with fast in-memory LRU + disk cache."""
     text = spoken(text)[:1500]
     if not text:
         return None
-    who = "eleven:" + ":".join(eleven_choice()) if eleven_key() else f"{chosen_voice()}|{VOICE_RATE}|{VOICE_PITCH}"
+    v_name = _valid_voice(voice_name) if voice_name else chosen_voice()
+    v_rate = _valid_rate(rate) if rate else chosen_rate()
+    use_eleven = bool(eleven_key()) and not voice_name and not rate
+    who = "eleven:" + ":".join(eleven_choice()) if use_eleven else f"{v_name}|{v_rate}|{VOICE_PITCH}"
     key = hashlib.sha1(f"{who}|{text}".encode()).hexdigest()[:24]
+    if key in _MEM_VOICE:
+        _MEM_VOICE.move_to_end(key)
+        return _MEM_VOICE[key]
     cached = VOICES / f"{key}.mp3"
     if cached.exists():
-        return cached.read_bytes()
+        data = cached.read_bytes()
+        if data:
+            _mem_put(key, data)
+            return data
     job = _MAKING.get(key)
     if job is None:
-        job = asyncio.ensure_future(_make(text, cached))
+        job = asyncio.ensure_future(_make(text, cached, v_name, v_rate, use_eleven, key))
         _MAKING[key] = job
         job.add_done_callback(lambda _j: _MAKING.pop(key, None))
-    return await asyncio.shield(job)   # the Mac giving up never stops the voice half-made
+    return await asyncio.shield(job)
 
 
 _MAKING: dict[str, asyncio.Future] = {}
@@ -1144,7 +1211,7 @@ async def _close_line(line):
         await line[0].close()
 
 
-async def _speak_line(text: str) -> bytes:
+async def _speak_line(text: str, v_name: str, v_rate: str) -> bytes:
     """One answer through a line (a ready one if there is, else a new one): the MP3 bytes."""
     from xml.sax.saxutils import escape
     from edge_tts.config import TTSConfig
@@ -1164,7 +1231,7 @@ async def _speak_line(text: str) -> bytes:
                           "Path:speech.config\r\n\r\n"
                           '{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false",'
                           '"wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n')
-        cfg = TTSConfig(chosen_voice(), VOICE_RATE, "+0%", VOICE_PITCH, "SentenceBoundary")
+        cfg = TTSConfig(v_name, v_rate, "+0%", VOICE_PITCH, "SentenceBoundary")
         await ws.send_str(ssml_headers_plus_data(connect_id(), date_to_string(),
                                                  mkssml(cfg, escape(remove_incompatible_characters(text)))))
         audio = bytearray()
@@ -1185,30 +1252,32 @@ async def _speak_line(text: str) -> bytes:
         asyncio.get_running_loop().create_task(_close_line(line))
 
 
-async def _make(text: str, cached: Path) -> bytes | None:
-    k = eleven_key()
-    if k:
-        try:
-            audio = await _eleven(text, k)
-            VOICES.mkdir(parents=True, exist_ok=True)
-            cached.write_bytes(audio)
-            return audio
-        except Exception as e:   # sem créditos ou sem rede: a voz do Edge, para ele nunca ficar calado
-            logging.getLogger(__name__).warning("farol voz elevenlabs: %s", e)
+async def _make(text: str, cached: Path, v_name: str, v_rate: str, use_eleven: bool, key: str) -> bytes | None:
+    if use_eleven:
+        k = eleven_key()
+        if k:
+            try:
+                audio = await _eleven(text, k)
+                VOICES.mkdir(parents=True, exist_ok=True)
+                cached.write_bytes(audio)
+                _mem_put(key, audio)
+                return audio
+            except Exception as e:
+                logging.getLogger(__name__).warning("farol voz elevenlabs: %s", e)
     try:
         import edge_tts
     except ImportError:
         return None
     audio = b""
     try:
-        audio = await asyncio.wait_for(_speak_line(text), 8)
+        audio = await asyncio.wait_for(_speak_line(text, v_name, v_rate), 8)
     except Exception:
         audio = b""
-    if not audio:   # the line failed: the library's own way, once
+    if not audio:
         buf = bytearray()
 
         async def fetch():
-            async for chunk in edge_tts.Communicate(text, chosen_voice(), rate=VOICE_RATE, pitch=VOICE_PITCH).stream():
+            async for chunk in edge_tts.Communicate(text, v_name, rate=v_rate, pitch=VOICE_PITCH).stream():
                 if chunk["type"] == "audio":
                     buf.extend(chunk["data"])
         try:
@@ -1220,11 +1289,11 @@ async def _make(text: str, cached: Path) -> bytes | None:
         return None
     VOICES.mkdir(parents=True, exist_ok=True)
     cached.write_bytes(audio)
+    _mem_put(key, audio)
     old = sorted(VOICES.glob("*.mp3"), key=lambda f: f.stat().st_mtime)[:-200]
     for f in old:
         f.unlink(missing_ok=True)
     return audio
-
 
 def parts(text: str) -> list[str]:
     """The answer cut for the voice: the first sentence alone (it is ready first and starts playing), then the rest

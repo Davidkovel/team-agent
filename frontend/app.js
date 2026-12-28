@@ -239,6 +239,8 @@ const FORA = [
 ];
 // 27 dez 2026 (auditoria AMG): a barra mostra primeiro o que dá trabalho diário (Hoje, Tarefas, Radar/CRM, Sala de Trading,
 // Skills); o resto fica dobrado em «Mais», fechado por omissão. Nenhuma rota sai: o Ctrl+K, o telemóvel e os endereços continuam iguais.
+// 27 dez 2026, mais tarde (Marco: «podes tirar esse chat, aquela página enorme... esse chat fica desnecessário»): o chat do
+// Cérebro sai da barra principal e fica recolhido em «Mais». O comando rápido é o Farol no entalhe + ⌘K. A rota #/cerebro fica.
 const SIDE_DIA = ["home", "tarefas", "radar", "trading", "skills"];
 const sideId = (e) => e[2][0][0];
 function sideHtml(r) {

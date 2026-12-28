@@ -33,6 +33,7 @@ from ..limits import claude_plan_usage, refresh_from_account
 from ..state.store import StateStore
 from . import badge, prefs
 from .call_bar import CallBar
+from .farol_exec import ExecActionTile, FarolControlDeck, HubStatusPill
 from .motion import clock
 from .notice import Notices, Presence
 from .photos import photos
@@ -2548,6 +2549,9 @@ class WidgetWindow(QWidget):
     messages_ready = Signal(str)  # the same for the Messages app (3 Nov)
     aovivo_ready = Signal(str)    # the same for Ao vivo, the memecoins' window (18 Nov)
     cerebro_ready = Signal(str)   # and for the Cérebro's small window (24 Nov)
+    exec_pulse = Signal(object, object)   # (empresa_dict | None, latency_ms | None)
+    voice_sync = Signal(object)           # voice_info dict from /api/farol/painel
+    voice_test_done = Signal(str, bool)   # (sublabel, busy)
 
     def __init__(self, store: StateStore, client: AgentClient):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint | (Qt.WindowStaysOnTopHint if prefs.on_top() else Qt.Widget)
@@ -2558,6 +2562,12 @@ class WidgetWindow(QWidget):
         self.messages_ready.connect(self._messages_opened)
         self.aovivo_ready.connect(self._aovivo_opened)
         self.cerebro_ready.connect(self._cerebro_opened)
+        self.exec_pulse.connect(self._on_exec_pulse)
+        self.voice_sync.connect(self._on_voice_sync)
+        self.voice_test_done.connect(self._on_voice_test_done)
+        self._exec_data = None
+        self._hub_ms = None
+        self._voice_testing = False
         self.punched.connect(self._punched)
         self.notices = Notices(self._open_notice)  # the black card that says a task was sent
         self.news.connect(self.notices.push)
@@ -2665,8 +2675,11 @@ class WidgetWindow(QWidget):
         names.setSpacing(5)
         names.setContentsMargins(0, 4, 0, 0)
         names.addWidget(Badge(16))
-        self.user_label = label("Agente · central de comando", 8.5, MUTED)   # not shown since 23 Oct: room for the views
+        self.user_label = label("Agente · central de comando", 8.5, MUTED)
         row.addLayout(names)
+        row.addSpacing(8)
+        self.hub_pill = HubStatusPill()
+        row.addWidget(self.hub_pill, 0, Qt.AlignVCenter)
         row.addStretch(1)
         for glyph, tip, action in (("shrink", "Encolher para o botão", self.collapse), ("hub", "Abrir o Hub em grande", self._open_hub),
                                    ("hide", "Esconder (o agente continua)", self.hide_panel)):
@@ -2686,9 +2699,13 @@ class WidgetWindow(QWidget):
         figures.setContentsMargins(0, 0, 0, 0)
         figures.setSpacing(0)
         self.kpis = {}
-        for i, (key, name) in enumerate((("equipa", "Claudes"), ("tarefas", "Tarefas"), ("ponto", "Ponto"))):
+        for i, (key, name, href) in enumerate((
+            ("crm", "CRM", "#/crm"),
+            ("tarefas", "Tarefas", "#/tarefas"),
+            ("bloqueios", "Bloqueios", "#/tarefas"),
+        )):
             k = Kpi(key, name, lit=i == 0)
-            k.clicked.connect(lambda _=False, key=key, k=k: self._spot_from(key, k))
+            k.clicked.connect(lambda _=False, href=href: self._open_notice(href))
             figures.addWidget(k)
             self.kpis[key] = k
         row_w = Strip(4)
@@ -2763,119 +2780,58 @@ class WidgetWindow(QWidget):
             side.note.setText("MUDAR ›" if tiles_w.isHidden() else "FECHAR")
         side.on_press = open_side
 
-        # «Controlo»: the buttons that were only in the tray menu, as the iPhone's Control Centre
-        controls = QWidget()   # 12 Nov: no plate and no heading, the keys say what they are
-        row = QHBoxLayout(controls)
-        row.setContentsMargins(4, 8, 4, 0)
-        row.setSpacing(0)
-        # 14 Dec, David: the Farol (mac/farol.swift in the Agente AMG app): one click and he listens, the pill at the top
-        self.ctl_farol = Control("farol", "Farol", "Ligar ao Farol (⌥J); carrega outra vez para desligar") if MAC else None
-        if self.ctl_farol:
-            self.ctl_farol.clicked.connect(self._talk_to_farol)
-            row.addWidget(self.ctl_farol)
+        # Hidden legacy controls kept only for safe attribute compatibility (removed from visible UI)
+        self.ctl_farol = None
         self.ctl_ponto = Control("ponto", "Ponto", "Bater o ponto")
-        self.ctl_ponto.clicked.connect(self.punch_ponto)
         self.ctl_agent = Control("pausa", "Pausar", "Pausar o agente")
-        self.ctl_agent.clicked.connect(lambda: self.client.send("resume" if self.store.get().get("status") == "PAUSED" else "pause"))
         self.ctl_stop = Control("parar", "Parar", "Parar a tarefa do agente", danger=True)
-        self.ctl_stop.clicked.connect(lambda: self.client.send("stop"))
         self.ctl_top = Control("cima", "Por cima", "")
-        self.ctl_top.clicked.connect(lambda: self.set_on_top(not prefs.on_top()))
         self.ctl_away = Control("invisivel", "Invisível", "")
-        self.ctl_away.clicked.connect(lambda: self.set_away(not self._away))
         self.ctl_hub = Control("hub", "Hub", "Abrir o Hub em grande")
-        self.ctl_hub.clicked.connect(self._open_hub)
-        for button in (self.ctl_ponto, self.ctl_agent, self.ctl_stop, self.ctl_top, self.ctl_away, self.ctl_hub):
-            row.addWidget(button)
-        col.addWidget(controls)
-        self._render_controls()
-
-        # 04 Atalhos: the Hub's pages one click away, as on the iPhone's home screen (headed like the modules, no plate: room)
-        head = QHBoxLayout()
-        head.setContentsMargins(14, 4, 14, 0)
-        head.setSpacing(7)
-        head.addWidget(label("02", 7.5, FAINT, QFont.DemiBold, MONO))
-        head.addWidget(label("ATALHOS", 7.8, "#d5d8dc", QFont.Bold, UI, spacing=1.8))
-        head.addWidget(label("o Hub, página a página", 7.8, MUTED))
-        head.addStretch(1)
-        head_w = QWidget()
-        head_w.setLayout(head)
-        col.addWidget(head_w)
-        apps = QWidget()
-        grid = QGridLayout(apps)
-        grid.setContentsMargins(0, 2, 0, 0)
-        grid.setHorizontalSpacing(0)
-        grid.setVerticalSpacing(4)
+        self.btn_away = self.ctl_away
         self.apps = {}
-        for i, (glyph_key, name, href) in enumerate(APPS):
-            icon = AppIcon(glyph_key, name, f"Abrir {name} no Hub")
-            icon.clicked.connect(lambda href=href: self._open_notice(href))
-            grid.addWidget(icon, i // 5, i % 5)
-            self.apps[glyph_key] = icon
+        side.hide()
+        self.fn = Platter("FundedNext", "", "05"); self.fn.hide()
+        self.fn_equity = label("", 15, TEXT, QFont.DemiBold, DISPLAY)
+        self.fn_day = label("", 9, MUTED, QFont.DemiBold)
+        self.fn_left, self.fn_target = Line("Podes perder hoje"), Line("Objetivo")
+        self.fn_hint = label("", 8.5, MUTED, wrap=True)
+        self.console = Platter("Consola", "ABRIR ›", "07"); self.console.hide()
+        self.levers, self._levers_w = {}, QWidget()
+        self._levers_grid = QGridLayout(self._levers_w)
+        self.cp = Platter("Copy Trading · 044", "", "06"); self.cp.hide()
+        self.cp_main = label("", 13, TEXT, QFont.DemiBold, DISPLAY)
+        self.cp_sub = label("", 8.5, MUTED, wrap=True)
 
-        col.addWidget(apps)
-        col.addWidget(side)
+        # 02 Ações executivas: 1 clique para Painel Farol, Comando ⌘K, CRM Ten Fold e Testar Voz PT-PT
+        actions = Platter("Ações rápidas", "", "02")
+        actions.sub.setText("1 clique")
+        act_grid = QGridLayout()
+        act_grid.setContentsMargins(0, 2, 0, 2)
+        act_grid.setHorizontalSpacing(7)
+        act_grid.setVerticalSpacing(7)
+        self.act_panel = ExecActionTile("panel", "Painel Farol", "abrir painel", "Abrir o Painel Farol")
+        self.act_panel.clicked.connect(self._open_farol_panel)
+        self.act_cmd = ExecActionTile("cmd", "Comando ⌘K", "pesquisa rápida", "Abrir o Comando rápido do Farol (⌘K)")
+        self.act_cmd.clicked.connect(self._open_farol_hud)
+        self.act_crm = ExecActionTile("crm", "CRM Ten Fold", "pipeline ativo", "Abrir o CRM Ten Fold no Hub")
+        self.act_crm.clicked.connect(lambda: self._open_notice("#/crm"))
+        self.act_voice = ExecActionTile("voice", "Testar voz", "ouvir PT-PT", "Ouvir uma amostra da voz PT-PT configurada")
+        self.act_voice.clicked.connect(self._test_farol_voice)
+        act_grid.addWidget(self.act_panel, 0, 0)
+        act_grid.addWidget(self.act_cmd, 0, 1)
+        act_grid.addWidget(self.act_crm, 1, 0)
+        act_grid.addWidget(self.act_voice, 1, 1)
+        actions.box.addLayout(act_grid)
+        col.addWidget(actions)
 
-        # Farol, the pet (16 Nov, Marco: «uma cena para aumentar e diminuir o tamanho»): his size and on/off, per computer
+        # 03 Farol & Voz PT-PT: controlo segmentado nativo (tamanho do robô + visibilidade + Duarte/Raquel + ritmo)
         farol = Platter("Farol", "", "03")
         self.farol_sub = farol.sub
-        farol.sub.setText("o teu robô programador no ecrã")
+        farol.sub.setText("robô e voz PT-PT")
         self._farol_box = farol.box
         self._add_farol_control()
         col.addWidget(farol)
-
-        # the FundedNext account (the Hub's #/fundednext in a few numbers); only on a PC with the account
-        self.fn = Platter("FundedNext", "", "05")
-        figures = QHBoxLayout()
-        figures.setContentsMargins(0, 2, 0, 2)
-        self.fn_equity = label("", 15, TEXT, QFont.DemiBold, DISPLAY)
-        figures.addWidget(self.fn_equity)
-        figures.addStretch(1)
-        self.fn_day = label("", 9, MUTED, QFont.DemiBold)
-        figures.addWidget(self.fn_day, 0, Qt.AlignBottom)
-        self.fn.box.addLayout(figures)
-        self.fn_left, self.fn_target = Line("Podes perder hoje"), Line("Objetivo")
-        self.fn.box.addWidget(self.fn_left)
-        self.fn.box.addWidget(self.fn_target)
-        self.fn_hint = label("", 8.5, MUTED, wrap=True)
-        self.fn.box.addWidget(self.fn_hint)
-        self.fn.setCursor(Qt.PointingHandCursor)
-        self.fn.setToolTip("Abrir o painel FundedNext no Hub")
-        self.fn.mousePressEvent = lambda e: self._open_notice("#/fundednext")
-        self.fn.hide()
-        # to try the notifications (the others see this person go offline): the «Invisível» control
-        self.btn_away = self.ctl_away
-        col.addWidget(self.fn)
-
-        # Consola (19 Dec, David: «uma alavanca no widget para ligar cada coisa»): the Hub's loops on this PC, P or D each
-        self.console = Platter("Consola", "ABRIR ›", "07")
-        self.levers, self._levers_w = {}, QWidget()
-        self._levers_grid = QGridLayout(self._levers_w)
-        self._levers_grid.setContentsMargins(0, 0, 0, 2)
-        self._levers_grid.setHorizontalSpacing(16)
-        self._levers_grid.setVerticalSpacing(0)
-        self._levers_w.hide()
-        self.console.box.addWidget(self._levers_w)
-        self.console.setCursor(Qt.PointingHandCursor)
-
-        def open_console():
-            self._levers_w.setVisible(self._levers_w.isHidden())
-            self.console.note.setText("ABRIR ›" if self._levers_w.isHidden() else "FECHAR")
-        self.console.on_press = open_console
-        self.console.hide()   # until the Hub of this PC says what there is
-        col.addWidget(self.console)
-
-        # Copy Trading (2 Dec, Marco: «metas isso tudo no widget»): the 044's trade in play, or the wait and his nearest level
-        self.cp = Platter("Copy Trading · 044", "", "06")
-        self.cp_main = label("", 13, TEXT, QFont.DemiBold, DISPLAY)
-        self.cp.box.addWidget(self.cp_main)
-        self.cp_sub = label("", 8.5, MUTED, wrap=True)
-        self.cp.box.addWidget(self.cp_sub)
-        self.cp.setCursor(Qt.PointingHandCursor)
-        self.cp.setToolTip("Abrir o Copy Trading no Hub")
-        self.cp.mousePressEvent = lambda e: self._open_notice("#/copy")
-        self.cp.hide()
-        col.addWidget(self.cp)
 
         # the plan limits as three small rings in one module
         self.tile_session, self.tile_week, self.tile_higgs = Ring("Claude 5 h"), Ring("Semana"), Ring("Higgsfield")
@@ -3307,7 +3263,7 @@ class WidgetWindow(QWidget):
             return
         self._hide_spot()
         if hasattr(self, "side_box"):   # «No robô» only matters without the Farol (set before the panel is measured)
-            self.side_box.setVisible(self._orb_wanted())
+            self.side_box.hide()
         size = self._panel_size()
         face = QRect(self.pos() + self.orb.pos() + self.orb.FACE.topLeft(), self.orb.FACE.size())
         x, y = face.right() + 1 - WIDTH - SHADOW, face.top() - SHADOW
@@ -3353,15 +3309,15 @@ class WidgetWindow(QWidget):
 
     def _farol_changed(self):
         if hasattr(self, "side_box") and getattr(self, "mode", "orb") != "panel":   # open: it changes at the next opening
-            self.side_box.setVisible(self._orb_wanted())
+            self.side_box.hide()
         if getattr(self, "mode", "orb") == "orb":
             self.orb.setVisible(self._orb_wanted())
 
     def _add_farol_control(self):
-        """The central's Farol line, once both the pet and the central exist."""
+        """Executive Farol control deck: robot size segmented control, visibility toggle, and PT-PT voice/rate."""
         if getattr(self, "_farol_ctl", None) is None and hasattr(self, "pet") and hasattr(self, "_farol_box"):
-            from .pet import FarolControl
-            self._farol_ctl = FarolControl(self.pet)
+            self._farol_ctl = FarolControlDeck(self.pet)
+            self._farol_ctl.voice_changed.connect(self._set_farol_voice)
             self._farol_box.addWidget(self._farol_ctl)
 
     def _modules(self) -> list:
@@ -3680,6 +3636,19 @@ class WidgetWindow(QWidget):
                     self._cp = hub.get_json(url + "/api/copy/widget")
                 except (OSError, ValueError, urllib.error.URLError):
                     pass   # a Hub without the Copy Trading (no trading room on that PC): no card
+            if self._team is not None:
+                if tick % 2 == 0:
+                    pdata, pms = hub.get_farol_pulse(url)
+                    if pdata is not None:
+                        self.exec_pulse.emit(pdata, pms)
+                    else:
+                        self.exec_pulse.emit(None, None)
+                if tick == 0 or tick % 10 == 0:
+                    vinfo = hub.get_farol_voice(url)
+                    if vinfo:
+                        self.voice_sync.emit(vinfo)
+            else:
+                self.exec_pulse.emit(None, None)
             if tick % ACCOUNT_EVERY == 0:
                 refresh_from_account()  # the Claude usage figures straight from the account, here and never on the UI thread
             tick += 1
@@ -3721,6 +3690,108 @@ class WidgetWindow(QWidget):
         except OSError:
             pass
 
+    def _open_farol_panel(self):
+        import subprocess
+        if MAC:
+            try:
+                subprocess.Popen(["/usr/bin/open", "agenteamg://painel"])
+                return
+            except OSError:
+                pass
+        self._open_notice("#/farol")
+
+    def _open_farol_hud(self):
+        import subprocess
+        if MAC:
+            try:
+                subprocess.Popen(["/usr/bin/open", "agenteamg://hud"])
+                return
+            except OSError:
+                pass
+        self._open_notice("#/cerebro")
+
+    def _on_exec_pulse(self, data, ms):
+        if data is None:
+            self.hub_pill.set_status(self._team is not None, ms)
+            return
+        self._exec_data = data
+        self._hub_ms = ms
+        self.hub_pill.set_status(True, ms)
+        pulse = data.get("pulse") or {}
+        crm_res = (data.get("crm") or {}).get("resumo") or {}
+        ativos = crm_res.get("abertos") if crm_res.get("abertos") is not None else crm_res.get("ativos")
+        if ativos is None:
+            ativos = len((data.get("crm") or {}).get("leads") or [])
+        parados = crm_res.get("parados") or 0
+        tasks_n = pulse.get("tasks", 0)
+        mine_n = pulse.get("mine", 0)
+        blocked_n = pulse.get("blocked", 0)
+        if "crm" in self.kpis:
+            tip = f"CRM Ten Fold: {ativos} ativos" + (f" · {parados} parados" if parados else " · em dia")
+            self.kpis["crm"].set(str(ativos), COLORS["WAITING"] if parados else TEXT, tip)
+        if "tarefas" in self.kpis:
+            self.kpis["tarefas"].set(str(tasks_n), TEXT, f"{tasks_n} tarefas abertas ({mine_n} tuas)")
+        if "bloqueios" in self.kpis:
+            col = COLORS["WAITING"] if blocked_n else TEXT
+            tip = f"{blocked_n} bloqueios a precisar de atenção" if blocked_n else "Sem bloqueios ativos"
+            self.kpis["bloqueios"].set(str(blocked_n), col, tip)
+
+    def _on_voice_sync(self, info):
+        if getattr(self, "_farol_ctl", None) is not None:
+            self._farol_ctl.sync_voice(info)
+
+    def _set_farol_voice(self, voice: str, rate: str):
+        def send():
+            info = hub.set_farol_voice(hub.hub_url(), voice=voice, rate=rate)
+            if info:
+                self.voice_sync.emit(info)
+        threading.Thread(target=send, daemon=True).start()
+
+    def _on_voice_test_done(self, sub: str, busy: bool):
+        self._voice_testing = busy
+        if hasattr(self, "act_voice"):
+            self.act_voice.set_sub(sub, busy=busy)
+
+    def _test_farol_voice(self):
+        if self._voice_testing:
+            return
+        self._voice_testing = True
+        self.act_voice.set_sub("a gerar…", busy=True)
+        ctl = getattr(self, "_farol_ctl", None)
+        v = ctl.seg_voice.value() if ctl is not None else "pt-PT-DuarteNeural"
+        r = ctl.seg_rate.value() if ctl is not None else "+10%"
+        v_name = "Raquel" if "Raquel" in str(v) else "Duarte"
+
+        def run():
+            import subprocess, tempfile
+            try:
+                audio = hub.speak_farol_voice(
+                    hub.hub_url(),
+                    f"Olá Marco. Voz {v_name} em português de Portugal pronta e operacional.",
+                    voice=v,
+                    rate=r,
+                )
+                if not audio:
+                    self.voice_test_done.emit("sem áudio", False)
+                    return
+                self.voice_test_done.emit("a falar…", True)
+                with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False) as tf:
+                    tf.write(audio)
+                    tmp = tf.name
+                try:
+                    if MAC:
+                        subprocess.run(["/usr/bin/afplay", tmp], timeout=20, check=False)
+                finally:
+                    try:
+                        os.unlink(tmp)
+                    except OSError:
+                        pass
+                self.voice_test_done.emit("ouvir PT-PT", False)
+            except Exception:
+                self.voice_test_done.emit("erro de voz", False)
+
+        threading.Thread(target=run, daemon=True).start()
+
     def _open_notice(self, href):
         """A card was clicked: the Hub opens on that task ("#/tarefas/3"); a message opens the Messages app on its conversation."""
         if href == "#/aovivo":   # 18 Nov: the memecoins' live window, on its own, over everything
@@ -3750,19 +3821,25 @@ class WidgetWindow(QWidget):
         mine = next((p for p in shown if p["user"] == me), {})
         mine_live = mine.get("live") or {}
         self.pet.set_state(mine_live, mine)
-        self.apps["tarefas"].set_count(mine_live.get("tasks") or 0, "#5b5f66")
-        self.apps["escritorio"].set_count(sum((p.get("live") or {}).get("working") or 0 for p in shown), "#2f9e57")
+        if "tarefas" in self.apps:
+            self.apps["tarefas"].set_count(mine_live.get("tasks") or 0, "#5b5f66")
+        if "escritorio" in self.apps:
+            self.apps["escritorio"].set_count(sum((p.get("live") or {}).get("working") or 0 for p in shown), "#2f9e57")
         # the red count on the card: what waits in the Hub
         self.orb.set_count(mine.get("approvals") or 0)
         windows = live_windows(mine_live)
         self._shown, self._me = shown, me
         self._render_pick()
-        working = sum((p.get("live") or {}).get("working") or 0 for p in shown)
-        tasks = mine_live.get("tasks") or 0
-        self.kpis["equipa"].set(str(working), COLORS["WORKING"] if working else TEXT, "Claudes da equipa a trabalhar agora")
-        self.kpis["tarefas"].set(str(tasks), TEXT, "Tarefas abertas para ti")
-        self.kpis["ponto"].set(worked_of(mine).replace(" ", "") if mine.get("ponto") else "—",
-                                COLORS["WORKING"] if clock_runs(mine) else TEXT, "As tuas horas de hoje")
+        online_n = sum(1 for p in shown if p.get("online"))
+        if team is None:
+            self.team_box.sub.setText("sem ligação ao Hub")
+            self.hub_pill.set_status(False, None)
+        else:
+            self.team_box.sub.setText(f"{online_n} online agora" if online_n else "ninguém online agora")
+        if self._exec_data is None:
+            tasks = mine_live.get("tasks") or 0
+            if "tarefas" in self.kpis:
+                self.kpis["tarefas"].set(str(tasks), TEXT, "Tarefas abertas")
         self._render_gauges(shown, mine_live, windows)
         self._render_ponto()
         self._render_controls()
@@ -4007,7 +4084,7 @@ class WidgetWindow(QWidget):
             self.levers[m["id"]].put(m["on"])
         on = sum(1 for m in mods if m["on"])
         self.console.sub.setText(f"{on} de {len(mods)} a correr" if on else "tudo parado")
-        self.console.setVisible(bool(mods))
+        self.console.hide()
 
     def _pull_lever(self, key: str):
         """The lever moves at once; the Hub starts or stops that loop, and its answer is what stays on the screen."""
@@ -4043,7 +4120,7 @@ class WidgetWindow(QWidget):
             first = f"Na corretora ≈ {n1(lv.get('xau'))}" if lv else "Avisa quando ele publicar"
         score = f"acerto {c['acerto']}% · {c['r']:+.1f} R em {c['n']}" if c.get("n") else "livro ainda vazio"
         self.cp_sub.setText(f"{first} · {score}")
-        self.cp.show()
+        self.cp.hide()
 
     def _render_fn(self, f: dict):
         """The FundedNext card: equity and today, what can still be lost today and the phase target. With no account it is
@@ -4053,7 +4130,7 @@ class WidgetWindow(QWidget):
         if not f.get("accounts"):   # with no account the FundedNext app icon is enough: its page says how to link it
             self.fn.hide()
             return
-        self.fn.show()
+        self.fn.hide()
         auto = " · robôs em automático" if f.get("mode") == "auto" else ""
         if not f.get("ok"):
             self.fn.note.setText("sem ligação")

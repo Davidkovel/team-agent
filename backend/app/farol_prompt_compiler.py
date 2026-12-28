@@ -1,6 +1,6 @@
 """Compilador de voz solta em prompt forte + Política explícita de autonomia por risco.
 
-Transforma fala solta em PT-PT (com erros típicos de ditado) numa prompt estruturada de 5 secções
+Coloca a fala do Marco, palavra por palavra e sem correções, numa prompt estruturada de 5 secções
 pronta para o Claude Code (OBJETIVO, CONTEXTO, REGRAS, ENTREGÁVEL, VALIDAÇÃO) e aplica a matriz
 de autonomia: ações internas/reversíveis correm sem confirmação; ações externas/destrutivas pedem
 aprovação explícita.
@@ -9,22 +9,6 @@ from __future__ import annotations
 
 import re
 from typing import Any
-
-# Dicionário de correção de termos frequentes de ditado PT-PT
-VOICE_FIXES: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\b(?:clado|clode|claud|claudy|claude code|clado code|clode code)\b", re.I), "Claude Code"),
-    (re.compile(r"\b(?:um\s+)?pronto(?:s)?\b(?=\s+(?:pro|para|ao|no|do)\s+(?:Claude|clado|clode))", re.I), "uma prompt"),
-    (re.compile(r"\bpronto(?:s)?\b(?=\s+(?:para|pro|de)\b)", re.I), "prompt"),
-    (re.compile(r"\bprompte(?:s)?\b", re.I), "prompt"),
-    (re.compile(r"\b(?:baredesque|bare\s+desk|baredesk)\b", re.I), "Baredesk"),
-    (re.compile(r"\b(?:tenfold|tem\s+fold|ten\s+fold)\b", re.I), "Ten Fold"),
-    (re.compile(r"\b(?:xopifai|chopifai|shopifai|shopify)\b", re.I), "Shopify"),
-    (re.compile(r"\b(?:guithub|git\s+hub|guit\s+hub)\b", re.I), "GitHub"),
-    (re.compile(r"\b(?:faron|farol)\b", re.I), "Farol"),
-    (re.compile(r"\b(?:notxe|notche)\b", re.I), "notch"),
-    (re.compile(r"\b(?:kovel|covell)\b", re.I), "Kovel"),
-    (re.compile(r"\b(?:auto\s+toma|autotoma)\b", re.I), "Auto Toma"),
-]
 
 # Matriz de risco explícita: apenas ações externas/irreversíveis/financeiras exigem confirmação
 _NEGATED = re.compile(r"\b(sem|n[aã]o|nunca)\b[^,.;!?]*", re.I)
@@ -96,16 +80,6 @@ PROJECTS: dict[str, dict[str, str]] = {
 }
 
 
-def normalize_voice(text: str) -> str:
-    """Limpa hesitações e corrige erros comuns de ditado PT-PT."""
-    s = (text or "").strip()
-    for pat, repl in VOICE_FIXES:
-        s = pat.sub(repl, s)
-    s = re.sub(r"^(?:olha|mano|tipo|ent[aã]o|pronto|ei|ok)[,\s]+", "", s, flags=re.I)
-    s = re.sub(r"\s{2,}", " ", s).strip()
-    return s
-
-
 def classify_risk(text: str) -> dict[str, str]:
     """Classifica o nível de risco segundo a matriz de autonomia do Farol."""
     cleaned = _NEGATED.sub(" ", text or "")
@@ -124,45 +98,32 @@ def detect_project(text: str) -> str:
     return "team-agent-rebrand"
 
 
-def _extract_core_request(text: str) -> str:
-    s = normalize_voice(text)
-    s = re.sub(
-        r"^(?:manda|envia|cria|faz|gera|escreve|passa|diz|pede)\s+"
-        r"(?:uma?\s+)?(?:prompt\s+)?(?:para\s+o|pro|ao|para|no)?\s*"
-        r"(?:Claude\s*Code|Claude)\s*(?:para\s+|a\s+|que\s+|sobre\s+|:|-)?\s*",
-        "",
-        s,
-        flags=re.I,
-    ).strip(" .:-")
-    return s or normalize_voice(text)
-
-
 def compile_prompt(raw_voice: str, target_hint: str = "") -> dict[str, Any]:
     """Compila uma frase solta de voz numa prompt estruturada de 5 secções para o Claude Code."""
-    normalized = normalize_voice(raw_voice)
-    core = _extract_core_request(normalized)
-    proj_key = target_hint if target_hint in PROJECTS else detect_project(normalized)
+    original = raw_voice or ""
+    core = original
+    proj_key = target_hint if target_hint in PROJECTS else detect_project(original)
     proj = PROJECTS[proj_key]
 
     title = (core[:72].rstrip(" .,") + ("..." if len(core) > 72 else "")) if core else "Tarefa para Claude Code"
-    objetivo = core[0].upper() + core[1:] if core else normalized
+    objetivo = original
 
     prompt_text = (
         f"OBJETIVO\n"
-        f"{objetivo}.\n\n"
+        f"{objetivo}\n\n"
         f"CONTEXTO\n"
         f"- Projeto: {proj['name']}\n"
         f"- Repositório: {proj['repo']}\n"
         f"- Branch obrigatória: {proj['branch']}\n"
         f"- Enquadramento: {proj['context']}\n"
-        f"- Pedido original do Marco (normalizado): \"{normalized}\"\n\n"
+        f"- Pedido original do Marco (transcrição exata): \"{original}\"\n\n"
         f"REGRAS\n"
         f"- Responder e documentar em Português de Portugal (pt-PT), direto e sem enchimento.\n"
         f"- Design sóbrio, legível e profissional; ZERO emojis e ZERO prova social ou dados inventados.\n"
         f"- Fazer backup antes de alterar ficheiros críticos; nunca tocar em main nem commitar segredos, .env, tokens ou skills privadas.\n"
         f"- Executar alterações internas de forma autónoma sem pedir cliques desnecessários; parar apenas antes de envios externos, pagamentos ou eliminação irreversível.\n\n"
         f"ENTREGÁVEL\n"
-        f"- Implementação completa e funcional de: {objetivo}.\n"
+        f"- Implementação completa e funcional do pedido original do Marco.\n"
         f"- Lista objetiva dos ficheiros alterados, resumo técnico curto e estado pronto para commit em português.\n\n"
         f"VALIDAÇÃO\n"
         f"- {proj['validation']}\n"
@@ -173,7 +134,7 @@ def compile_prompt(raw_voice: str, target_hint: str = "") -> dict[str, Any]:
         "project": proj_key,
         "project_name": proj["name"],
         "title": title,
-        "normalized": normalized,
+        "original": original,
         "prompt": prompt_text,
-        "risk": classify_risk(normalized),
+        "risk": classify_risk(original),
     }

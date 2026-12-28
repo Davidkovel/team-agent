@@ -9,14 +9,12 @@ import sys
 
 from .memes_ouvir import MODEL, ROOT
 
-# words the team says that Whisper would otherwise spell wrong
-HINT = "Cérebro, AMG, Claude, ChatGPT, Higgsfield, Canva, Kovel, Marco, David, widget, Hub, reel, Etsy, memecoins, FundedNext."
 
 
 def main(path: str):
     from faster_whisper import WhisperModel
     m = WhisperModel(os.environ.get("CEREBRO_WHISPER", MODEL), device="cpu", compute_type="int8", download_root=str(ROOT), cpu_threads=4)
-    segs, info = m.transcribe(path, vad_filter=True, beam_size=1, initial_prompt=HINT)
+    segs, info = m.transcribe(path, vad_filter=True, beam_size=1, initial_prompt=None)
     text = " ".join(s.text.strip() for s in segs)
     print(json.dumps({"text": text.strip(), "lang": info.language, "dur": round(info.duration, 1)}, ensure_ascii=False))
 

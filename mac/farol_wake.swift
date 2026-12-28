@@ -156,8 +156,8 @@ final class FarolWake {
         let r = SFSpeechAudioBufferRecognitionRequest()
         r.shouldReportPartialResults = true
         r.requiresOnDeviceRecognition = true
-        r.contextualStrings = [AgentName.value]
-        r.taskHint = .search
+        r.contextualStrings = []
+        r.taskHint = .unspecified
         ring.forEach { r.append($0) }
         ring.removeAll()
         request = r
@@ -181,7 +181,7 @@ final class FarolWake {
                 DispatchQueue.main.async {
                     // «Farol, para» enquanto a página desce sozinha: pára já
                     if FarolHands.shared.scrolling && FarolHands.isStop(rest) { self.q.async { self.finish() }; return }
-                    if self.capturing { Farol.shared.wakeHeard(rest) }
+                    if self.capturing { Farol.shared.wakeHeard(text) }
                 }
             }
         }
@@ -239,7 +239,7 @@ final class FarolWake {
         if FarolHands.shared.scrolling && FarolHands.isStop(rest) { Farol.shared.stopScroll(); return }
         // «Farol, abre o YouTube»: pergunta logo (a partir de 2 palavras); só «Farol»: abre a ouvir
         // 18 Dez, Marco: «não quero ter de ligar»: dizer «Farol» abre logo a chamada (a ouvir, sem tempo limite)
-        Farol.shared.startCall(firstAsk: rest.split(separator: " ").count >= 2 ? rest : nil)
+        Farol.shared.startCall(firstAsk: rest.split(separator: " ").count >= 2 ? text : nil)
     }
 
     /// O reconhecimento em português escreve o nome de várias maneiras: Farol, Faról, Farou, Farole… (sem «Faro», que é a cidade)

@@ -1028,7 +1028,11 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     last = LAST.get(user.id)
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
-    quick = F.fast(text, here, last, PAGES, screen)
+    # Só o reconhecimento de comandos locais ignora o nome de ativação; o cérebro recebe text intacto.
+    command = F.local_command(text)
+    if not command.strip() and text.strip():
+        return {"say": ""}
+    quick = F.fast(command, here, last, PAGES, screen)
     if quick is None and pick is None:   # perguntas de estado respondidas pelo Hub em <60 ms, incluindo no notch do Mac
         try:
             quick = await _instant(user, db, text)
@@ -1159,14 +1163,13 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
         }
 
     # 2) Compilador de Voz Solta -> Prompt Forte para o Claude Code (autonomo, 0 confirmacoes)
-    norm_voice = PC.normalize_voice(text)
-    norm_fold = F.fold(norm_voice)
+    norm_fold = F.fold(text)
     if re.search(r"\bclaude\b", norm_fold) and re.search(r"\b(prompt|manda|envia|cria|faz|gera|escreve|passa|diz|pede)\b", norm_fold):
         comp = PC.compile_prompt(text)
         dispatched = False
         dispatch_note = "guardada em Operações"
         try:
-            folder, _ = FC.resolve(comp["project"], comp["normalized"])
+            folder, _ = FC.resolve(comp["project"], comp["original"])
             if folder:
                 r_fc = await asyncio.to_thread(FC.start, folder, comp["title"], comp["prompt"])
                 if r_fc.get("ok"):
@@ -1516,7 +1519,7 @@ def _op_add(user: User, said: str, out: dict):
         state, kinds = _op_state(out)
         rows = _ops_load()
         rows.append({"id": f"o{int(time.time() * 1000)}", "at": round(time.time()), "who": user.display_name or user.username,
-                     "title": said[:160], "say": (out.get("say") or "")[:360], "prompt": (out.get("prompt") or out.get("summary") or "")[:4000], "sources": (out.get("sources") or [])[:6], "kind": out.get("kind") or "action", "state": state,
+                     "title": said[:160], "input": said, "say": (out.get("say") or "")[:360], "prompt": (out.get("prompt") or out.get("summary") or "")[:4000], "sources": (out.get("sources") or [])[:6], "kind": out.get("kind") or "action", "state": state,
                      "actions": [k for k in kinds if k], "ms": out.get("ms"), "via": out.get("instant") or ("rápido" if out.get("quick") else "cérebro"),
                      "device": out.get("device") or ""})
         F.HOME.mkdir(parents=True, exist_ok=True)
@@ -1609,7 +1612,9 @@ async def _empresa_graph() -> dict:
 @router.post("/farol/ask")
 async def ask(body: dict = Body(...), user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     await _owner(user)
-    text = F.clean(str(body.get("text") or ""))[:1500]
+    text = str(body.get("text") or "")
+    if len(text) > 1500:
+        raise HTTPException(status_code=413, detail="O pedido excede 1500 caracteres; não foi alterado nem enviado.")
     pick = body.get("pick") if isinstance(body.get("pick"), int) else None
     device = "phone" if body.get("device") == "phone" else "mac"
     here = " ".join(str(body.get("here") or "").split())[:300]
@@ -1627,7 +1632,7 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
     if isinstance(body.get("lat"), (int, float)) and isinstance(body.get("lon"), (int, float)):
         _save_config(lat=body["lat"], lon=body["lon"], place=str(body.get("place") or "")[:60], auto=False)
     if isinstance(body.get("redo"), str) and body["redo"].strip():
-        _redo(user, F.clean(body["redo"]))
+        _redo(user, body["redo"])
     if body.get("cut") is True:
         _was_cut(user)
     started = time.monotonic()

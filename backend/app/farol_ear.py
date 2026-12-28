@@ -12,9 +12,6 @@ from . import farol as F
 
 log = logging.getLogger("team.farol")
 MODEL = "mlx-community/whisper-large-v3-turbo"
-# the words of this house, so a «widget» is not heard as something else
-WORDS = ("Ó Farol, tipo, mano, abre o widget e pede ao Claude. O Marco, o Tomás, o David e o Kovel: a Auto Toma, a Ten Fold, "
-         "a Baredesk, a Face Twin, a AMG, o Hub, a loja Etsy, o stand, o Mercedes. Faz push no GitHub, estás a ver?")
 _ONE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="farol-ear")   # mlx wants its calls on one thread
 
 
@@ -43,7 +40,7 @@ def _write(data: bytes) -> str:
     if a is None or len(a) < 4000:
         return ""
     r = mlx_whisper.transcribe(a, path_or_hf_repo=MODEL, language="pt", condition_on_previous_text=False,
-                               temperature=0.0, initial_prompt=F.named(WORDS), without_timestamps=True)
+                               temperature=0.0, without_timestamps=True)
     # a breath or a door is not a sentence: Whisper invents one for it, and says it was probably no speech
     kept = [s["text"].strip() for s in r.get("segments", []) if s.get("no_speech_prob", 0) < 0.6]
     return " ".join(t for t in kept if t).strip()

@@ -118,8 +118,13 @@ WAKE = re.compile(r"^\s*(?:(?:ok|ei|hey|hei|ola|olá)\s*,?\s*)?(?:far[oó]l|faro
 
 
 def clean(text: str) -> str:
-    """What was heard, without the wake word in front and the spaces doubled."""
-    return " ".join(WAKE.sub("", (text or "").strip()).split())
+    """Modo de voz cru: a transcrição segue exatamente como chegou."""
+    return text or ""
+
+
+def local_command(text: str) -> str:
+    """Cópia usada apenas para reconhecer comandos locais rápidos; nunca substitui a transcrição."""
+    return WAKE.sub("", text or "", count=1)
 
 
 # ---------------------------------------------------------------------------------------------- yes, no and «o terceiro»
@@ -203,7 +208,7 @@ def fast(text: str, here: str = "", last: dict | None = None, pages: dict | None
     `here` is what the Mac says is in front («app à frente: Google Chrome; página: …»), `last` the scroll still going or
     just done (for «mais», «para»), `pages` the Hub's pages (for «abre as tarefas»), `screen` what can be clicked in
     the front window (sent by the Mac)."""
-    t = fold(text).replace("you tube", "youtube")
+    t = fold(text)
     out = teach(text) or _fast(t, here, last, pages, screen)
     for a in (out or {}).get("actions", []):   # his own words back, with their accents and capitals
         for key in ("query", "text", "to"):

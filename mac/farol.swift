@@ -91,6 +91,10 @@ struct FContact {
 }
 
 /// O cartão que o Hub manda (kind: choose, compose, confirm, sent, weather) ou que o Mac faz (nowplaying).
+struct FEvent: Hashable {
+    var time: String; var title: String; var place: String; var allDay: Bool
+}
+
 struct FCard {
     var kind = "", app = "", title = "", sub = "", text = "", yes = "Sim", no = "Não", sky = ""
     var ok = true
@@ -98,6 +102,9 @@ struct FCard {
     var options: [FContact] = []
     var now: Int?, max: Int?, min: Int?, rain: Int?, code = 0
     var heavy: [String] = []   // kind "pc": o que mais pesa («Chrome · 2.3 GB»)
+    var events: [FEvent] = []  // kind "briefing": agenda Hoje
+    var crmLine = "", tasksLine = "", emailsLine = "", priority = "", approvalId = "", category = ""
+    var gmailConnected = false
     var art: NSImage?, position = 0.0, duration = 0.0, since = Date()
 
     init(kind: String) { self.kind = kind }
@@ -117,6 +124,17 @@ struct FCard {
         options = (d["options"] as? [[String: Any]] ?? []).map(FCard.person)
         now = FCard.int(d["now"]); max = FCard.int(d["max"]); min = FCard.int(d["min"]); rain = FCard.int(d["rain"])
         code = FCard.int(d["code"]) ?? 0
+        approvalId = d["approval_id"] as? String ?? ""
+        category = d["category"] as? String ?? ""
+        crmLine = d["crm_line"] as? String ?? ""
+        tasksLine = d["tasks_line"] as? String ?? ""
+        emailsLine = d["emails_line"] as? String ?? ""
+        priority = d["priority"] as? String ?? ""
+        gmailConnected = d["gmail_connected"] as? Bool ?? false
+        events = (d["events"] as? [[String: Any]] ?? []).map {
+            FEvent(time: $0["time"] as? String ?? "", title: $0["title"] as? String ?? "",
+                   place: $0["place"] as? String ?? "", allDay: $0["all_day"] as? Bool ?? false)
+        }
         if k == "pc" {   // o Mac: memória, CPU e disco nas barras; o lixo em "sky"
             now = FCard.int(d["mem"]); max = FCard.int(d["cpu"]); min = FCard.int(d["disk"])
             sky = d["junk"] as? String ?? ""
@@ -169,6 +187,7 @@ final class FLight: ObservableObject {
     @Published var pitch: CGFloat = 0.4    // 0 = grave (~85 Hz) … 1 = agudo (~350 Hz)
     @Published var speaking = false
     @Published var visible = false         // a pílula está à vista (escondida não desenha nada)
+    @Published var working = false         // ação em execução ou aprovação pendente (anel vermelho/âmbar)
 }
 
 enum FAct { case close, cancel, expand, hangup, mute, pick(Int), send(String) }
@@ -448,41 +467,83 @@ struct FOrbMini: View {
     @ObservedObject var light: FLight
     var phase: FarolModel.Phase
     var muted: Bool
+    var idle: Bool = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60)) { tl in
+        let fps: Double = idle ? 30.0 : 45.0
+        TimelineView(.animation(minimumInterval: 1.0 / fps)) { tl in
             Canvas { g, size in
                 let t = tl.date.timeIntervalSinceReferenceDate
                 let c = CGPoint(x: size.width / 2, y: size.height / 2)
                 let e = Double(light.energy)
-                let col: Color = muted ? Color.white.opacity(0.35)
-                    : light.speaking ? Color(red: 0.933, green: 0.961, blue: 1.0)
-                    : phase == .thinking ? Color(red: 0.89, green: 0.74, blue: 0.42)
-                    : Color(red: 0.435, green: 0.659, blue: 1.0)
-                let base = size.width * 0.30 * (1 + 0.03 * sin(t * 1.4))
-                // o halo
-                let glow = base * (1.5 + e * 0.9)
+                let isWorking = light.working || phase == .thinking
+                let isSpeaking = light.speaking
+
+                // Estados do orbe (inspirado no OpenJarvis): idle teal, ouvir azul-ciano, pensar/ação anel vermelho-âmbar, falar ciano luminoso
+                let coreCol: Color = muted ? Color.white.opacity(0.35)
+                    : isWorking ? Color(red: 0.96, green: 0.36, blue: 0.24)
+                    : isSpeaking ? Color(red: 0.88, green: 0.97, blue: 1.0)
+                    : idle ? Color(red: 0.14, green: 0.78, blue: 0.82)
+                    : Color(red: 0.28, green: 0.72, blue: 1.0)
+                let ringCol: Color = muted ? Color.white.opacity(0.22)
+                    : isWorking ? Color(red: 0.98, green: 0.28, blue: 0.20)
+                    : isSpeaking ? Color(red: 0.45, green: 0.90, blue: 1.0)
+                    : idle ? Color(red: 0.18, green: 0.84, blue: 0.86)
+                    : Color(red: 0.36, green: 0.78, blue: 1.0)
+
+                let base = min(size.width, size.height) * 0.28 * (1 + 0.03 * sin(t * (isWorking ? 4.2 : 1.5)))
+
+                // 1) Halo exterior
+                let glow = base * (1.75 + e * 0.85)
                 g.fill(Path(ellipseIn: CGRect(x: c.x - glow, y: c.y - glow, width: glow * 2, height: glow * 2)),
-                       with: .radialGradient(Gradient(colors: [col.opacity(0.35 + e * 0.4), col.opacity(0)]),
+                       with: .radialGradient(Gradient(colors: [coreCol.opacity(0.42 + e * 0.35), coreCol.opacity(0)]),
                                              center: c, startRadius: 0, endRadius: glow))
-                // a esfera de pontos, inclinada e a rodar
-                let spin = t * (phase == .thinking ? 1.6 : 0.5 + e * 2.0)
-                let n = 90
-                for i in 0..<n {
-                    let y = 1 - Double(i) / Double(n - 1) * 2, r = (1 - y * y).squareRoot()
-                    let th = Double(i) * 2.399963 + spin
-                    let x = cos(th) * r, z = sin(th) * r
-                    let y2 = y * 0.94 - z * 0.34, z2 = y * 0.34 + z * 0.94
-                    let wob = 1 + e * 0.25 * sin(Double(i) + t * 7)
-                    let k = (1 - z2) / 2
-                    let d = 0.8 + k * 1.6
-                    let px = c.x + x * base * wob, py = c.y + y2 * base * wob
-                    g.fill(Path(ellipseIn: CGRect(x: px - d / 2, y: py - d / 2, width: d, height: d)), with: .color(col.opacity(0.25 + k * 0.75)))
+
+                // 2) Anéis orbitais elípticos inclinados (2 órbitas suaves)
+                let speed = isWorking ? 2.2 : isSpeaking ? 1.5 : idle ? 0.42 : 0.95
+                for orbit in 0..<2 {
+                    let tilt = (orbit == 0 ? 0.48 : -0.52) + sin(t * speed * 0.4 + Double(orbit)) * 0.08
+                    let rx = base * (orbit == 0 ? 1.48 : 1.36)
+                    let ry = base * (orbit == 0 ? 0.56 : 0.50)
+                    var p = Path()
+                    p.addEllipse(in: CGRect(x: -rx, y: -ry, width: rx * 2, height: ry * 2))
+                    var tr = CGAffineTransform.identity
+                    tr = tr.translatedBy(x: c.x, y: c.y)
+                    tr = tr.rotated(by: tilt + (orbit == 0 ? t * speed * 0.35 : -t * speed * 0.28))
+                    g.stroke(p.applying(tr), with: .color(ringCol.opacity(isWorking ? 0.65 : 0.38)), lineWidth: isWorking ? 1.1 : 0.85)
                 }
-                // o anel da voz
-                if e > 0.03 {
-                    let rr = base * (1.25 + e * 0.35)
-                    g.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2)), with: .color(col.opacity(e * 0.7)), lineWidth: 1.2)
+
+                // 3) Esfera escura metálica + núcleo arc-reactor
+                let sphereR = base * 0.94
+                g.fill(Path(ellipseIn: CGRect(x: c.x - sphereR, y: c.y - sphereR, width: sphereR * 2, height: sphereR * 2)),
+                       with: .radialGradient(Gradient(colors: [Color(white: 0.14), Color(white: 0.04)]),
+                                             center: CGPoint(x: c.x - sphereR * 0.2, y: c.y - sphereR * 0.2),
+                                             startRadius: 0, endRadius: sphereR))
+                g.stroke(Path(ellipseIn: CGRect(x: c.x - sphereR, y: c.y - sphereR, width: sphereR * 2, height: sphereR * 2)),
+                         with: .color(ringCol.opacity(isWorking ? 0.88 : 0.45)), lineWidth: isWorking ? 1.35 : 0.9)
+
+                // Segmentos do anel interno
+                let segR = base * 0.58
+                let segRot = t * (isWorking ? 2.6 : 0.7)
+                for i in 0..<6 {
+                    let a0 = segRot + Double(i) * (.pi / 3.0)
+                    let a1 = a0 + .pi / 5.2
+                    var arc = Path()
+                    arc.addArc(center: c, radius: segR, startAngle: .radians(a0), endAngle: .radians(a1), clockwise: false)
+                    g.stroke(arc, with: .color(coreCol.opacity(0.82)), lineWidth: 1.4)
+                }
+
+                // Núcleo luminoso
+                let coreR = base * (0.34 + e * 0.14)
+                g.fill(Path(ellipseIn: CGRect(x: c.x - coreR, y: c.y - coreR, width: coreR * 2, height: coreR * 2)),
+                       with: .radialGradient(Gradient(colors: [Color.white.opacity(0.95), coreCol.opacity(0.85), coreCol.opacity(0)]),
+                                             center: c, startRadius: 0, endRadius: coreR * 1.3))
+
+                // 4) Anel externo ativo (vermelho/âmbar em execução ou pulso de voz)
+                if isWorking || e > 0.04 {
+                    let rr = base * (1.28 + (isWorking ? 0.16 * abs(sin(t * 3.8)) : e * 0.34))
+                    g.stroke(Path(ellipseIn: CGRect(x: c.x - rr, y: c.y - rr, width: rr * 2, height: rr * 2)),
+                             with: .color(ringCol.opacity(isWorking ? 0.78 : e * 0.72)), lineWidth: isWorking ? 1.5 : 1.1)
                 }
             }
         }
@@ -593,7 +654,7 @@ struct FCardView: View {
 
     var header: String {
         switch c.kind {
-        case "choose", "weather": return c.title
+        case "choose", "weather", "briefing": return c.title
         default:
             switch c.app {
             case "whatsapp": return "WhatsApp"
@@ -712,6 +773,21 @@ struct FCardView: View {
                             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.app == "imessage" ? Color(red: 0.04, green: 0.52, blue: 1) : FC.waGreen))
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                } else if c.app == "approval" {
+                    HStack(spacing: 6) {
+                        Circle().fill(Color(red: 0.96, green: 0.34, blue: 0.24)).frame(width: 7, height: 7)
+                        Text((c.category.isEmpty ? "SEGURANÇA" : c.category.replacingOccurrences(of: "_", with: " ").uppercased()))
+                            .font(.system(size: 10, weight: .bold)).kerning(1.0)
+                            .foregroundColor(Color(red: 0.98, green: 0.56, blue: 0.42))
+                    }
+                    Text(c.sub).font(.system(size: 13, weight: .semibold)).foregroundColor(FC.text)
+                    ScrollView {
+                        Text(c.text).font(.system(size: 12)).foregroundColor(FC.dim)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.05)))
+                    }
+                    .frame(maxHeight: 96)
                 } else {
                     Text(c.sub).font(.system(size: 13.5, weight: .bold)).foregroundColor(FC.text)
                     ScrollView {
@@ -754,6 +830,58 @@ struct FCardView: View {
                 }
                 ForEach(c.heavy, id: \.self) { h in
                     Text(h).font(.system(size: 11.5, weight: .medium)).foregroundColor(FC.dim).lineLimit(1)
+                }
+            }
+        case "briefing":
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.sub).font(.system(size: 11.5, weight: .medium)).foregroundColor(FC.dim).lineLimit(1)
+                    }
+                    Spacer()
+                    if !c.sky.isEmpty {
+                        HStack(spacing: 4) {
+                            Image(systemName: FCardView.weatherSymbol(c.code)).symbolRenderingMode(.multicolor).font(.system(size: 12))
+                            Text(c.sky).font(.system(size: 11.5, weight: .semibold)).foregroundColor(FC.text)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.08)))
+                    }
+                }
+                // Cartão «Hoje» (agenda do dia)
+                VStack(alignment: .leading, spacing: 5) {
+                    if c.events.isEmpty {
+                        Text("Sem eventos marcados para hoje.")
+                            .font(.system(size: 12, weight: .medium)).foregroundColor(FC.dim)
+                    } else {
+                        ForEach(Array(c.events.prefix(4).enumerated()), id: \.offset) { idx, ev in
+                            HStack(spacing: 8) {
+                                RoundedRectangle(cornerRadius: 2).fill(idx == 0 ? Color(red: 0.20, green: 0.80, blue: 0.84) : Color(red: 0.92, green: 0.68, blue: 0.30))
+                                    .frame(width: 3, height: 18)
+                                Text(ev.time).font(.system(size: 11.5, weight: .bold)).monospacedDigit()
+                                    .foregroundColor(.white.opacity(0.72)).frame(width: 54, alignment: .leading)
+                                Text(ev.title).font(.system(size: 12.5, weight: .semibold)).foregroundColor(FC.text).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                    }
+                }
+                .padding(9)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
+                // Estado CRM / Tarefas / Email
+                VStack(alignment: .leading, spacing: 3) {
+                    if !c.crmLine.isEmpty { Text(c.crmLine).font(.system(size: 11.5, weight: .medium)).foregroundColor(FC.dim).lineLimit(1) }
+                    if !c.tasksLine.isEmpty { Text(c.tasksLine).font(.system(size: 11.5, weight: .medium)).foregroundColor(FC.dim).lineLimit(1) }
+                    if !c.emailsLine.isEmpty { Text(c.emailsLine).font(.system(size: 11.5, weight: .medium)).foregroundColor(FC.dim).lineLimit(1) }
+                }
+                if !c.priority.isEmpty {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("PRIORIDADE").font(.system(size: 9.5, weight: .bold)).kerning(0.9)
+                            .foregroundColor(Color(red: 0.20, green: 0.84, blue: 0.86))
+                        Text(c.priority).font(.system(size: 12, weight: .semibold)).foregroundColor(FC.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 2)
                 }
             }
         case "weather":
@@ -2234,6 +2362,31 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         }.resume()
     }
 
+    /// Dispara o briefing «Bom dia, Marco» a partir do entalhe ou de um atalho: mostra o cartão Hoje e lê em pt-PT.
+    func triggerBriefing() {
+        show()
+        m.phase = .thinking
+        m.light.working = true
+        m.heard = "Briefing do dia"
+        m.say = "A preparar o teu briefing..."
+        call("api/farol/briefing", [:], timeout: 25) { [weak self] res in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.m.light.working = false
+                guard let res, let spoken = res["spoken"] as? String, !spoken.isEmpty else {
+                    self.m.phase = .answer
+                    self.m.say = "Não consegui carregar o briefing agora."
+                    self.hide(after: 5)
+                    return
+                }
+                self.m.card = FCard(res["card"] as? [String: Any])
+                self.m.say = spoken
+                self.m.phase = .answer
+                self.speak(Farol.plain(spoken), thenListen: false)
+            }
+        }
+    }
+
     /// O que ele pediu no telemóvel para fazer aqui (música, volume, apps…).
     func pollQueue() {
         guard token != nil else { return }
@@ -2262,6 +2415,16 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
                 // 18 Dez, Marco: «falou-me com aquela voz do Farol que eu tinha dito que não queria... "Auto Toma acabou"».
                 // Os avisos não falam: um toque curto e o texto na pílula. Só em chamada é que ele o diz.
                 if m.inCall { speak(Farol.plain(text), thenListen: true) } else { NSSound(named: "Glass")?.play(); hide(after: 7) }
+            }
+        case "briefing":   // Briefing «Bom dia, Marco»: cartão Hoje + voz Duarte pt-PT
+            let text = a["text"] as? String ?? ""
+            if !text.isEmpty {
+                show()
+                m.card = FCard(a["card"] as? [String: Any])
+                m.say = text
+                m.phase = .answer
+                m.light.working = false
+                speak(Farol.plain(text), thenListen: false)
             }
         case "music":
             return music(a["cmd"] as? String ?? "")

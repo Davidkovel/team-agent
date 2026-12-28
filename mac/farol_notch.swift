@@ -89,7 +89,7 @@ struct FNotchView: View {
     // fechado: o orbe à esquerda e a música à direita (com entalhe, o meio fica atrás dele)
     var closed: some View {
         HStack(spacing: 8) {
-            FOrbMini(light: light, phase: .listening, muted: false).scaleEffect(0.42).frame(width: 22, height: 22)
+            FOrbMini(light: light, phase: Farol.shared.m.phase, muted: Farol.shared.m.muted, idle: !Farol.shared.m.inCall && !light.speaking && !light.working && Farol.shared.m.phase != .thinking).scaleEffect(0.42).frame(width: 22, height: 22)
             if n.notchWidth > 0 {
                 Spacer(minLength: 0)
             } else if n.playing {
@@ -138,6 +138,14 @@ struct FNotchView: View {
                     }
                 }
                 Spacer(minLength: 4)
+                Button { FarolNotch.shared.briefing() } label: {
+                    Text("Briefing").font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Color(red: 0.42, green: 0.90, blue: 0.92))
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .background(Capsule().fill(Color(red: 0.14, green: 0.78, blue: 0.82).opacity(0.16)))
+                }
+                .buttonStyle(FPress())
+                .help("Briefing Bom dia, Marco")
                 Button { FarolNotch.shared.dash() } label: {
                     Text("Painel").font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(.white.opacity(0.86))
@@ -357,6 +365,11 @@ final class FarolNotch {
     /// agenteamg://entalho: abre-o 4 s (para o ver sem passar o rato).
     var peekUntil = Date.distantPast
     func peek() { peekUntil = Date().addingTimeInterval(4); n.open = true; readMusic() }
+
+    func briefing() {
+        n.open = false
+        Farol.shared.triggerBriefing()
+    }
 
     func dash() {
         n.open = false

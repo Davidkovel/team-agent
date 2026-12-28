@@ -49,6 +49,15 @@ RISK_RULES: list[tuple[str, re.Pattern[str], str]] = [
         "Ação financeira ou compra exige confirmação explícita.",
     ),
     (
+        "shell_arbitrario",
+        re.compile(
+            r"\b(?:bash\s+-c|sh\s+-c|sudo\s+|chmod\s+777|curl\s+[^\n]+\|\s*(?:ba)?sh|"
+            r"osascript\s+-e|(?:corre|executa|roda)\s+(?:este\s+|o\s+)?(?:comando\s+)?(?:no\s+)?(?:terminal|shell|bash))\b",
+            re.I,
+        ),
+        "Execução arbitrária de comandos de shell exige aprovação explícita.",
+    ),
+    (
         "publicacao_externa",
         re.compile(r"\bpublic\w*\s+(?:no\s+instagram|nas\s+redes|em\s+produ[cç][aã]o)\b", re.I),
         "Publicação externa em produção exige confirmação explícita.",

@@ -47,11 +47,26 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 /* ---------------- sidebar */
 .side { background: linear-gradient(180deg, #0d0f12, #0a0b0d); border-right: 1px solid var(--line); padding: 16px 10px 12px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
 .me { display: flex; gap: 10px; align-items: center; padding: 2px 6px 12px; }
-.orb { width: 34px; height: 34px; border-radius: 50%; flex: none; position: relative;
-  background: radial-gradient(circle at 35% 30%, #cfe1ff 0%, #6fa8ff 28%, #1d3a6e 62%, #0a0f1a 100%);
-  box-shadow: 0 0 18px rgba(111,168,255,.35), inset 0 0 6px rgba(255,255,255,.25); }
-.orb::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 1px solid rgba(111,168,255,.25); animation: pulse 3.2s ease-in-out infinite; }
+.orb { width: 36px; height: 36px; border-radius: 50%; flex: none; position: relative;
+  background: radial-gradient(circle at 50% 50%, #dffeff 0%, #24c9d1 24%, #0b2630 58%, #070b10 100%);
+  box-shadow: 0 0 18px rgba(36,201,209,.42), inset 0 0 6px rgba(255,255,255,.28); transition: box-shadow .25s, background .25s; }
+.orb::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.2px solid rgba(46,214,220,.45); transform: rotate(22deg) scaleY(.45); animation: orbitA 6.5s linear infinite; }
+.orb::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1.2px solid rgba(46,214,220,.32); transform: rotate(-28deg) scaleY(.45); animation: orbitB 8.2s linear infinite; }
+.orb.working { background: radial-gradient(circle at 50% 50%, #fff0e6 0%, #f5543c 28%, #3c1210 62%, #0a0707 100%); box-shadow: 0 0 22px rgba(245,84,60,.62), inset 0 0 8px rgba(255,220,180,.35); }
+.orb.working::before, .orb.working::after { border-color: rgba(248,92,68,.78); animation-duration: 2.2s; }
+.orb.speaking { box-shadow: 0 0 24px rgba(130,235,255,.72), inset 0 0 8px rgba(255,255,255,.5); }
+@keyframes orbitA { from { transform: rotate(0deg) scaleY(.44); } to { transform: rotate(360deg) scaleY(.44); } }
+@keyframes orbitB { from { transform: rotate(360deg) scaleY(.42); } to { transform: rotate(0deg) scaleY(.42); } }
 @keyframes pulse { 50% { transform: scale(1.12); opacity: .2; } }
+.oj-card { background: linear-gradient(180deg, rgba(20,28,34,.92), rgba(12,16,20,.96)); border: 1px solid rgba(36,201,209,.24); border-radius: 12px; padding: 14px 16px; margin: 12px 0; }
+.oj-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.oj-ev { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.04); margin-bottom: 5px; }
+.oj-ev i { width: 3px; height: 18px; border-radius: 2px; background: #24c9d1; flex: none; }
+.oj-ev b { font: 600 12px var(--mono); color: #9be7eb; min-width: 56px; }
+.oj-prio { margin-top: 10px; padding: 9px 11px; border-radius: 8px; background: rgba(36,201,209,.09); border-left: 3px solid #24c9d1; font-size: 13px; }
+.oj-appr { border: 1px solid rgba(245,84,60,.38); background: rgba(245,84,60,.07); border-radius: 10px; padding: 11px 13px; margin-bottom: 8px; }
+.oj-appr-tag { display: inline-block; font: 700 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #ff8a73; margin-bottom: 4px; }
+.oj-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid var(--line); margin-top: 10px; font-size: 12.5px; }
 .me b { display: block; font: 700 14px var(--disp); letter-spacing: .02em; }
 .me small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
 .me small i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
@@ -436,11 +451,15 @@ const VIEWS = {
         ${kpi(r.quentes, "empresas quentes no Radar", "radar", "var(--green)")}
         ${kpi(E.people.filter((x) => x.status === "ONLINE").length + "/" + E.people.length, "da equipa online", "equipa")}</div>
       <div class="qbar">
-        <button class="qbtn" data-quick="Qual deve ser a prioridade número 1 agora?"> Prioridade #1</button>
-        <button class="qbtn" data-quick="Quantos negócios temos parados no CRM?"> Negócios parados</button>
-        <button class="qbtn" data-quick="O que está bloqueado?"> Bloqueios</button>
+        <button class="qbtn" data-act="runbriefing" style="border-color:rgba(36,201,209,.45);color:#aef6f9">Briefing «Bom dia»</button>
+        <button class="qbtn" data-quick="Qual deve ser a prioridade número 1 agora?">Prioridade #1</button>
+        <button class="qbtn" data-quick="Quantos negócios temos parados no CRM?">Negócios parados</button>
+        <button class="qbtn" data-quick="O que está bloqueado?">Bloqueios</button>
         <button class="qbtn" data-act="testvoice">Testar voz</button>
       </div>
+      <div id="oj-approvals-box"></div>
+      <div id="oj-briefing-box"></div>
+      <div id="oj-sched-box"></div>
       <div class="lab">Precisa de ti</div>${needs.map(([g, t, s, cta, tf]) => `<button class="row" data-go="${g}" ${tf ? `data-gotf="${tf}"` : ""} style="width:100%;text-align:left"><span style="width:6px;height:28px;border-radius:3px;background:var(--amber);flex:none"></span><div class="t"><b>${esc(t)}</b>${s ? `<small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s)}</small>` : ""}</div><span class="need-act">${esc(cta || "Abrir ›")}</span></button>`).join("") || '<div class="empty">Nada à tua espera. </div>'}
       <div class="lab">Agora mesmo</div>${now.map(([w, t, s]) => `<div class="row"><div class="t"><b>${dot("var(--green)")}${esc(w)} · ${esc(t)}</b><small style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s || "")}</small></div></div>`).join("") || '<div class="empty">Ninguém a trabalhar com o Claude agora.</div>'}
       ${E.agenda.length ? `<div class="lab">Agenda</div>${E.agenda.slice(0, 4).map((a) => `<div class="row"><div class="t"><b>${esc(a.title || a.titulo || "")}</b><small>${esc(a.when || a.quando || a.start || "")}</small></div></div>`).join("")}` : ""}`;
@@ -721,7 +740,7 @@ async function reloadS() { S = await api("/api/farol/painel"); nav(); render(); 
 
 const AFTER = {
   conversa() { $("body").scrollTop = 1e6; $("q").focus(); },
-  inicio() { $("q")?.focus(); },
+  inicio() { $("q")?.focus(); loadOpenJarvisPanel(); },
   whatsapp() { const q = $("wq"); if (!q) return; chats = null; q.oninput = () => contacts(q.value.trim()); contacts(""); q.focus(); },
   memoria() { drawGraph(); $("gq").oninput = (e) => { gfilter = e.target.value; drawGraph(); }; $("gq").focus(); },
   lembretes() { $("lq").onkeydown = (e) => { if (e.key === "Enter") addReminder(); }; $("lq").focus(); },
@@ -806,6 +825,7 @@ document.addEventListener("click", async (e) => {
   if ((b = el("[data-voice]"))) { try { const v = await P("voz", { voice: b.dataset.voice }); S.voice = v; render(); toast("Voz atualizada · " + (v.voices.find((x) => x.id === v.voice)?.name || v.voice)); } catch (er) { toast(er.message); } return; }
   if ((b = el("[data-rate]"))) { try { const v = await P("voz", { rate: b.dataset.rate }); S.voice = v; render(); toast("Ritmo atualizado"); } catch (er) { toast(er.message); } return; }
   if ((b = el("[data-pick]"))) { b.parentElement.remove(); return ask("", Number(b.dataset.pick)); }
+  if ((b = el("[data-ojdecide]"))) { return decideApprovalUI(b.dataset.ojid, b.dataset.ojdecide); }
   if ((b = el("[data-hub]"))) return mac({ hub: b.dataset.hub });
   if ((b = el("[data-url]"))) { let u = b.dataset.url; if (!/^https?:/.test(u)) u = "https://" + u; return mac({ url: u }); }
   if ((b = el("[data-tel]"))) return mac({ tel: b.dataset.tel.replace(/\s+/g, ""), name: b.dataset.tname });
@@ -815,6 +835,10 @@ document.addEventListener("click", async (e) => {
     if (a === "forget") { await api("/api/farol/forget", {}); S = await api("/api/farol/painel"); return toast("Conversa limpa"); }
     if (a === "closeinsp") { selNodeId = ""; if (page === "memoria") drawGraph(); return; }
     if (a === "testvoice") { const sample = "Olá " + firstName(E?.user || "Marco") + ". O " + (S?.nome || "Farol") + " está ligado em tempo real aos teus negócios e pronto para executar."; return speakText(sample, b); }
+    if (a === "runbriefing") { return runBriefingUI(true); }
+    if (a === "savebriefsched") { return saveBriefingSchedule(); }
+    if (a === "googleconnect") { return connectGoogleUI(); }
+    if (a === "googledisconnect") { await api("/api/farol/google/disconnect", {}); toast("Google desligado"); return loadOpenJarvisPanel(); }
     if (a === "wsend") { const t = $("wt").value.trim(); if (!t) return; $("wr").innerHTML = '<div class="msg fa think">A preparar…</div>';
       try { const r = await api("/api/farol/ask", { text: `manda whatsapp ao ${wTo}: ${t}`, device: "phone" }); $("wr").innerHTML = `<div class="msg fa">${esc(r.say)}</div>${confirmHTML(r)}`; } catch (er) { $("wr").innerHTML = `<div class="msg fa">${esc(er.message)}</div>`; } return; }
     if (a === "wcancel") { $("wc").hidden = true; return; }
@@ -894,6 +918,114 @@ window.farolPanel = { show(p) {
   const a = document.querySelector(".app"); a.style.animation = "none"; void a.offsetWidth; a.style.animation = "";
   load();
 } };
+let OJ_BRIEF = null, OJ_APPR = [], OJ_SCHED = null, OJ_GOOGLE = null;
+function setOrbState(state) {
+  const o = document.querySelector(".me .orb"); if (!o) return;
+  o.classList.toggle("working", state === "working");
+  o.classList.toggle("speaking", state === "speaking");
+}
+function renderOpenJarvisBoxes() {
+  const ab = $("oj-approvals-box");
+  if (ab) {
+    ab.innerHTML = OJ_APPR.length ? `<div class="lab">Aprovações de segurança</div>` + OJ_APPR.map((a) => `
+      <div class="oj-appr">
+        <span class="oj-appr-tag">${esc((a.category || "segurança").replace(/_/g, " "))}</span>
+        <div style="font-weight:600;font-size:13.5px;margin-bottom:4px">${esc(a.reason)}</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:9px">${esc(a.command_text)}</div>
+        <div style="display:flex;gap:8px">
+          <button class="btn go" data-ojid="${esc(a.id)}" data-ojdecide="approve">Aprovar</button>
+          <button class="btn" data-ojid="${esc(a.id)}" data-ojdecide="deny">Negar</button>
+        </div>
+      </div>`).join("") : "";
+  }
+  const bb = $("oj-briefing-box");
+  if (bb && OJ_BRIEF) {
+    const evs = OJ_BRIEF.events || [];
+    const mails = OJ_BRIEF.emails || [];
+    const c = OJ_BRIEF.card || {};
+    bb.innerHTML = `<div class="oj-card">
+      <div class="oj-head">
+        <div><b style="font-size:15px">Hoje · Briefing «Bom dia, Marco»</b><div style="font-size:12px;color:var(--muted)">${esc(c.sub || "")}${c.sky ? " · " + esc(c.sky) : ""}</div></div>
+        <div style="display:flex;gap:6px">
+          <button class="btn" data-speak="${esc(OJ_BRIEF.spoken || "")}">Ouvir (Duarte)</button>
+          <button class="btn" data-act="runbriefing">Atualizar</button>
+        </div>
+      </div>
+      ${evs.length ? evs.slice(0, 5).map((ev) => `<div class="oj-ev"><i></i><b>${esc(ev.time)}</b><span>${esc(ev.title)}${ev.place ? " · " + esc(ev.place) : ""}</span></div>`).join("") : `<div style="font-size:12.5px;color:var(--muted);margin-bottom:8px">Sem eventos marcados para hoje.</div>`}
+      <div style="display:grid;gap:4px;font-size:12.5px;color:#c4c9d1;margin-top:8px">
+        <div>${esc(c.crm_line || "")}</div>
+        <div>${esc(c.tasks_line || "")}</div>
+        <div>${esc(c.emails_line || "")}</div>
+      </div>
+      ${mails.length ? `<div style="margin-top:8px;display:grid;gap:4px">${mails.slice(0, 3).map((m) => `<div style="font-size:12px;color:var(--muted)"><b>${esc(m.from)}</b> — ${esc(m.subject)}</div>`).join("")}</div>` : ""}
+      <div class="oj-prio"><b>Prioridade sugerida:</b> ${esc(OJ_BRIEF.priority || "")}</div>
+    </div>`;
+  }
+  const sb = $("oj-sched-box");
+  if (sb && OJ_SCHED) {
+    const bs = OJ_SCHED.briefing || { enabled: true, hour: 10, minute: 0 };
+    const hh = String(bs.hour ?? 10).padStart(2, "0") + ":" + String(bs.minute ?? 0).padStart(2, "0");
+    const g = OJ_GOOGLE || { connected: false, has_client: false };
+    sb.innerHTML = `<div class="oj-ctrl">
+      <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="oj-b-on" ${bs.enabled ? "checked" : ""}> Briefing diário (Lisboa)</label>
+      <input type="time" id="oj-b-time" value="${hh}" style="background:#0f1419;color:#fff;border:1px solid var(--line);border-radius:6px;padding:3px 7px">
+      <button class="btn" data-act="savebriefsched">Guardar hora</button>
+      <span style="margin-left:auto;color:var(--muted)">Google: ${g.connected ? `<b style="color:var(--green)">Ligado</b> (${esc(g.email || "Gmail + Calendar")}) <button class="btn" data-act="googledisconnect" style="margin-left:6px">Desligar</button>` : `<button class="btn" data-act="googleconnect">Ligar Google</button>`}</span>
+    </div>`;
+  }
+}
+async function loadOpenJarvisPanel() {
+  try {
+    const [b, ap, sc, go] = await Promise.all([
+      api("/api/farol/briefing").catch(() => null),
+      api("/api/farol/approvals").catch(() => ({ pending: [] })),
+      api("/api/farol/schedule").catch(() => null),
+      api("/api/farol/google/status").catch(() => null),
+    ]);
+    if (b) OJ_BRIEF = b;
+    OJ_APPR = ap?.pending || [];
+    if (sc) OJ_SCHED = sc;
+    if (go) OJ_GOOGLE = go;
+    setOrbState(OJ_APPR.length ? "working" : "idle");
+    renderOpenJarvisBoxes();
+  } catch {}
+}
+async function runBriefingUI(speakNow) {
+  setOrbState("working");
+  try {
+    OJ_BRIEF = await api("/api/farol/briefing", {});
+    renderOpenJarvisBoxes();
+    if (speakNow && OJ_BRIEF?.spoken) {
+      setOrbState("speaking");
+      await speakText(OJ_BRIEF.spoken);
+    }
+  } catch (er) { toast(er.message); }
+  setOrbState(OJ_APPR.length ? "working" : "idle");
+}
+async function decideApprovalUI(id, decision) {
+  try {
+    await api(`/api/farol/approvals/${encodeURIComponent(id)}/decide`, { decision });
+    toast(decision === "approve" ? "Ação aprovada" : "Ação negada");
+    await loadOpenJarvisPanel();
+  } catch (er) { toast(er.message); }
+}
+async function saveBriefingSchedule() {
+  const on = $("oj-b-on")?.checked ?? true;
+  const val = ($("oj-b-time")?.value || "10:00").split(":");
+  const hour = Number(val[0]) || 10, minute = Number(val[1]) || 0;
+  try {
+    OJ_SCHED = await api("/api/farol/schedule", { briefing: { enabled: on, hour, minute } });
+    toast(on ? `Briefing diário marcado para ${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}` : "Briefing diário desativado");
+    renderOpenJarvisBoxes();
+  } catch (er) { toast(er.message); }
+}
+async function connectGoogleUI() {
+  try {
+    const r = await api("/api/farol/google/connect", {});
+    if (r.ok && r.url) { mac({ url: r.url }); toast("Abre o browser para autorizar o Google"); }
+    else { toast(r.error || r.status?.setup_hint || "Configura ~/.team-agent/farol/google_client.json"); }
+  } catch (er) { toast(er.message); }
+}
 load();
 </script>
 </body>

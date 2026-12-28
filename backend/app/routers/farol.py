@@ -25,7 +25,7 @@ from urllib.parse import quote_plus
 import httpx
 from sqlalchemy import func, select
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import farol as F
@@ -37,6 +37,7 @@ from .. import farol_ear as ear
 from .. import farol_mind as mind
 from .. import negocios_brain as NEG
 from .. import farol_vida as V
+from .. import farol_openjarvis as OJ
 from ..db import SessionLocal, get_db
 from ..models import Memory, User
 from ..security import current_user
@@ -379,8 +380,8 @@ async def _hud_state(user: User, db: AsyncSession | None = None) -> dict:
 
 
 async def _briefing(user: User, db: AsyncSession | None = None) -> str:
-    s = await _hud_state(user, db)
-    return HUD.briefing(s["name"], (s["weather"] or {}).get("say", ""), s["agenda"], s["pulse"], s["team"], s["markets"])
+    data = await OJ.build_briefing(user, db)
+    return data["spoken"]
 
 
 # --------------------------------------------------------------------------------------------------- messages
@@ -491,8 +492,17 @@ async def _do(user: User, p: dict) -> dict:
     if p["app"] == "delete_event":
         return {"say": "", "show": "🗑 A apagar", "actions": [p["action"]]}
     if p["app"] == "mail":   # Gmail's own «send» (⌘↩) in the message he just read
-        return {"say": "", "show": "📨 A enviar", "actions": [{"type": "mail_send"}],
+        return {"say": "", "show": "A enviar", "actions": [{"type": "mail_send"}],
                 "card": {"kind": "sent", "app": "mail", "title": "Gmail", "text": "A enviar", "sub": p.get("to") or ""}}
+    if p["app"] == "approval":
+        aid = p.get("approval_id") or ""
+        if aid:
+            OJ.APPROVAL_STORE.decide(aid, approve=True)
+        return {
+            "say": "Aprovado e registado. Podes avançar em segurança.",
+            "card": {"kind": "sent", "app": "approval", "ok": True, "title": "Aprovado",
+                     "sub": p.get("category") or "segurança", "text": (p.get("text") or "")[:180]},
+        }
     return {"say": "Feito."}
 
 
@@ -501,6 +511,11 @@ async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
     cancel = {"say": "Ok, fica sem efeito.", "card": {"kind": "sent", "app": p.get("app", ""), "ok": False, "title": "Cancelado"}}
     if pick is None and text and len(text.split()) <= 5 and F.is_no(text):
         PENDING.pop(user.id, None)
+        if p.get("app") == "approval" and p.get("approval_id"):
+            OJ.APPROVAL_STORE.decide(p["approval_id"], approve=False)
+            return {"say": "Ação negada. Fica sem efeito.",
+                    "card": {"kind": "sent", "app": "approval", "ok": False, "title": "Negado",
+                             "sub": p.get("category") or "segurança", "text": (p.get("text") or "")[:180]}}
         return cancel
     if p["kind"] == "choose" and p["app"] == "ask":   # the brain's own question: his choice goes back to it
         opts = p["options"]
@@ -538,6 +553,11 @@ async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
     if p["kind"] == "confirm":
         if pick == 0:
             PENDING.pop(user.id, None)
+            if p.get("app") == "approval" and p.get("approval_id"):
+                OJ.APPROVAL_STORE.decide(p["approval_id"], approve=False)
+                return {"say": "Ação negada. Fica sem efeito.",
+                        "card": {"kind": "sent", "app": "approval", "ok": False, "title": "Negado",
+                                 "sub": p.get("category") or "segurança", "text": (p.get("text") or "")[:180]}}
             return cancel
         if pick == 1 or (pick is None and F.is_yes(text)):
             PENDING.pop(user.id, None)
@@ -583,13 +603,29 @@ def _dur(secs: float) -> str:
 
 
 async def vida_watch():
-    """De segundo a segundo: um timer que acabou ou um lembrete que chegou à hora é dito pelo Mac (e fica na conversa)."""
+    """De segundo a segundo: timers, lembretes e o agendador do briefing diário «Bom dia, Marco»."""
+    tick = 0
     while True:
         await asyncio.sleep(1)
+        tick += 1
         try:
             for line in await asyncio.to_thread(V.due_now):
                 QUEUE.append({"type": "announce", "text": line, "at": time.time()})
                 del QUEUE[:-20]
+            if tick % 15 == 0:
+                due_items = await asyncio.to_thread(OJ.check_due_schedule)
+                for item in due_items:
+                    if item.get("kind") == "briefing":
+                        login = await _owner_login()
+                        async with SessionLocal() as db:
+                            u = (await db.execute(select(User).where(func.lower(User.username) == login))).scalar_one_or_none()
+                            if u:
+                                b = await OJ.build_briefing(u, db)
+                                QUEUE.append({"type": "briefing", "text": b["spoken"], "card": b["card"], "at": time.time()})
+                                remember(u, "Briefing agendado", {"say": b["spoken"], "card": b["card"]}, "mac")
+                    elif item.get("kind") == "reminder" and item.get("text"):
+                        QUEUE.append({"type": "announce", "text": item["text"], "at": time.time()})
+                    del QUEUE[:-20]
         except asyncio.CancelledError:
             raise
         except Exception as e:
@@ -622,14 +658,17 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
     and the message held until a yes, the note kept. What is left goes to the Mac or the phone."""
     out = {"say": res.get("say", ""), "listen": bool(res.get("listen")), "actions": [], "show": res.get("show") or "",
            "goal": res.get("goal") or ""}
-    for _k in ("prompt", "summary", "sources", "kind", "confirm_required", "risk", "provider", "open_panel", "instant", "dispatched", "card"):
+    for _k in ("prompt", "summary", "sources", "kind", "confirm_required", "risk", "provider", "open_panel", "instant", "dispatched", "card", "briefing", "approval_id"):
         if _k in res and res[_k] is not None:
             out[_k] = res[_k]
     for a in res.get("actions", []):
         kind = a.get("type")
         if kind == "briefing":
-            out["say"] = await _briefing(user, db)
-            out["actions"].append({"type": "hud", "on": True})
+            b = await OJ.build_briefing(user, db)
+            out["say"] = b["spoken"]
+            out["card"] = b["card"]
+            out["briefing"] = b
+            out["instant"] = "morning_briefing"
             continue
         if kind == "weather":
             try:
@@ -1126,18 +1165,56 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
     if not t or len(t) > 420:
         return None
 
-    # 0) Matriz de autonomia: bloquear sempre envios externos / acoes irreversiveis / dinheiro
+    # 0) Matriz de autonomia (estilo OpenJarvis ApprovalStore): cartão Aprovar / Negar
     risk = PC.classify_risk(text)
     if risk["level"] == "confirm":
+        rec = OJ.APPROVAL_STORE.create(risk["category"], risk["reason"], text, tier="high")
+        _later(user, {
+            "kind": "confirm",
+            "app": "approval",
+            "approval_id": rec["id"],
+            "category": risk["category"],
+            "reason": risk["reason"],
+            "text": text[:300],
+        })
         return {
-            "say": f"Bloqueado por segurança: {risk['reason']} Confirma explicitamente se queres mesmo avançar.",
+            "say": f"Ação de risco detetada. {risk['reason']} Podes aprovar ou negar no cartão.",
             "listen": True,
             "confirm_required": True,
+            "approval_id": rec["id"],
             "risk": risk,
-            "show": "Confirmação obrigatória",
+            "show": "Aprovação necessária",
             "actions": [],
-            "card": {"kind": "confirm", "app": "ask", "title": "Confirmação obrigatória", "text": f"{risk['reason']} — Pedido: {text[:200]}"},
+            "card": {
+                "kind": "confirm",
+                "app": "approval",
+                "approval_id": rec["id"],
+                "category": risk["category"],
+                "title": "Aprovação necessária",
+                "sub": risk["reason"],
+                "text": text[:240],
+                "yes": "Aprovar",
+                "no": "Negar",
+            },
             "instant": "risk_confirm",
+        }
+
+    # 0.5) Briefing «Bom dia, Marco» (tempo, agenda Hoje, Gmail/Ten Fold, CRM, tarefas e prioridade)
+    if re.match(
+        r"^(?:bom\s+dia(?:\s+marco|\s+farol|\s+jarvis)?|briefing(?:\s+(?:do\s+dia|matinal|de\s+hoje))?|"
+        r"resumo\s+do\s+dia|como\s+esta\s+o\s+(?:meu\s+)?dia|agenda\s+de\s+hoje|"
+        r"faz(?:\s*-\s*me|\s+me)?\s+(?:o\s+)?(?:briefing|resumo\s+do\s+dia))$",
+        t,
+    ):
+        b = await OJ.build_briefing(user, db)
+        return {
+            "say": b["spoken"],
+            "listen": False,
+            "show": "Briefing de hoje",
+            "actions": [],
+            "card": b["card"],
+            "briefing": b,
+            "instant": "morning_briefing",
         }
 
     # 1) Fluxo Comercial Direto Ten Fold (dossie + guiao sem envio externo)
@@ -2119,3 +2196,83 @@ async def forget(user: User = Depends(current_user)):
     PENDING.pop(user.id, None)
     _hist_file(user).unlink(missing_ok=True)
     return {"ok": True}
+
+# =================================================================================================== OpenJarvis -> Farol
+@router.get("/farol/briefing")
+@router.post("/farol/briefing")
+async def get_morning_briefing(speak: int = 0, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    await _owner(user)
+    b = await OJ.build_briefing(user, db)
+    if speak:
+        QUEUE.append({"type": "briefing", "text": b["spoken"], "card": b["card"], "at": time.time()})
+        del QUEUE[:-20]
+    return b
+
+
+@router.get("/farol/approvals")
+async def list_farol_approvals(user: User = Depends(current_user)):
+    await _owner(user)
+    return {"pending": OJ.APPROVAL_STORE.list_pending(), "recent": OJ.APPROVAL_STORE.list_recent(20)}
+
+
+@router.post("/farol/approvals/{approval_id}/decide")
+async def decide_farol_approval(approval_id: str, body: dict = Body(...), user: User = Depends(current_user)):
+    await _owner(user)
+    dec = str(body.get("decision") or "").strip().lower()
+    if dec not in ("approve", "deny", "aprovar", "negar"):
+        raise HTTPException(400, "Decisão inválida: usa approve ou deny.")
+    approve = dec in ("approve", "aprovar")
+    rec = OJ.APPROVAL_STORE.decide(approval_id, approve=approve)
+    if not rec:
+        raise HTTPException(404, "Aprovação não encontrada.")
+    p = PENDING.get(user.id)
+    if p and p.get("approval_id") == approval_id:
+        PENDING.pop(user.id, None)
+    return {"ok": True, "approval": rec}
+
+
+@router.get("/farol/schedule")
+async def get_farol_schedule(user: User = Depends(current_user)):
+    await _owner(user)
+    return OJ.get_schedule()
+
+
+@router.post("/farol/schedule")
+async def update_farol_schedule(body: dict = Body(...), user: User = Depends(current_user)):
+    await _owner(user)
+    return OJ.save_schedule(
+        briefing=body.get("briefing") if isinstance(body.get("briefing"), dict) else None,
+        reminders=body.get("reminders") if isinstance(body.get("reminders"), list) else None,
+    )
+
+
+@router.get("/farol/google/status")
+async def farol_google_status(user: User = Depends(current_user)):
+    await _owner(user)
+    return OJ.google_status()
+
+
+@router.post("/farol/google/connect")
+async def farol_google_connect(request: Request, user: User = Depends(current_user)):
+    await _owner(user)
+    base = str(request.base_url).rstrip("/")
+    return OJ.google_auth_url(redirect_uri=f"{base}/api/farol/google/callback")
+
+
+@router.get("/farol/google/callback")
+async def farol_google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    if error:
+        return HTMLResponse(f"<html><body style='background:#0b0f14;color:#e6edf3;font-family:system-ui;padding:32px'><h2>Ligação Google cancelada</h2><p>{error}</p></body></html>", status_code=400)
+    if not code:
+        return HTMLResponse("<html><body style='background:#0b0f14;color:#e6edf3;font-family:system-ui;padding:32px'><h2>Código em falta</h2></body></html>", status_code=400)
+    base = str(request.base_url).rstrip("/")
+    res = await OJ.google_exchange_code(code, state=state, redirect_uri=f"{base}/api/farol/google/callback")
+    if not res.get("ok"):
+        return HTMLResponse(f"<html><body style='background:#0b0f14;color:#e6edf3;font-family:system-ui;padding:32px'><h2>Erro ao ligar Google</h2><p>{res.get('error','')}</p></body></html>", status_code=400)
+    return HTMLResponse(f"<html><body style='background:#0b0f14;color:#e6edf3;font-family:system-ui;padding:32px'><h2>Google ligado ao Farol</h2><p>Conta: {res.get('email','')}</p><p>Podes fechar esta aba e voltar ao Painel do Farol.</p></body></html>")
+
+
+@router.post("/farol/google/disconnect")
+async def farol_google_disconnect(user: User = Depends(current_user)):
+    await _owner(user)
+    return OJ.google_disconnect()

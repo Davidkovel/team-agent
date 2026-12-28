@@ -18,10 +18,22 @@ final class FNotchModel: ObservableObject {
     @Published var hit = CGRect.zero
     @Published var temp: Int?
     @Published var code = 0
+    @Published var place = "Benedita, Alcobaça"
+    @Published var weatherDesc = ""
     @Published var hours: [FHour] = []
+    @Published var hubOnline = false
+    @Published var team: [FNotchPerson] = []
+    @Published var crmCount = 0
+    @Published var tasksCount = 0
+    @Published var blockedCount = 0
     @Published var clips: [String] = []
     var notchWidth: CGFloat = 0   // a largura do entalhe do MacBook (0 sem entalhe)
     var notchHeight: CGFloat = 30
+}
+
+struct FNotchPerson: Hashable {
+    var name: String
+    var online: Bool
 }
 
 struct FHour: Hashable {
@@ -103,93 +115,138 @@ struct FNotchView: View {
     }
 
     var opened: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Button { FarolNotch.shared.dash() } label: {   // tocar nas horas abre o painel (como no reel)
-                    TimelineView(.periodic(from: .now, by: 5)) { c in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(c.date, format: .dateTime.hour().minute()).font(.system(size: 30, weight: .light)).monospacedDigit()
-                                .foregroundStyle(FC.chrome)
-                            Text(Self.day(c.date)).font(.system(size: 10.5, weight: .semibold)).kerning(1.6)
-                                .foregroundColor(.white.opacity(0.5))
+        VStack(alignment: .leading, spacing: 11) {
+            // Topo: Tempo real de Benedita, Alcobaça + estado Online do Hub + botões Falar (⌥J) e Painel
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        if let t = n.temp {
+                            Image(systemName: FHour.symbol(n.code, Calendar.current.component(.hour, from: Date())))
+                                .symbolRenderingMode(.multicolor).font(.system(size: 15))
+                            Text("\(t)°").font(.system(size: 18, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.96))
+                            if !n.weatherDesc.isEmpty {
+                                Text("· \(n.weatherDesc)").font(.system(size: 11.5, weight: .medium)).foregroundColor(.white.opacity(0.65)).lineLimit(1)
+                            }
+                        } else {
+                            Text("Benedita, Alcobaça").font(.system(size: 13, weight: .semibold)).foregroundColor(.white.opacity(0.9))
                         }
                     }
-                }.buttonStyle(.plain)
-                Spacer()
+                    HStack(spacing: 6) {
+                        Text(n.place.uppercased()).font(.system(size: 9.5, weight: .semibold)).kerning(1.1).foregroundColor(.white.opacity(0.46)).lineLimit(1)
+                        Circle().fill(n.hubOnline ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.3)).frame(width: 5.5, height: 5.5)
+                        Text(n.hubOnline ? "Online" : "Offline").font(.system(size: 9.5, weight: .semibold)).foregroundColor(n.hubOnline ? Color(red: 0.45, green: 0.88, blue: 0.56) : .white.opacity(0.4))
+                    }
+                }
+                Spacer(minLength: 4)
                 Button { FarolNotch.shared.dash() } label: {
-                    Image(systemName: "square.grid.2x2.fill").font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.9))
-                        .frame(width: 34, height: 32)
+                    Text("Painel").font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.86))
+                        .padding(.horizontal, 11).padding(.vertical, 7)
                         .background(Capsule().fill(Color.white.opacity(0.1)))
                 }
                 .buttonStyle(FPress())
-                .help("Abrir o painel")
+                .help("Abrir o Painel Farol")
                 Button { FarolNotch.shared.talk() } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold))
-                        Text("Falar").font(.system(size: 12.5, weight: .semibold))
+                    HStack(spacing: 6) {
+                        Image(systemName: "mic.fill").font(.system(size: 11.5, weight: .bold))
+                        Text("Falar").font(.system(size: 12, weight: .semibold))
+                        Text("⌥J").font(.system(size: 10, weight: .medium)).foregroundColor(.black.opacity(0.55))
                     }
                     .foregroundColor(.black)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(LinearGradient(colors: [.white, Color(white: 0.7)], startPoint: .top, endPoint: .bottom)))
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Capsule().fill(LinearGradient(colors: [.white, Color(white: 0.78)], startPoint: .top, endPoint: .bottom)))
                 }
                 .buttonStyle(.plain)
             }
-            if let t = n.temp {
-                HStack(spacing: 0) {
-                    HStack(spacing: 6) {
-                        Image(systemName: FHour.symbol(n.code, Calendar.current.component(.hour, from: Date()))).symbolRenderingMode(.multicolor).font(.system(size: 18))
-                        Text("\(t)°").font(.system(size: 20, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.94))
+
+            // Equipa online agora (dados reais do Hub)
+            if !n.team.isEmpty {
+                HStack(spacing: 8) {
+                    Text("EQUIPA").font(.system(size: 9, weight: .bold)).kerning(1.2).foregroundColor(.white.opacity(0.38))
+                    ForEach(n.team.prefix(4), id: \.self) { p in
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(p.online ? Color(red: 0.20, green: 0.78, blue: 0.35) : Color.white.opacity(0.24))
+                                .frame(width: 6, height: 6)
+                            Text(p.name).font(.system(size: 11, weight: p.online ? .semibold : .regular))
+                                .foregroundColor(p.online ? .white.opacity(0.92) : .white.opacity(0.45))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(p.online ? 0.09 : 0.04)))
                     }
-                    Spacer(minLength: 10)
-                    ForEach(n.hours, id: \.self) { h in
-                        VStack(spacing: 3) {
-                            Text(h.h + "h").font(.system(size: 9.5, weight: .semibold)).foregroundColor(.white.opacity(0.45))
-                            Image(systemName: FHour.symbol(h.code, Int(h.h) ?? 12)).symbolRenderingMode(.multicolor).font(.system(size: 11))
-                            Text("\(h.t)°").font(.system(size: 10.5, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.8))
-                        }.frame(width: 34)
-                    }
+                    Spacer(minLength: 0)
                 }
             }
+
+            // Pulso rápido do negócio (3 números reais clicáveis)
+            HStack(spacing: 7) {
+                notchKpi(title: "CRM", value: "\(n.crmCount)", accent: n.crmCount > 0 ? Color(red: 0.89, green: 0.74, blue: 0.42) : .white) {
+                    FarolNotch.shared.openHub("crm")
+                }
+                notchKpi(title: "Tarefas", value: "\(n.tasksCount)", accent: .white) {
+                    FarolNotch.shared.openHub("tarefas")
+                }
+                notchKpi(title: "Bloqueios", value: "\(n.blockedCount)", accent: n.blockedCount > 0 ? Color(red: 0.89, green: 0.74, blue: 0.42) : .white.opacity(0.55)) {
+                    FarolNotch.shared.openHub("tarefas")
+                }
+            }
+
+            // Próximas horas (compacto)
+            if !n.hours.isEmpty {
+                HStack(spacing: 0) {
+                    ForEach(n.hours.prefix(6), id: \.self) { h in
+                        VStack(spacing: 2) {
+                            Text(h.h + "h").font(.system(size: 9, weight: .semibold)).foregroundColor(.white.opacity(0.4))
+                            Image(systemName: FHour.symbol(h.code, Int(h.h) ?? 12)).symbolRenderingMode(.multicolor).font(.system(size: 10.5))
+                            Text("\(h.t)°").font(.system(size: 10, weight: .semibold)).monospacedDigit().foregroundColor(.white.opacity(0.78))
+                        }.frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.04)))
+            }
+
+            // Música (apenas quando algo está a tocar)
             if !n.title.isEmpty {
-                HStack(spacing: 11) {
+                HStack(spacing: 10) {
                     Group {
                         if let a = n.art { Image(nsImage: a).resizable().scaledToFill() }
                         else { ZStack { Color.white.opacity(0.08); Image(systemName: "music.note").foregroundColor(.white.opacity(0.5)) } }
                     }
-                    .frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(n.title).font(.system(size: 13.5, weight: .bold)).foregroundColor(.white.opacity(0.94)).lineLimit(1)
-                        Text(n.artist).font(.system(size: 11.5, weight: .medium)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                    .frame(width: 34, height: 34).clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(n.title).font(.system(size: 12, weight: .semibold)).foregroundColor(.white.opacity(0.92)).lineLimit(1)
+                        Text(n.artist).font(.system(size: 10.5, weight: .medium)).foregroundColor(.white.opacity(0.48)).lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     HStack(spacing: 2) {
-                        FNotchButton(symbol: "backward.fill", size: 12) { FarolNotch.shared.music("previous track") }
-                        FNotchButton(symbol: n.playing ? "pause.fill" : "play.fill", size: 15) { FarolNotch.shared.music("playpause") }
-                        FNotchButton(symbol: "forward.fill", size: 12) { FarolNotch.shared.music("next track") }
+                        FNotchButton(symbol: "backward.fill", size: 11) { FarolNotch.shared.music("previous track") }
+                        FNotchButton(symbol: n.playing ? "pause.fill" : "play.fill", size: 14) { FarolNotch.shared.music("playpause") }
+                        FNotchButton(symbol: "forward.fill", size: 11) { FarolNotch.shared.music("next track") }
                     }
                 }
-            }
-            if !n.clips.isEmpty {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("COPIADOS").font(.system(size: 9.5, weight: .bold)).kerning(1.4).foregroundColor(.white.opacity(0.4))
-                    ForEach(n.clips.prefix(3), id: \.self) { c in
-                        Button { FarolNotch.shared.copyBack(c) } label: {
-                            Text(c.replacingOccurrences(of: "\n", with: " ")).font(.system(size: 11.5, weight: .medium))
-                                .foregroundColor(.white.opacity(0.75)).lineLimit(1).truncationMode(.tail)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 9).padding(.vertical, 5)
-                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.06)))
-                        }.buttonStyle(FPress())
-                    }
-                }
-            }
-            if n.title.isEmpty && n.clips.isEmpty {
-                Text("Diz «\(AgentName.value)» ou ⌥J").font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.45))
             }
         }
-        .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 14)
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 14)
         .frame(width: 400)
+    }
+
+    func notchKpi(title: String, value: String, accent: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Text(value).font(.system(size: 16, weight: .semibold)).monospacedDigit().foregroundColor(accent)
+                Text(title.uppercased()).font(.system(size: 8.5, weight: .bold)).kerning(1.0).foregroundColor(.white.opacity(0.42))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.white.opacity(0.06))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.white.opacity(0.09), lineWidth: 0.7))
+            )
+        }
+        .buttonStyle(FPress())
     }
 
     static func day(_ d: Date) -> String {
@@ -322,13 +379,34 @@ final class FarolNotch {
     }
 
     /// O tempo do Hub (Open-Meteo, guardado lá 30 min).
+    func openHub(_ page: String) {
+        n.open = false
+        (NSApp.delegate as? AppDelegate)?.openHub(page)
+    }
+
     func readWeather() {
         Farol.shared.call("api/farol/notch", nil, timeout: 12) { j in
-            guard let j, let t = FCard.int(j["t"]) else { return }
-            self.n.temp = t
-            self.n.code = FCard.int(j["code"]) ?? 0
+            guard let j else { self.n.hubOnline = false; return }
+            self.n.hubOnline = (j["hub_online"] as? Bool) ?? true
+            if let p = j["place"] as? String, !p.isEmpty { self.n.place = p }
+            if let d = j["desc"] as? String { self.n.weatherDesc = d }
+            if let t = FCard.int(j["t"]) {
+                self.n.temp = t
+                self.n.code = FCard.int(j["code"]) ?? 0
+            }
             self.n.hours = (j["hours"] as? [[String: Any]] ?? []).prefix(6).map {
                 FHour(h: $0["h"] as? String ?? "", t: FCard.int($0["t"]) ?? 0, code: FCard.int($0["code"]) ?? 0)
+            }
+            if let tm = j["team"] as? [[String: Any]] {
+                self.n.team = tm.compactMap { row in
+                    guard let name = row["name"] as? String, !name.isEmpty else { return nil }
+                    return FNotchPerson(name: name, online: (row["online"] as? Bool) ?? false)
+                }
+            }
+            if let pulse = j["pulse"] as? [String: Any] {
+                self.n.crmCount = FCard.int(pulse["crm"]) ?? 0
+                self.n.tasksCount = FCard.int(pulse["tasks"]) ?? 0
+                self.n.blockedCount = FCard.int(pulse["blocked"]) ?? 0
             }
         }
     }

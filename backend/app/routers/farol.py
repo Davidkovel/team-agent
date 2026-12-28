@@ -1802,9 +1802,17 @@ async def gaveta(request: Request, name: str, user: User = Depends(current_user)
 _hours: dict = {}
 
 
+_WMO_PT = {
+    0: "Céu limpo", 1: "Quase limpo", 2: "Pouco nublado", 3: "Nublado",
+    45: "Nevoeiro", 48: "Nevoeiro", 51: "Chuvisco fraco", 53: "Chuvisco", 55: "Chuvisco forte",
+    61: "Chuva fraca", 63: "Chuva", 65: "Chuva forte", 71: "Neve fraca", 73: "Neve", 75: "Neve forte",
+    80: "Aguaceiros", 81: "Aguaceiros", 82: "Aguaceiros fortes", 95: "Trovoada", 96: "Trovoada", 99: "Trovoada",
+}
+
+
 @router.get("/farol/notch")
-async def notch(user: User = Depends(current_user)):
-    """O tempo para o entalhe do Mac: agora e as próximas horas (Open-Meteo, sem chave; guardado 30 min)."""
+async def notch(user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
+    """Mini dashboard do entalhe: tempo real de Benedita, Alcobaça (cache 30 min) + equipa online + pulso real do negócio."""
     hit = _hours.get("x")
     if not hit or time.time() - hit[0] > 1800:
         async with httpx.AsyncClient(timeout=8) as client:
@@ -1812,11 +1820,41 @@ async def notch(user: User = Depends(current_user)):
             f = (await client.get("https://api.open-meteo.com/v1/forecast", params={
                 "latitude": lat, "longitude": lon, "current": "temperature_2m,weather_code", "timezone": "auto",
                 "hourly": "temperature_2m,weather_code", "forecast_hours": 7})).json()
-        hours = [{"h": t[11:13], "t": round(v), "code": c} for t, v, c in
+        code = int(f["current"]["weather_code"])
+        hours = [{"h": t[11:13], "t": round(v), "code": int(c)} for t, v, c in
                  zip(f["hourly"]["time"], f["hourly"]["temperature_2m"], f["hourly"]["weather_code"])][1:7]
-        hit = _hours["x"] = (time.time(), {"place": place, "t": round(f["current"]["temperature_2m"]),
-                                          "code": f["current"]["weather_code"], "hours": hours})
-    return hit[1]
+        hit = _hours["x"] = (time.time(), {
+            "place": place or "Benedita, Alcobaça",
+            "t": round(f["current"]["temperature_2m"]),
+            "code": code,
+            "desc": _WMO_PT.get(code, "Tempo variável"),
+            "hours": hours,
+        })
+    team_list = []
+    pulse_data = {"crm": 0, "tasks": 0, "blocked": 0}
+    try:
+        from ..services import team_view
+        people = await team_view(db, user)
+        for p in people:
+            nm = p.get("display_name") or p.get("user") or ""
+            st = str(p.get("status") or "").upper()
+            online = st not in ("", "OFFLINE") or bool(p.get("online"))
+            team_list.append({"name": nm, "online": online})
+    except Exception:
+        pass
+    try:
+        state = await company(db, user)
+        pulse_data["tasks"] = len(state["tasks"])
+        pulse_data["blocked"] = len(state["blocked"])
+    except Exception:
+        pass
+    try:
+        from .. import crm as CRM
+        b = await asyncio.to_thread(CRM.board)
+        pulse_data["crm"] = int((b.get("resumo") or {}).get("abertos") or 0)
+    except Exception:
+        pass
+    return {**hit[1], "hub_online": True, "team": team_list, "pulse": pulse_data}
 
 
 @router.post("/farol/warm")

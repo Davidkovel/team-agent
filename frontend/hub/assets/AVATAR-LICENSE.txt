@@ -1,0 +1,14 @@
+Model: Seed-san (farol-avatar.vrm)
+Source: https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san
+Author: VRM Consortium / VirtualCast
+License: CC0 1.0 Universal (Public Domain Dedication)
+URL: https://creativecommons.org/publicdomain/zero/1.0/
+
+Libraries bundled locally in frontend/hub/vendor/vrm/:
+- Three.js (MIT License) - https://github.com/mrdoob/three.js
+- @pixiv/three-vrm (MIT License) - https://github.com/pixiv/three-vrm
+
+Voice/Avatar architecture inspired by:
+- moeru-ai/airi (MIT License) - https://github.com/moeru-ai/airi
+- Open-LLM-VTuber (MIT License) - https://github.com/Open-LLM-VTuber/Open-LLM-VTuber
+- OpenJarvis (Apache-2.0) - https://github.com/open-jarvis/OpenJarvis

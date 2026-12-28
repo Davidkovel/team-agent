@@ -25,7 +25,7 @@ from urllib.parse import quote_plus
 import httpx
 from sqlalchemy import func, select
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import farol as F
@@ -1729,6 +1729,11 @@ async def ask(body: dict = Body(...), user: User = Depends(current_user), db: As
             LAST.pop(user.id, None)
     out.setdefault("listen", False)
     out.setdefault("actions", [])
+    if out.get("say") and not out.get("parts"):
+        _parts = F.split_sentences(str(out["say"]))
+        if _parts:
+            out["parts"] = _parts
+            F.voice_soon(_parts[0])
     out["stay"] = F.stay(text, out, here)   # keep listening for the next order, unless a video, music or a call now plays
     out["ms"] = round((time.monotonic() - started) * 1000)
     out["device"] = device
@@ -2203,6 +2208,10 @@ async def forget(user: User = Depends(current_user)):
 async def get_morning_briefing(speak: int = 0, user: User = Depends(current_user), db: AsyncSession = Depends(get_db)):
     await _owner(user)
     b = await OJ.build_briefing(user, db)
+    parts = F.split_sentences(b.get("spoken") or "")
+    if parts:
+        F.voice_soon(parts[0])
+        b["parts"] = parts
     if speak:
         QUEUE.append({"type": "briefing", "text": b["spoken"], "card": b["card"], "at": time.time()})
         del QUEUE[:-20]
@@ -2276,3 +2285,17 @@ async def farol_google_callback(request: Request, code: str = "", state: str = "
 async def farol_google_disconnect(user: User = Depends(current_user)):
     await _owner(user)
     return OJ.google_disconnect()
+
+@router.post("/farol/voice/stream")
+async def speak_stream(body: dict = Body(...), user: User = Depends(current_user)):
+    """Streaming MP3 da voz do Duarte/Raquel: entrega o primeiro chunk de áudio sem esperar pelo texto todo."""
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "Texto vazio.")
+    v_name = str(body.get("voice") or "").strip() or None
+    v_rate = str(body.get("rate") or "").strip() or None
+    return StreamingResponse(
+        F.voice_stream(text, voice_name=v_name, rate=v_rate),
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "no-store", "X-Farol-Stream": "1"},
+    )

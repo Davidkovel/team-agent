@@ -1292,23 +1292,22 @@ async def _make(text: str, cached: Path, v_name: str, v_rate: str, use_eleven: b
         import edge_tts
     except ImportError:
         return None
-    audio = b""
-    try:
-        audio = await asyncio.wait_for(_speak_line(text, v_name, v_rate), 8)
-    except Exception:
-        audio = b""
-    if not audio:
-        buf = bytearray()
+    buf = bytearray()
 
-        async def fetch():
-            async for chunk in edge_tts.Communicate(text, v_name, rate=v_rate, pitch=VOICE_PITCH).stream():
-                if chunk["type"] == "audio":
-                    buf.extend(chunk["data"])
+    async def fetch():
+        async for chunk in edge_tts.Communicate(text, v_name, rate=v_rate, pitch=VOICE_PITCH).stream():
+            if chunk["type"] == "audio":
+                buf.extend(chunk["data"])
+    try:
+        await asyncio.wait_for(fetch(), 10)
+    except Exception:
         try:
-            await asyncio.wait_for(fetch(), 12)
+            audio = await asyncio.wait_for(_speak_line(text, v_name, v_rate), 3)
+            if audio:
+                buf.extend(audio)
         except Exception:
             return None
-        audio = bytes(buf)
+    audio = bytes(buf)
     if not audio:
         return None
     VOICES.mkdir(parents=True, exist_ok=True)
@@ -1681,3 +1680,57 @@ def briefing(name: str, hour: int, tasks: list[str], plans: list[tuple], session
         out.append("Não tens tarefas abertas.")
     out.append("Em que pegamos?")
     return " ".join(out)
+
+def split_sentences(text: str) -> list[str]:
+    """Parte a resposta em frases curtas para o Duarte começar a falar logo na primeira frase."""
+    clean = spoken(text)[:1500]
+    if not clean:
+        return []
+    raw = [p.strip() for p in re.split(r"(?<=[.!?])\s+", clean) if p.strip()]
+    out: list[str] = []
+    for p in raw:
+        if out and len(out[-1]) < 42 and len(out[-1]) + len(p) < 150:
+            out[-1] = out[-1] + " " + p
+        else:
+            out.append(p)
+    return out or [clean]
+
+
+async def voice_stream(text: str, voice_name: str | None = None, rate: str | None = None):
+    """Gera chunks MP3 em streaming assim que o primeiro frame chega do Duarte (baixa latência)."""
+    text = spoken(text)[:1500]
+    if not text:
+        return
+    v_name = _valid_voice(voice_name) if voice_name else chosen_voice()
+    v_rate = _valid_rate(rate) if rate else chosen_rate()
+    use_eleven = bool(eleven_key()) and not voice_name and not rate
+    who = "eleven:" + ":".join(eleven_choice()) if use_eleven else f"{v_name}|{v_rate}|{VOICE_PITCH}"
+    key = hashlib.sha1(f"{who}|{text}".encode()).hexdigest()[:24]
+    if key in _MEM_VOICE:
+        _MEM_VOICE.move_to_end(key)
+        yield _MEM_VOICE[key]
+        return
+    cached = VOICES / f"{key}.mp3"
+    if cached.exists():
+        data = cached.read_bytes()
+        if data:
+            _mem_put(key, data)
+            yield data
+            return
+    if use_eleven:
+        data = await voice(text, voice_name=voice_name, rate=rate)
+        if data:
+            yield data
+        return
+    import edge_tts
+    buf = bytearray()
+    async for chunk in edge_tts.Communicate(text, v_name, rate=v_rate, pitch=VOICE_PITCH).stream():
+        if chunk["type"] == "audio" and chunk.get("data"):
+            d = chunk["data"]
+            buf.extend(d)
+            yield d
+    if buf:
+        data = bytes(buf)
+        VOICES.mkdir(parents=True, exist_ok=True)
+        cached.write_bytes(data)
+        _mem_put(key, data)

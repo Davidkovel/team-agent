@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Farol</title>
 <link rel="icon" type="image/png" href="../favicon.png">
+<script type="importmap">
+{
+  "imports": {
+    "three": "/hub/vendor/vrm/three.module.min.js",
+    "three/addons/": "/hub/vendor/vrm/",
+    "@pixiv/three-vrm": "/hub/vendor/vrm/three-vrm.module.min.js"
+  }
+}
+</script>
 <!--
   O painel do Farol (19 dez, Marco: «a mini dashboard que aparece quando clicas na parte de cima do Mac... funcional,
   com a cor do nosso widget... não é pessoal, é empresarial: as nossas empresas e os três»). Abre do entalhe
@@ -67,6 +76,14 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 .oj-appr { border: 1px solid rgba(245,84,60,.38); background: rgba(245,84,60,.07); border-radius: 10px; padding: 11px 13px; margin-bottom: 8px; }
 .oj-appr-tag { display: inline-block; font: 700 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #ff8a73; margin-bottom: 4px; }
 .oj-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid var(--line); margin-top: 10px; font-size: 12.5px; }
+.av-wrap { position: relative; height: 158px; margin: 2px 4px 10px; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 34%, #122430 0%, #090c11 76%); border: 1px solid rgba(36,201,209,.24); flex: none; }
+.av-stage { width: 100%; height: 100%; }
+.av-bar { position: absolute; left: 7px; right: 7px; bottom: 6px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
+.av-pill { pointer-events: auto; font: 600 9.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 3px 7px; border-radius: 999px; background: rgba(8,12,16,.76); border: 1px solid rgba(36,201,209,.32); color: #9be7eb; }
+.av-pill.thinking { border-color: rgba(245,84,60,.65); color: #ff9c87; }
+.av-pill.speaking { border-color: rgba(110,231,255,.7); color: #dffbff; }
+.av-cam { pointer-events: auto; font: 600 9.5px var(--ui); padding: 3px 7px; border-radius: 999px; background: rgba(8,12,16,.76); border: 1px solid var(--line2); color: var(--muted); cursor: pointer; }
+.av-cam.on { border-color: var(--green); color: var(--green); }
 .me b { display: block; font: 700 14px var(--disp); letter-spacing: .02em; }
 .me small { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; }
 .me small i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 6px var(--green); }
@@ -228,6 +245,13 @@ select { background: var(--p3); color: var(--text); border: 1px solid var(--line
   <aside class="side">
     <div class="me"><div class="orb"></div><div><b id="nm">Farol</b><small><i></i><span id="say-name">Diz «Farol»</span></small>
       <div class="lvl" id="lvl">AMG <span><i style="width:0"></i></span></div></div></div>
+    <div class="av-wrap" id="av-wrap">
+      <div class="av-stage" id="farol-avatar-stage"></div>
+      <div class="av-bar">
+        <span class="av-pill" id="av-state">Idle</span>
+        <button class="av-cam" id="av-cam-btn" title="Espelho facial por câmara (opcional, desligado por omissão)">Câmara Off</button>
+      </div>
+    </div>
     <nav id="nav"></nav>
     <div class="gap"></div>
   </aside>
@@ -316,37 +340,68 @@ function stopVoice() {
   if (curAudio) { try { curAudio.pause(); curAudio.src = ""; } catch {} curAudio = null; }
   if (curSpeakBtn) { curSpeakBtn.classList.remove("playing"); curSpeakBtn = null; }
 }
+let speakSeq = 0;
+function _splitSentences(text) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  const raw = clean.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  for (const s of raw) {
+    if (out.length && out[out.length - 1].length < 40 && out[out.length - 1].length + s.length < 150) out[out.length - 1] += " " + s;
+    else out.push(s);
+  }
+  return out.length ? out : [clean];
+}
 async function speakText(text, btn, opts = {}) {
   if (!text) return;
   if (curSpeakBtn && curSpeakBtn === btn) { stopVoice(); return; }
   stopVoice();
+  const mySeq = ++speakSeq;
   const prev = btn ? btn.textContent : "";
   if (btn) { btn.classList.add("playing"); btn.textContent = "A gerar…"; curSpeakBtn = btn; }
+  setOrbState("thinking");
   const t0 = performance.now();
   try {
     if (!token) { const ar = await fetch("/api/auth/auto", { method: "POST" }).catch(() => null); if (ar?.ok) { token = (await ar.json()).token; sessionStorage.setItem("token", token); } }
-    const r = await fetch("/api/farol/voice", {
+    const parts = Array.isArray(opts.parts) && opts.parts.length ? opts.parts : _splitSentences(text);
+    const fetchPiece = (piece) => fetch("/api/farol/voice/stream", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
-      body: JSON.stringify({ text, ...opts }),
-    });
-    if (!r.ok) throw new Error("Sem voz agora (" + r.status + ")");
-    const ms = Math.round(performance.now() - t0);
-    const srvMs = r.headers.get("X-Voice-Ms");
-    const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    const a = new Audio(url);
-    curAudio = a;
-    if (btn) btn.textContent = "A falar · " + (srvMs || ms) + " ms";
-    a.onended = a.onerror = () => { URL.revokeObjectURL(url); if (btn) { btn.textContent = prev || "Ouvir"; btn.classList.remove("playing"); } if (curAudio === a) { curAudio = null; curSpeakBtn = null; } };
-    await a.play();
+      body: JSON.stringify({ text: piece, voice: opts.voice, rate: opts.rate }),
+    }).then(async (r) => { if (!r.ok) throw new Error("Sem voz agora (" + r.status + ")"); return await r.blob(); });
+
+    // Pipeline: começa a gerar a 1ª frase já e pré-carrega a 2ª em paralelo
+    const jobs = parts.map((p, i) => (i < 2 ? fetchPiece(p) : null));
+    for (let i = 0; i < parts.length; i++) {
+      if (speakSeq !== mySeq) break;
+      if (!jobs[i]) jobs[i] = fetchPiece(parts[i]);
+      if (i + 1 < parts.length && !jobs[i + 1]) jobs[i + 1] = fetchPiece(parts[i + 1]);
+      const blob = await jobs[i];
+      if (speakSeq !== mySeq) break;
+      const url = URL.createObjectURL(blob);
+      const a = new Audio(url);
+      a.crossOrigin = "anonymous";
+      curAudio = a;
+      if (window.__farolAvatar) window.__farolAvatar.attachAudioElement(a);
+      setOrbState("speaking");
+      if (i === 0 && btn) btn.textContent = "A falar · " + Math.round(performance.now() - t0) + " ms";
+      await new Promise((resolve) => {
+        a.onended = a.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+        a.play().catch(resolve);
+      });
+    }
+    if (speakSeq === mySeq) {
+      if (btn) { btn.textContent = prev || "Ouvir"; btn.classList.remove("playing"); }
+      curAudio = null; curSpeakBtn = null;
+      setOrbState(OJ_APPR.length ? "working" : "idle");
+    }
   } catch (e) {
     if (btn) { btn.textContent = prev || "Ouvir"; btn.classList.remove("playing"); }
     curAudio = null; curSpeakBtn = null;
+    setOrbState("idle");
     toast(e.message || "Não consegui reproduzir a voz");
   }
 }
-
 const STATE = { working: ["a trabalhar", "var(--green)"], question: ["à tua espera", "var(--amber)"], permission: ["precisa de ti", "var(--amber)"],
   idle: ["parada", "var(--faint)"], failed: ["falhou", "var(--red)"], done: ["acabou", "var(--blue)"] };
 const st = (k) => STATE[k] || [k || "—", "var(--faint)"];
@@ -920,9 +975,19 @@ window.farolPanel = { show(p) {
 } };
 let OJ_BRIEF = null, OJ_APPR = [], OJ_SCHED = null, OJ_GOOGLE = null;
 function setOrbState(state) {
-  const o = document.querySelector(".me .orb"); if (!o) return;
-  o.classList.toggle("working", state === "working");
-  o.classList.toggle("speaking", state === "speaking");
+  const norm = state === "working" ? "thinking" : (state || "idle");
+  const o = document.querySelector(".me .orb");
+  if (o) {
+    o.classList.toggle("working", norm === "thinking");
+    o.classList.toggle("speaking", norm === "speaking");
+  }
+  if (window.__farolAvatar) window.__farolAvatar.setState(norm);
+  const pill = $("av-state");
+  if (pill) {
+    const labels = { idle: "Idle", listening: "A ouvir", thinking: "A pensar", speaking: "A falar" };
+    pill.textContent = labels[norm] || norm;
+    pill.className = "av-pill " + norm;
+  }
 }
 function renderOpenJarvisBoxes() {
   const ab = $("oj-approvals-box");
@@ -1027,6 +1092,22 @@ async function connectGoogleUI() {
   } catch (er) { toast(er.message); }
 }
 load();
+</script>
+<script type="module">
+import { FarolAvatar } from "/hub/farol-avatar.js";
+const stage = document.getElementById("farol-avatar-stage");
+if (stage) {
+  const av = new FarolAvatar(stage, { maxFps: 36 });
+  window.__farolAvatar = av;
+  const camBtn = document.getElementById("av-cam-btn");
+  if (camBtn) {
+    camBtn.addEventListener("click", async () => {
+      const r = await av.setCameraMirror(!av.cameraMirror);
+      camBtn.textContent = r.enabled ? "Câmara On" : "Câmara Off";
+      camBtn.classList.toggle("on", !!r.enabled);
+    });
+  }
+}
 </script>
 </body>
 </html>

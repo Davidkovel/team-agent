@@ -186,6 +186,7 @@ final class FLight: ObservableObject {
     @Published var energy: CGFloat = 0     // 0…1, sobe logo e desce devagar
     @Published var pitch: CGFloat = 0.4    // 0 = grave (~85 Hz) … 1 = agudo (~350 Hz)
     @Published var speaking = false
+    @Published var preparing = false   // a resposta já chegou, a voz ainda vem a caminho
     @Published var visible = false         // a pílula está à vista (escondida não desenha nada)
     @Published var working = false         // ação em execução ou aprovação pendente (anel vermelho/âmbar)
 }
@@ -414,7 +415,7 @@ struct FPill: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            FIcon()
+            FEye(size: 30)
             if m.inCall { FCallTime(start: m.callStart) }
             switch m.phase {
             case .listening:
@@ -608,7 +609,7 @@ struct FCallCapsule: View {
                 .padding(.horizontal, 18)
             }
             HStack(spacing: 12) {
-                FOrbMini(light: m.light, phase: m.phase, muted: m.muted)
+                FEye(size: 40)
                 VStack(alignment: .leading, spacing: 3) {
                     if !island {
                         HStack(spacing: 8) {
@@ -703,6 +704,7 @@ struct FCardView: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 8) {
                 FAppIcon(symbol: appIcon)
+                FEye(size: 24)
                 Text(header).font(.system(size: 15.5, weight: .bold)).foregroundColor(FC.text).lineLimit(1)
                 Spacer(minLength: 8)
                 status.font(.system(size: 12.5, weight: .semibold))
@@ -2008,14 +2010,35 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     /// (neural, pt-PT) que o Hub prepara (POST api/farol/voice); se o Hub não a tiver em 7 s, fala a voz do Mac.
     /// `parts`: a resposta em frases (o Hub manda a primeira à parte): a primeira começa a tocar enquanto as outras
     /// ainda se fazem. Com o microfone aberto, toca pelo motor dele (o eco sai do que ouve e ele pode falar por cima).
+    static func splitSentences(_ text: String) -> [String] {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count > 65 else { return clean.isEmpty ? [] : [clean] }
+        var out: [String] = []
+        var cur = ""
+        for ch in clean {
+            cur.append(ch)
+            if (ch == "." || ch == "!" || ch == "?") && cur.count >= 38 {
+                out.append(cur.trimmingCharacters(in: .whitespacesAndNewlines))
+                cur = ""
+            }
+        }
+        let tail = cur.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty {
+            if let last = out.last, tail.count < 28 { out[out.count - 1] = last + " " + tail }
+            else { out.append(tail) }
+        }
+        return out.isEmpty ? [clean] : out
+    }
+
     func speak(_ text: String, parts: [String] = [], thenListen: Bool) {
         shutUp()
         listenAfter = thenListen
         guard !text.isEmpty else { afterSpeech(); return }
         talking = true
+        m.light.preparing = true
         duck()
         talkText = text
-        pieces = parts.count > 1 ? parts : [text]
+        pieces = parts.count > 1 ? parts : Self.splitSentences(text)
         got = [:]
         failed = []
         nextPiece = 0
@@ -2085,12 +2108,18 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         u.voice = bestVoice
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
         voice.speak(u)
-        // a voz do Mac não dá o volume: a luz respira como se falasse
+        // a voz do Mac não dá o volume: a luz bate a cada palavra que ela diz (willSpeakRange)
         m.light.speaking = true
         mouthTimer?.invalidate()
-        mouthTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] t in
-            guard let self, self.voice.isSpeaking else { t.invalidate(); return }
-            self.wave(Float.random(in: 0.01...0.06))
+    }
+
+    func speechSynthesizer(_ s: AVSpeechSynthesizer, willSpeakRangeOfSpeechString r: NSRange, utterance u: AVSpeechUtterance) {
+        DispatchQueue.main.async {
+            guard self.talking else { return }
+            self.wave(0.07)
+            for i in 1...4 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.045 * Double(i)) { if self.talking { self.wave(0.004) } }
+            }
         }
     }
 
@@ -2104,6 +2133,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         voice.stopSpeaking(at: .immediate)
         talking = false
         m.light.speaking = false
+        m.light.preparing = false
         unduck()
     }
 
@@ -2180,6 +2210,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     }
 
     func afterSpeech() {
+        m.light.preparing = false
         m.light.speaking = false
         unduck()
         guard isOpen, m.phase == .answer else { return }
@@ -2382,7 +2413,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
                 self.m.card = FCard(res["card"] as? [String: Any])
                 self.m.say = spoken
                 self.m.phase = .answer
-                self.speak(Farol.plain(spoken), thenListen: false)
+                self.speak(Farol.plain(spoken), parts: res["parts"] as? [String] ?? [], thenListen: false)
             }
         }
     }

@@ -133,6 +133,7 @@ final class FarolWake {
         if let request {
             request.append(buf)
             if voice { lastVoice = Date() }
+            if named { DispatchQueue.main.async { if self.capturing { Farol.shared.wave(rms) } } }
             let now = Date()
             if named {
                 // 16 Dez, David: «às vezes quero dizer alguma coisa e ele pára de me ouvir a meio», e depois «que responda

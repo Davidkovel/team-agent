@@ -89,7 +89,9 @@ struct FNotchView: View {
     // fechado: o orbe à esquerda e a música à direita (com entalhe, o meio fica atrás dele)
     var closed: some View {
         HStack(spacing: 8) {
-            FOrbMini(light: light, phase: Farol.shared.m.phase, muted: Farol.shared.m.muted, idle: !Farol.shared.m.inCall && !light.speaking && !light.working && Farol.shared.m.phase != .thinking).scaleEffect(0.42).frame(width: 22, height: 22)
+            // o olho do Farol: clicar chama-o (passar o rato no resto do entalhe abre-o)
+            Button { FarolNotch.shared.talk() } label: { FEye(size: 22, log: true).contentShape(Rectangle()) }
+                .buttonStyle(.plain).help("Chamar o Farol")
             if n.notchWidth > 0 {
                 Spacer(minLength: 0)
             } else if n.playing {
@@ -355,7 +357,9 @@ final class FarolNotch {
         let inside = box.contains(NSEvent.mouseLocation)
         p.ignoresMouseEvents = !inside
         if Date() < peekUntil { return }
-        if inside { leftAt = nil; if !n.open { n.open = true; readMusic() } }
+        // em cima do olho (os primeiros 40 pt) não abre, para se poder clicar nele
+        let onEye = !n.open && NSEvent.mouseLocation.x < box.minX + 6 + 40
+        if inside { leftAt = nil; if !n.open && !onEye { n.open = true; readMusic() } }
         else if n.open {
             if leftAt == nil { leftAt = Date() }
             if let l = leftAt, Date().timeIntervalSince(l) > 0.35 { n.open = false; leftAt = nil }

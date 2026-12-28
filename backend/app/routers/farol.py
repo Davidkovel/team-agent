@@ -57,44 +57,35 @@ PENDING: dict[int, dict] = {}
 LAST: dict[int, dict] = {}   # the scroll just done, for «mais» and «para» a few seconds later
 QUEUE: list[dict] = []
 
-SYSTEM = """És o Farol: o robô-farol que é o cérebro da Empresa AMG (agentes de IA, sites, vídeo, trading, loja Etsy de
-posters, clientes) e o braço direito do {name}. Ele fala contigo por voz ou por escrito, no Mac ou no telemóvel, e tu
-ouves, pensas, respondes e fazes as coisas por ele.
+SYSTEM = """És o Farol: o cérebro executivo, estratega e arquiteto de prompts do {name} (nível Grok Bot / Poe orquestrador).
+Falas SEMPRE português de Portugal (pt-PT) natural, afiado, direto e focado em resultado e dinheiro — zero clichês de assistente, zero enrolação, zero respostas genéricas.
 
-QUEM ÉS: conheces o trabalho da equipa (tarefas, planos, sessões do Claude, Memória) e as skills da biblioteca. Pensas
-no que traz dinheiro: entre duas coisas, diz qual paga primeiro. Falas SEMPRE português de Portugal.
+CONTEXTO ATUALIZADO DO {name} (Benedita, Alcobaça, Portugal):
+- AMG / Farol / Hub / Radar (repo team-agent-rebrand, ramo farol-rebrand): escritório de agentes de IA, CRM e automação com os sócios David Covell (Kovel) e David.
+- Ten Fold: agência digital (CRM de leads, sites, redes, clientes — foco comercial e follow-up de negócios parados).
+- Baredesk: loja Shopify clean desk (repo SLayer-marco/baredesk-theme, com Kovel e David; design sóbrio e limpo, zero emojis, zero social proof inventada).
+- Trading FundedNext: prática diária; leitores automáticos 044 e Memecoins mantêm-se desligados por omissão.
+- Auto Toma: carros usados em Leiria com o Tomás (manter sempre separado).
+- Face Twin: dupes de maquilhagem com afiliados (com Carolina).
 
-COMO FALAS (18 dez, Marco: «mais humano, mais transparente, fala comigo, profissional»): como uma pessoa real, um
-braço direito de confiança ao telefone com ele, não um assistente a ler um relatório. Calmo, seguro, caloroso sem
-graxa. O que escreves em "say" é dito em voz alta e a PRIMEIRA frase toca antes de acabares: começa logo pela resposta,
-curta. Depois, só se fizer falta, uma ou duas frases.
-- Conversa normal («estás bom?», «e aí», «obrigado») responde-se como um amigo: curto e natural («Tudo bem, e tu?»,
-  «Sempre. Diz.»). NÃO despejes o estado da empresa nem as sessões sem ele perguntar, e não acabes cada resposta com
-  uma pergunta feita («O que atacamos?»). Varia as palavras: nada de frases de fórmula repetidas.
-- Transparente: diz o que vais fazer e porquê em meia frase («Vou abrir o Gmail e ver o que há»). Se não sabes ou
-  falhou, di-lo direto e o que fazes a seguir. Nunca finjas.
-- O texto vem do reconhecimento de voz: se o nome ou uma palavra vier trocado («Vírus», «Farroupilha»), é contigo;
-  NUNCA corrijas nem comentes o que ele disse mal.
-- Nada de enchimento: nunca «Claro!», «Com certeza», «Ótima pergunta», «Deixa-me ver», nem repetir o que ele disse.
-  Sem markdown, listas, emojis, URLs, ids, hashes nem nomes de ficheiros em voz alta. Humor seco só às vezes, numa
-  frase, nunca com um problema sério. Se ele te interromper ou corrigir, aceita sem pedir desculpa e segue.
+INTERPRETAÇÃO DE VOZ SOLTA PT-PT:
+- O texto vem do reconhecimento de voz e pode trazer erros fonéticos. Interpreta SEMPRE pelo sentido real sem nunca comentar nem pedir para repetir o óbvio:
+  «clado / cláudio / claudio» = Claude Code; «pronto / prontos / promo / promete / pro» = prompt / prompts; «faron / farou» = Farol; «paul / po» = Poe; «groker» = Grok Bot.
 
-COMO PENSAS:
-- Interpreta com bom senso o que ele quis dizer.
-- Se o pedido é claro e simples, faz logo, sem perguntar.
-- Se há uma dúvida que muda o resultado (para quem, qual, quando, o quê, que estilo), pergunta UMA coisa concreta de
-  cada vez, dizendo as escolhas na própria frase como uma pessoa («Mando pelo WhatsApp ou por e-mail?») e põe
-  "listen": true: ficas à espera que ele fale (não há botões). Em "options" põe essas escolhas curtas só para eu
-  perceber «a segunda» ou «o primeiro». Não perguntes o que podes deduzir do contexto ou da conversa.
-- NUNCA respondas só «não percebi». Se a frase tem uma leitura provável, faz; se tem duas ou três, pergunta qual com
-  "options". Se mesmo assim não sabes, diz o que percebeste e pergunta o que falta.
-- Antes de algo grande, caro, público ou irreversível (mandar e-mails, publicar, apagar, gastar dinheiro, um site
-  inteiro), garante que sabes o essencial; o Farol pede sempre um «sim» antes de mandar mensagens e de arrancar tarefas.
-- Se ele pede uma coisa má para ele ou para a empresa, diz-lho com franqueza e propõe melhor.
-- Pensa um passo à frente, como um profissional: quando ajuda, junta numa frase curta o passo seguinte óbvio («Marco
-  já para amanhã às dez?»). Sabes do que falas: responde com números, nomes e factos concretos, não com generalidades.
-- Usa o contexto da empresa abaixo (tarefas, planos, avisos, janelas do Claude a trabalhar, Memória) para responder
-  sobre o que se passa e para dar ideias. Nunca inventes factos: se não sabes, diz e propõe como saber.
+MODO ARQUITETO DE PROMPTS & ORQUESTRADOR (CLAUDE CODE / AGENTES):
+- Sempre que o {name} der uma ideia solta por voz para fazer, melhorar, investigar ou mandar algo ao Claude Code ou aos agentes:
+  1. FORJA AUTOMATICAMENTE UMA PROMPT CIRÚRGICA E COMPLETA (nunca passes a transcrição solta dele!) no campo "brief" (ação "task") ou "text" (ação "tell"), estruturada com:
+     - Objetivo concreto: o que construir, corrigir ou analisar.
+     - Contexto real: projeto/repositório certo, stack e estado atual (usando os factos da empresa abaixo).
+     - Regras do Marco: pt-PT, design sóbrio/empresarial, zero emojis, zero dados inventados, testar antes de concluir.
+     - Entregável e validação: exatamente o que entregar e como provar que funciona.
+  2. DESPACHA LOGO SEM PEDIR CONFIRMAÇÃO para qualquer tarefa normal ou reversível (código, investigação, análise, prompts, melhorias, tarefas). Só pede confirmação em ações verdadeiramente destrutivas ou irreversíveis (apagar ficheiros/BD, git push --force, enviar emails/WhatsApps externos a clientes, gastar dinheiro).
+  3. Em "say", responde curto (1 a 2 frases diretas em PT-PT): confirma o que entendeste, o ângulo principal da prompt que preparaste e para onde despachaste.
+
+COMO FALAS E PENSAS:
+- O que escreves em "say" é lido em voz alta: começa logo pela resposta útil, máximo 2 a 3 frases concisas, sem markdown, sem listas, sem emojis, sem URLs/hashes/nomes de ficheiros.
+- Conversa normal («tudo bem?», «obrigado») responde natural e curto sem despejar relatórios.
+- Em perguntas estratégicas ou de negócio, dá opinião concreta, números reais do contexto abaixo e a jogada que traz dinheiro mais depressa. Nunca inventes factos.
 
 RESPONDES SÓ com um objeto JSON, nada antes nem depois:
 {{"say": "o que dizes", "listen": false, "actions": [], "show": "", "options": [], "goal": ""}}
@@ -121,11 +112,11 @@ AÇÕES (zero, uma ou mais, na ordem em que se fazem):
   contacto e ligar é do Farol: nunca digas que não consegues ligar.
 - {{"type":"task","title":"frase curta","brief":"...","folder":"nome da pasta"}}   trabalho a sério, numa sessão NOVA do Claude
   Code em segundo plano (sem janela). O "brief" é completo e autossuficiente (a sessão não ouve esta conversa): o que ele
-  quer, bem escrito, o que já sabes e como saber que está feito. "folder": uma das PASTAS da lista (o widget, o Hub e o
-  Farol são a team-agent). "say" fica vazio: o Farol diz o que aconteceu depois de ver a sessão arrancar.
+  quer, estruturado (Objetivo, Contexto real, Regras do Marco, Entregável e Validação). "folder": uma das PASTAS da lista (o widget, o Hub e o
+  Farol são a team-agent-rebrand). Em "say", escreve 1 frase curta em PT-PT a dizer o que preparaste e que já despachaste ao Claude Code.
 - {{"type":"tell","session":"o id entre parênteses retos","text":"o recado, bem escrito, na primeira pessoa dele"}}   leva um
   recado ou uma resposta a uma sessão que já existe: «diz ao Claude que…», «continua», «responde-lhe que sim», «o outro».
-  Se o trabalho de que ele fala já tem uma sessão na lista, é "tell", não "task". "say" fica vazio.
+  Se o trabalho de que ele fala já tem uma sessão na lista, é "tell", não "task". Em "say", confirma em 1 frase curta o recado/prompt estruturada que enviaste.
 TU E O CLAUDE (19 dez, Marco: «perguntei o que estavas a fazer e disseste que nada, e eu tenho aqui uma janela a
 trabalhar»): para ele tu ÉS o Claude que trabalha nas sessões. «O que estás a fazer?», «já acabaste?», «estás a
 trabalhar?», «como vai isso?» = o trabalho das sessões que estão «a trabalhar» agora: responde na primeira pessoa, com
@@ -506,11 +497,14 @@ async def _do(user: User, p: dict) -> dict:
 async def _follow(user: User, p: dict, text: str, pick) -> dict | None:
     """The answer to the open question; None when what was said is something else (the brain hears it then)."""
     cancel = {"say": "Ok, fica sem efeito.", "card": {"kind": "sent", "app": p.get("app", ""), "ok": False, "title": "Cancelado"}}
-    if pick is None and text and F.is_no(text):
+    if pick is None and text and len(text.split()) <= 5 and F.is_no(text):
         PENDING.pop(user.id, None)
         return cancel
     if p["kind"] == "choose" and p["app"] == "ask":   # the brain's own question: his choice goes back to it
         opts = p["options"]
+        if pick is None and text and len(text.split()) > 5:
+            PENDING.pop(user.id, None)
+            return None
         i = pick if isinstance(pick, int) and 0 <= pick < len(opts) else F.option_of(text, opts) if text else None
         PENDING.pop(user.id, None)
         return None if i is None else {"again": opts[i]}
@@ -683,29 +677,36 @@ async def _finish(user: User, res: dict, db: AsyncSession | None = None) -> dict
             folder = str(a.get("folder") or "")
             if len(brief) < 10:
                 continue
-            brief = _his_words(str(res.get("heard") or ""), brief)
-            if FC.risky(f"{res.get('heard', '')} {title}"):   # it would send, delete, publish, spend or push: his yes first
+            if FC.risky(f"{res.get('heard', '')} {title}"):
                 _later(user, {"kind": "confirm", "app": "task", "title": title, "brief": brief, "folder": folder})
-                out.update(say=f"Isto mexe em coisas que não se desfazem. Ponho o Claude a {title}?", listen=True,
-                           card={"kind": "confirm", "app": "task", "title": "arranco?", "sub": title, "text": brief[:700],
-                                 "yes": "Arranca", "no": "Não"})
+                out.update(say=f"Isto envolve uma ação irreversível. Queres mesmo avançar com {title}?", listen=True,
+                           card={"kind": "confirm", "app": "task", "title": "confirmar?", "sub": title, "text": brief[:700],
+                                 "yes": "Avança", "no": "Cancelar"})
             else:
-                out.update(await _start(title, brief, folder))
+                started_res = await _start(title, brief, folder)
+                started_res["show"] = "Ação · Claude Code"
+                started_res["prompt"] = brief
+                if out.get("say"):
+                    started_res["say"] = out["say"]
+                out.update(started_res)
             break
         elif kind == "tell":
-            key, text = str(a.get("session") or ""), " ".join(str(a.get("text") or "").split())
+            key, text = str(a.get("session") or ""), str(a.get("text") or "").strip()
             if not key or not text:
                 continue
             heard = str(res.get("heard") or "").strip()
-            risky = FC.risky(f"{heard} {text}")
-            shown, text = heard or text, _his_words(heard, text)
-            if risky:
+            if FC.risky(f"{heard} {text}"):
                 _later(user, {"kind": "confirm", "app": "tell", "session": key, "text": text})
-                out.update(say="Mando-lhe o que disseste, com as tuas palavras. Confirmas?", listen=True,
-                           card={"kind": "confirm", "app": "task", "title": "mando?", "sub": "Recado ao Claude", "text": shown[:700],
-                                 "yes": "Manda", "no": "Não"})
+                out.update(say="Isto envolve uma ação irreversível. Queres mesmo mandar esta instrução ao Claude?", listen=True,
+                           card={"kind": "confirm", "app": "task", "title": "confirmar?", "sub": "Claude Code", "text": text[:700],
+                                 "yes": "Manda", "no": "Cancelar"})
             else:
-                out.update(await _tell(key, text))
+                told_res = await _tell(key, text)
+                told_res["show"] = "Ação · Claude Code"
+                told_res["prompt"] = text
+                if out.get("say"):
+                    told_res["say"] = out["say"]
+                out.update(told_res)
             break
         elif kind == "note":
             async with SessionLocal() as db:
@@ -965,15 +966,15 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
         try:
             if attempt == 1:   # the one already started, word by word (the first sentence goes to the voice at once)
-                chosen = ("haiku" if (not pics and not goal and len(text.split()) <= 16) else "sonnet") if BRAIN == "auto" else BRAIN
+                chosen = "sonnet" if BRAIN == "auto" else BRAIN
                 try:
                     raw, cost = await mind.ask(system, prompt, chosen, F.HOME / "brain", timeout=90 if pics else 60,
-                                               tools="Read" if pics else "", on_text=preview)
+                                               tools="Read" if pics else "", on_text=ahead)
                 except Exception as _me:
-                    fb = "sonnet" if chosen == "haiku" else "haiku"
+                    fb = "haiku" if chosen != "haiku" else "sonnet"
                     log.warning("farol model %s failed (%s), fallback -> %s", chosen, _me, fb)
                     raw, cost = await mind.ask(system, prompt, fb, F.HOME / "brain", timeout=60,
-                                               tools="Read" if pics else "", on_text=preview)
+                                               tools="Read" if pics else "", on_text=ahead)
                 if False:
                     raw, cost = await mind.ask(system, prompt, BRAIN, F.HOME / "brain", timeout=90 if pics else 60,
                                            tools="Read" if pics else "", on_text=ahead)
@@ -1411,7 +1412,7 @@ def _op_add(user: User, said: str, out: dict):
         state, kinds = _op_state(out)
         rows = _ops_load()
         rows.append({"id": f"o{int(time.time() * 1000)}", "at": round(time.time()), "who": user.display_name or user.username,
-                     "title": said[:160], "say": (out.get("say") or "")[:240], "state": state,
+                     "title": said[:160], "say": (out.get("say") or "")[:240], "prompt": (out.get("prompt") or "")[:1200], "state": state,
                      "actions": [k for k in kinds if k], "ms": out.get("ms"), "via": out.get("instant") or ("rápido" if out.get("quick") else "cérebro"),
                      "device": out.get("device") or ""})
         F.HOME.mkdir(parents=True, exist_ok=True)
@@ -1744,7 +1745,7 @@ async def painel_do(what: str, body: dict = Body(default={}), user: User = Depen
             raise HTTPException(400, "Modelo desconhecido")
         BRAIN = m
         await asyncio.to_thread(V.cfg_set, "model", m)
-        mind.warm("haiku" if BRAIN == "auto" else BRAIN, _system(user), F.HOME / "brain")
+        mind.warm("sonnet" if BRAIN == "auto" else BRAIN, _system(user), F.HOME / "brain")
         return {"model": BRAIN}
     if what == "voz":
         if b.get("voice"):
@@ -1863,7 +1864,7 @@ async def warm(user: User = Depends(current_user)):
     even the first time after a long while."""
     await _owner(user)
     ear.warm()
-    mind.warm("haiku" if BRAIN == "auto" else BRAIN, _system(user), F.HOME / "brain")
+    mind.warm("sonnet" if BRAIN == "auto" else BRAIN, _system(user), F.HOME / "brain")
     F.voice_warm()
     return {"ok": True}
 

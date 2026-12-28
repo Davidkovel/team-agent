@@ -24,8 +24,8 @@ RULES = ("\n\nRegras deste pedido (vem do Farol, o assistente de voz): antes de 
          "gastar dinheiro ou fazer git push, pára e pergunta. No fim diz em uma ou duas frases, em português e sem código, "
          "o que ficou feito e verificado, ou o que falhou e o que propões.")
 # words that need his «sim» before the Farol passes the order on
-RISKY = re.compile(r"\b(envi\w*|mand[ae]\w*|apag\w*|elimin\w*|remov\w*|publi[cq]\w*|pag[au]\w*|compr[ae]\w*|gast\w*|push|deploy)\b", re.I)
-ALIASES = {"team-agent": r"widget|hub|farol|agente amg|escrit[oó]rio|c[eé]rebro|team.?agent"}
+RISKY = re.compile(r"(?:\b(rm\s+-rf|reset\s+--hard|force\s+push|push\s+--force|push\s+para\s+main|drop\s+table|apag\w*\s+(?:ficheiro|pasta|base de dados|tudo)|elimin\w*\s+(?:ficheiro|pasta|tudo)|pag[au]\w*\s+(?:dinheiro|fatura|conta)|compr[ae]\w*\s+(?:agora|online)|gast\w*\s+dinheiro|public\w*\s+(?:no\s+instagram|em\s+produ[cç][aã]o)|(?:envi\w*|mand[ae]\w*)\s+(?:um\s+)?(?:e-?mail|whatsapp|sms|mensagem)\s+(?:a|ao|à|para)\s+(?:o\s+|a\s+)?(?:cliente|lead|equipa|pessoa))\b)", re.I)
+ALIASES = {"team-agent-rebrand": r"widget|hub|farol|jarvis|agente amg|escrit[oó]rio|c[eé]rebro|team.?agent|radar|ten ?fold|crm", "baredesk-theme": r"baredesk|shopify|clean desk", "auto-toma": r"auto.?toma|stand|carros|leiria"}
 STATE_PT = {"working": "a trabalhar", "question": "à espera de uma resposta tua", "permission": "à espera que autorizes",
             "done": "acabou", "failed": "falhou", "idle": "parada, livre"}
 

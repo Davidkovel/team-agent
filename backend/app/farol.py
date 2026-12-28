@@ -1023,13 +1023,22 @@ def stay(text: str, out: dict, here: str = "") -> bool:
 
 def parse(raw: str) -> dict:
     """The brain answers one JSON object; anything else it says is taken as the answer to speak."""
-    m = re.search(r"\{.*\}", raw or "", re.S)
+    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", (raw or "").strip(), flags=re.I)
+    m = re.search(r"\{.*\}", cleaned, re.S)
     out = None
     if m:
-        try:
-            out = json.loads(m.group(0))
-        except ValueError:
-            out = None
+        blob = m.group(0)
+        for attempt in (
+            lambda b: json.loads(b, strict=False),
+            lambda b: json.JSONDecoder(strict=False).raw_decode(b)[0],
+        ):
+            try:
+                cand = attempt(blob)
+                if isinstance(cand, dict):
+                    out = cand
+                    break
+            except ValueError:
+                pass
     if not isinstance(out, dict):
         return {"say": " ".join((raw or "").split())[:600] or "Não percebi. Podes repetir?", "listen": False, "actions": []}
     acts = [a for a in (out.get("actions") or []) if isinstance(a, dict) and a.get("type") in ACTIONS]

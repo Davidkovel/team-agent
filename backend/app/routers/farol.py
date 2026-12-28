@@ -1013,7 +1013,7 @@ async def _turn(user: User, db: AsyncSession, text: str, pick, device: str, here
     if last and time.time() - last["at"] > (75 if last.get("amount") == "keep" else 45):
         last = None
     quick = F.fast(text, here, last, PAGES, screen)
-    if quick is None and pick is None and not screen:   # 27 dez: perguntas de estado respondidas pelo Hub, sem IA
+    if quick is None and pick is None:   # perguntas de estado respondidas pelo Hub em <60 ms, incluindo no notch do Mac
         try:
             quick = await _instant(user, db, text)
         except Exception as e:
@@ -1105,6 +1105,10 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
     t = re.sub(r"^(?:(?:ei|ok|ola|hey)\s+)?(?:farol|jarvis)[,\s]+", "", t)
     if not t or len(t) > 120:
         return None
+    if re.search(r"\b(ouves me|estas me a ouvir|tas me a ouvir|estas a ouvir|tas a ouvir|consegues ouvir|ouves bem|estas ai|tas ai)\b", t):
+        return {"say": "Sim, ouço-te perfeitamente. Diz o que precisas.", "listen": True, "actions": [], "instant": "mic"}
+    if re.fullmatch(r"(?:ola|boas|hey|ei|bom dia|boa tarde|boa noite|tudo bem|ta tudo|como estas|como tas)(?:\s+(?:farol|jarvis|mano|bro))?", t):
+        return {"say": "Estou aqui e a ouvir. O que queres ver ou fazer?", "listen": True, "actions": [], "instant": "hello"}
     m = _TIMER_SET.match(t) or _TIMER_SET2.match(t)
     if m:
         secs = float(m.group(1).replace(",", ".")) * _UNIT.get(m.group(2), 60)

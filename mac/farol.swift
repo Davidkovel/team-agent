@@ -1617,8 +1617,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         let quiet = Date().timeIntervalSince(lastHeard)
         let total = Date().timeIntervalSince(startedAt)
         let scrolling = FarolHands.shared.scrolling
-        if !m.heard.isEmpty && quiet > 0.5 { write(m.heard) }
-        if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 240) {   // falar à vontade: só o silêncio acaba a frase
+        if !m.heard.isEmpty && (quiet > Self.endOfTurn(m.heard) || total > 240) {   // resposta imediata sem bloquear no Whisper
             finishListening()
         } else if m.inCall && m.heard.isEmpty {
             startedAt = Date()   // numa chamada não há tempo limite: fica a ouvir até desligares
@@ -1634,11 +1633,10 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     static func endOfTurn(_ text: String) -> Double {
         let t = text.trimmingCharacters(in: .whitespaces)
         let last = t.lowercased().split { !$0.isLetter }.last.map(String.init) ?? ""
-        // 19 dez, Marco: «buga-se todo e começa a responder» a meio. Ele fala com pausas («tipo», «mano»): espera mais.
-        if connectors.contains(last) || ["tipo", "mano", "pronto", "assim"].contains(last) { return 2.6 }
-        if let c = t.last, ".?!…".contains(c) { return 1.0 }
-        // quem já vai numa frase comprida está a explicar, e pára para pensar
-        return t.split(separator: " ").count > 12 ? 2.4 : 1.6
+        // Resposta rápida sem cortar frases a meio (o microfone continua aberto durante .thinking para juntar continuações)
+        if connectors.contains(last) || ["tipo", "mano", "pronto", "assim"].contains(last) { return 1.5 }
+        if let c = t.last, ".?!…".contains(c) { return 0.55 }
+        return t.split(separator: " ").count > 12 ? 1.35 : 0.85
     }
 
     /// «E», «hum», «ah»: um som solto (ou o fim do eco da voz dele) não é uma pergunta.
@@ -1696,21 +1694,9 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         if text.isEmpty { ear.stop(); if m.card == nil { close() }; return }
         if Self.isGoodbye(text) && m.card == nil { ear.stop(); goodbye(); return }
         flog("ouvi: «\(text.prefix(50))» (\(Int(Date().timeIntervalSince(lastHeard) * 1000)) ms calado)")
-        write(m.heard)
-        guard let job = written else { ask(text); return }
-        let asked = Date()
-        let go = { [weak self] in
-            guard let self, self.written === job else { return }
-            self.written = nil
-            // voltou a falar (ou desligou) enquanto se escrevia: segue a ouvir
-            guard self.m.phase == .listening else { return }
-            guard self.m.heard == job.key else { self.watch(); return }
-            let mine = (job.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let full = mine.isEmpty ? text : [self.heardBase, mine].filter { !$0.isEmpty }.joined(separator: " ")
-            if !mine.isEmpty { flog("escrevi: «\(mine.prefix(90))» (+\(Int(Date().timeIntervalSince(asked) * 1000)) ms)"); self.m.heard = full }
-            self.ask(full)
-        }
-        if job.done { go() } else { job.then = go }
+        self.written = nil
+        // Usa direto a transcrição nativa on-device do macOS (0 ms de espera em vez de 6–8 s no Whisper local)
+        self.ask(text)
     }
 
     /// «Obrigado», «é tudo», «podes ir», «para de ouvir», «até já»: a conversa acaba aqui (o resto vai para o cérebro).
@@ -1903,7 +1889,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         viaEar = ear.running
         if viaEar { ear.fresh() }   // o que ouvir daqui em diante: ele por cima (ou o eco, que interrupts deita fora)
         let mine = speakTurn
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
             guard let self, self.speakTurn == mine, self.nextPiece == 0 else { return }
             self.speakTurn += 1
             flog("voz: o Hub tardou, falo com a do Mac")

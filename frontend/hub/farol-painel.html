@@ -149,7 +149,7 @@ select { background: var(--p3); color: var(--text); border: 1px solid var(--line
 .tag { font: 700 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; font-style: normal; padding: 2px 6px; border-radius: 5px; }
 .tag.bad { color: var(--red); background: rgba(239,111,94,.12); }
 .firm:hover, .firm.on { border-color: rgba(95,207,140,.45); }
-.models { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.models { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .model { padding: 12px; border-radius: 12px; border: 1px solid var(--line2); text-align: left; }
 .model b { display: block; font-size: 13px; } .model small { color: var(--muted); font-size: 11px; }
 .model.on { border-color: var(--green); background: rgba(95,207,140,.08); }
@@ -546,8 +546,10 @@ const VIEWS = {
     return `<div class="lab">Voz do ${esc(S.nome)} · ${vi.engine === "elevenlabs" ? "ElevenLabs" : "Edge Neural PT-PT"}</div>
       <div class="voice-grid">${(vi.voices || []).map((v) => `<button class="model${vi.voice === v.id ? " on" : ""}" data-voice="${esc(v.id)}"><b>${esc(v.name)}</b><small>${esc(v.desc)}</small></button>`).join("")}</div>
       <div class="row"><div class="t"><b>Ritmo da fala</b><small>Mais natural e direto sem perder clareza</small></div>
-        <div class="rate-row">${(vi.rates || []).map((r) => `<button class="btn${vi.rate === r.id ? " go" : ""}" data-rate="${esc(r.id)}">${esc(r.label)}</button>`).join("")}<button class="btn" data-act="testvoice">🔊 Testar voz</button></div></div>
+        <div class="rate-row">${(vi.rates || []).map((r) => `<button class="btn${vi.rate === r.id ? " go" : ""}" data-rate="${esc(r.id)}">${esc(r.label)}</button>`).join("")}<button class="btn" data-act="testvoice">Testar voz</button></div></div>
       <div class="lab">O cérebro (para ti e para quem usa este Mac)</div><div class="models">${Object.entries(S.models).map(([k, v]) => `<button class="model${S.model === k ? " on" : ""}" data-model="${k}"><b>${esc(v.split(" · ")[0])}</b><small>${esc(v.split(" · ")[1] || "")}</small></button>`).join("")}</div>
+      <div class="lab">Integrações e permissões (estado real)</div>
+      ${(S.integrations || []).map((it) => `<div class="row"><div class="t"><b>${esc(it.name)}</b><small>${esc(it.detail)}</small></div><span class="chip ${it.ok ? "ok" : ""}">${it.ok ? "Ativo" : "Inativo"}</span></div>`).join("")}
       <div class="lab">Atalhos de teclado</div>
       <div class="row"><div class="t"><b>Chamar o ${esc(S.nome)}</b><small>Ou diz «${esc(S.nome)}» em voz alta</small></div><span class="key">⌥</span>+<span class="key">J</span></div>
       <div class="row"><div class="t"><b>Navegação rápida</b><small>Comando, Conversa, Operações, Negócios, Memória</small></div><span class="key">⌘</span>+<span class="key">1–5</span></div>

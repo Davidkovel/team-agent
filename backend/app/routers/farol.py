@@ -19,7 +19,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
 import httpx
@@ -965,7 +965,17 @@ async def _brain(user: User, db: AsyncSession, text: str, device: str, here: str
     for attempt in (1, 2):   # a hiccup of the Claude command line is tried once more before he hears anything
         try:
             if attempt == 1:   # the one already started, word by word (the first sentence goes to the voice at once)
-                raw, cost = await mind.ask(system, prompt, BRAIN, F.HOME / "brain", timeout=90 if pics else 60,
+                chosen = ("haiku" if (not pics and not goal and len(text.split()) <= 16) else "sonnet") if BRAIN == "auto" else BRAIN
+                try:
+                    raw, cost = await mind.ask(system, prompt, chosen, F.HOME / "brain", timeout=90 if pics else 60,
+                                               tools="Read" if pics else "", on_text=preview)
+                except Exception as _me:
+                    fb = "sonnet" if chosen == "haiku" else "haiku"
+                    log.warning("farol model %s failed (%s), fallback -> %s", chosen, _me, fb)
+                    raw, cost = await mind.ask(system, prompt, fb, F.HOME / "brain", timeout=60,
+                                               tools="Read" if pics else "", on_text=preview)
+                if False:
+                    raw, cost = await mind.ask(system, prompt, BRAIN, F.HOME / "brain", timeout=90 if pics else 60,
                                            tools="Read" if pics else "", on_text=ahead)
             else:
                 raw, cost = await ask_claude(system, prompt, BRAIN, F.HOME / "brain", timeout=45, tools="Read" if pics else "")
@@ -1116,8 +1126,181 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
         if 0 < secs <= 24 * 3600:
             tm = await asyncio.to_thread(V.timer_add, secs, label)
             return {"say": f"Timer de {_dur(secs)} a contar{f' ({tm['label']})' if tm['label'] else ''}.", "listen": False,
-                    "actions": [], "card": {"kind": "sent", "app": "timer", "title": "Timer", "text": tm["label"] or _dur(secs)},
+                    "show": "Ação · Timer",
+                    "actions": [{"type": "timer", "seconds": secs, "label": tm["label"]}],
+                    "card": {"kind": "sent", "app": "timer", "title": "Timer", "text": tm["label"] or _dur(secs)},
                     "instant": "timer"}
+
+    if re.search(r"\b(cancela|cancelar|para|parar|apaga|apagar|remove|desliga)\b", t) and re.search(r"\b(timers?|temporizador(es)?)\b", t):
+        now = time.time()
+        ts = [x for x in V.load()["timers"] if x["end"] > now]
+        if not ts:
+            return {"say": "Não há nenhum timer ativo para cancelar.", "show": "Ação · Timer", "actions": [], "instant": "timer_stop"}
+        for x in ts:
+            await asyncio.to_thread(V.timer_stop, x["id"])
+        return {"say": f"{_plural(len(ts), 'Timer cancelado', 'Timers cancelados')}.", "show": "Ação · Timer", "actions": [], "instant": "timer_stop"}
+
+    if re.search(r"\b(guarda|salva|aponta)\b", t) and re.search(r"\b(copiei|clipboard|area de transferencia)\b", t):
+        cs = await asyncio.to_thread(V.clips, 1)
+        if not cs:
+            return {"say": "Ainda não tenho nada registado no histórico de copiados.", "show": "Ação · Memória", "actions": [], "instant": "clip_save"}
+        clip_txt = (cs[0].get("text") or "").strip()[:400]
+        if not clip_txt:
+            return {"say": "O último item copiado está vazio.", "show": "Ação · Memória", "actions": [], "instant": "clip_save"}
+        await asyncio.to_thread(V.remember, "notas", clip_txt)
+        return {"say": "Guardado na memória a partir do que copiaste.", "show": "Ação · Memória", "actions": [], "instant": "clip_save"}
+
+    m_mem = re.match(
+        r"^(?:guarda(?: na memoria)?(?: que)?|lembra te(?: de| que)?|aponta(?: que| ai)?|regista(?: na memoria)?(?: que)?|cria(?: uma)? nota(?: que| com)?|anota(?: que)?)\s+(.+)$",
+        t,
+    )
+    if m_mem and len(m_mem.group(1).strip()) >= 3:
+        raw_note = re.sub(r"^(?:(?:ei|ok|olá|ola|hey)\s+)?(?:farol|jarvis)[,\s]+", "", text.strip(), flags=re.I)
+        raw_note = re.sub(
+            r"^(?:guarda(?:\s+na\s+mem[óo]ria)?(?:\s+que)?|lembra-?te(?:\s+de|\s+que)?|aponta(?:\s+que|\s+a[íi])?|regista(?:\s+na\s+mem[óo]ria)?(?:\s+que)?|cria(?:\s+uma)?\s+nota(?:\s+que|\s+com)?|anota(?:\s+que)?)[,\s:]+",
+            "", raw_note, flags=re.I
+        ).strip()
+        if raw_note:
+            await asyncio.to_thread(V.remember, "notas", raw_note[:400])
+            return {"say": f"Guardado na memória: {raw_note[:100]}.", "show": "Ação · Memória", "actions": [],
+                    "card": {"kind": "sent", "app": "memoria", "title": "Memória", "text": raw_note[:140]}, "instant": "memoria_add"}
+
+    m_rem = re.match(r"^(?:lembra me|cria(?: um)? lembrete|poe(?: um)? lembrete|mete(?: um)? lembrete|avisa me)\s+(.+)$", t)
+    if m_rem:
+        body_r = m_rem.group(1).strip()
+        due_ts = None
+        m_hm = re.search(r"\b(?:as|a)\s+(\d{1,2})(?:[:h](\d{2}))?\b", body_r)
+        m_in = re.search(r"\bdaqui a\s+(\d+)\s*(minuto|minutos|min|hora|horas|h)\b", body_r)
+        if m_hm:
+            hh, mm = int(m_hm.group(1)), int(m_hm.group(2) or 0)
+            if 0 <= hh <= 23 and 0 <= mm <= 59:
+                dt = datetime.now().replace(hour=hh, minute=mm, second=0, microsecond=0)
+                if dt.timestamp() < time.time():
+                    dt = dt + timedelta(days=1)
+                due_ts = dt.timestamp()
+                body_r = (body_r[:m_hm.start()] + " " + body_r[m_hm.end():]).strip()
+        elif m_in:
+            n_val = int(m_in.group(1))
+            mult = 3600 if m_in.group(2).startswith("h") else 60
+            due_ts = time.time() + n_val * mult
+            body_r = (body_r[:m_in.start()] + " " + body_r[m_in.end():]).strip()
+        body_r = re.sub(r"^(?:de|para|que)\s+", "", body_r).strip()
+        if body_r:
+            r_obj = await asyncio.to_thread(V.reminder_add, body_r[:200], due_ts)
+            mac_act = {"type": "reminder", "text": r_obj["text"]}
+            if due_ts:
+                mac_act["due"] = datetime.fromtimestamp(due_ts).strftime("%Y-%m-%dT%H:%M")
+            when_str = f" para as {datetime.fromtimestamp(due_ts).strftime('%H:%M')}" if due_ts else ""
+            return {"say": f"Lembrete guardado{when_str}: {r_obj['text']}.", "show": "Ação · Lembrete",
+                    "actions": [mac_act], "card": {"kind": "sent", "app": "reminder", "title": "Lembrete", "text": r_obj["text"]},
+                    "instant": "reminder_add"}
+
+    m_task = re.match(r"^(?:cria|nova|adiciona|faz|mete)(?: uma)? tarefa(?: de| para)?\s+(.+)$", t)
+    if m_task:
+        raw_t = re.sub(r"^(?:(?:ei|ok|olá|ola|hey)\s+)?(?:farol|jarvis)[,\s]+", "", text.strip(), flags=re.I)
+        raw_t = re.sub(r"^(?:cria|nova|adiciona|faz|mete)(?:\s+uma)?\s+tarefa(?:\s+de|\s+para)?[,\s:]+", "", raw_t, flags=re.I).strip()
+        assignee = user
+        m_who = re.search(r"\bpara\s+(?:o\s+)?(marco|mark|kovel|david)\b", raw_t, flags=re.I)
+        if m_who:
+            target = m_who.group(1).lower()
+            target_u = "mark" if target in ("marco", "mark") else target
+            found_u = (await db.execute(select(User).where(User.username == target_u))).scalar_one_or_none()
+            if found_u:
+                assignee = found_u
+                raw_t = (raw_t[:m_who.start()] + " " + raw_t[m_who.end():]).strip(" ,.-")
+        if raw_t:
+            from ..models import Task
+            new_t = Task(title=raw_t[:200], assignee_id=assignee.id, created_by=user.id, status="ASSIGNED", priority="normal")
+            db.add(new_t)
+            await db.commit()
+            who_s = f" para {assignee.display_name or assignee.username}" if assignee.id != user.id else ""
+            return {"say": f"Tarefa criada{who_s}: {new_t.title}.", "show": "Ação · Tarefa", "actions": [],
+                    "card": {"kind": "sent", "app": "task", "title": "Tarefa criada", "text": new_t.title}, "instant": "task_create"}
+
+    m_done = re.match(r"^(?:marca|marcar|conclui|concluir|termina|terminar|fecha|fechar)(?: a)? tarefa\s+(.+?)(?:\s+como\s+(?:feita|concluida|pronta|terminada))?$", t)
+    if m_done:
+        needle = F.fold(m_done.group(1)).strip()
+        state = await company(db, user)
+        hit = next((x for x in state["tasks"] if needle and needle in F.fold(x.title)), None)
+        if not hit and needle:
+            wds = [w for w in needle.split() if len(w) >= 3]
+            hit = next((x for x in state["tasks"] if wds and all(w in F.fold(x.title) for w in wds)), None)
+        if hit:
+            hit.status = "COMPLETED"
+            hit.progress = 100
+            await db.commit()
+            return {"say": f"Tarefa «{hit.title}» marcada como concluída.", "show": "Ação · Tarefa", "actions": [], "instant": "task_done"}
+        return {"say": f"Não encontrei nenhuma tarefa aberta parecida com «{m_done.group(1).strip()}».", "show": "Ação · Tarefa", "actions": [], "instant": "task_done"}
+
+    m_know = re.match(r"^(?:o que (?:e que )?(?:sabemos|temos|ha)|fala me|diz me o que sabes|procura na memoria|pesquisa na memoria)\s+(?:sobre|acerca de|de|do|da)\s+(.+)$", t)
+    if m_know:
+        q = F.fold(m_know.group(1)).strip(" ?!.,")
+        if q and len(q) >= 2:
+            bits = []
+            g = await asyncio.to_thread(V.graph)
+            mem_hits = [n["text"] for n in g.get("nos", []) if q in F.fold(n.get("text") or "")][:3]
+            if mem_hits:
+                bits.append("Memória: " + "; ".join(mem_hits))
+            try:
+                from .. import crm as CRM
+                b = await asyncio.to_thread(CRM.board)
+                c_hits = [c for c in b["leads"] if q in F.fold(f"{c.get('nome','')} {c.get('local','')} {c.get('ramo_nome','')}")][:3]
+                if c_hits:
+                    bits.append("CRM: " + "; ".join(f"{c['nome']} ({STAGE_PT.get(c['stage'], c['stage'])})" for c in c_hits))
+                r_hits = [r for r in b["radar"] if q in F.fold(f"{r.get('nome','')} {r.get('local','')}")][:2]
+                if r_hits:
+                    bits.append("Radar: " + "; ".join(f"{r['nome']} ({r.get('pontos','?')}/100)" for r in r_hits))
+            except Exception:
+                pass
+            state = await company(db, user)
+            t_hits = [x.title for x in state["tasks"] if q in F.fold(f"{x.title} {x.company or ''}")][:3]
+            if t_hits:
+                bits.append("Tarefas: " + "; ".join(f"«{x}»" for x in t_hits))
+            if bits:
+                return {"say": " ".join(bits) + ".", "show": "Ação · Grafo", "actions": [], "instant": "grafo_query"}
+            return {"say": f"Não tenho ainda nada registado na memória, CRM ou tarefas sobre {m_know.group(1).strip()}.",
+                    "show": "Ação · Grafo", "actions": [], "instant": "grafo_query"}
+
+    if re.search(r"\b(o que tenho hoje|que reunioes tenho hoje|minha agenda|agenda de hoje|reunioes de hoje|o que ha para hoje)\b", t):
+        ev = HUD.agenda_rows() or []
+        state = await company(db, user)
+        rs = [r for r in V.load()["lembretes"] if not r.get("done")]
+        parts_say = []
+        if ev:
+            parts_say.append(f"{_plural(len(ev), 'evento na agenda', 'eventos na agenda')}: " + "; ".join(
+                f"{e.get('when') or e.get('time') or ''} {e.get('title') or e.get('name') or ''}".strip() for e in ev[:4]
+            ))
+        else:
+            parts_say.append("Sem reuniões marcadas no calendário hoje")
+        if state["mine"]:
+            parts_say.append(f"{_plural(len(state['mine']), 'tarefa tua aberta', 'tarefas tuas abertas')} (topo: «{state['mine'][0].title}»)")
+        if rs:
+            parts_say.append(f"{_plural(len(rs), 'lembrete ativo', 'lembretes ativos')}")
+        return {"say": ". ".join(parts_say) + ".", "show": "Ação · Agenda", "actions": [], "instant": "agenda"}
+
+    if re.search(r"\b(prioridade numero 1|prioridade 1|qual e a prioridade|qual e a minha prioridade|o que devo fazer agora|por onde comeco)\b", t):
+        state = await company(db, user)
+        if state["blocked"]:
+            b0 = state["blocked"][0]
+            return {"say": f"Prioridade número 1: desbloquear «{b0.title}». Além disso tens {len(state['mine'])} tarefas tuas abertas.",
+                    "show": "Ação · Prioridade", "actions": [], "instant": "prioridade"}
+        order = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
+        mine_s = sorted(state["mine"], key=lambda x: (x not in state["late"], order.get(x.priority, 2)))
+        if mine_s:
+            t0 = mine_s[0]
+            return {"say": f"Prioridade número 1: «{t0.title}» (tens {len(mine_s)} tarefas tuas abertas).",
+                    "show": "Ação · Prioridade", "actions": [], "instant": "prioridade"}
+        try:
+            from .. import crm as CRM
+            b = await asyncio.to_thread(CRM.board)
+            parados = b["resumo"].get("parados") or 0
+            if parados:
+                return {"say": f"Não tens tarefas bloqueadas. Foca-te no CRM: há {parados} negócios parados a precisar de follow-up.",
+                        "show": "Ação · Prioridade", "actions": [], "instant": "prioridade"}
+        except Exception:
+            pass
+        return {"say": "Tudo limpo: sem bloqueios nem tarefas urgentes pendentes.", "show": "Ação · Prioridade", "actions": [], "instant": "prioridade"}
+
     if _INSTANT_NO.search(t):
         return None
     words = t.split()
@@ -1128,18 +1311,18 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
         now = time.time()
         ts = [x for x in V.load()["timers"] if x["end"] > now]
         if not ts:
-            return {"say": "Não há nenhum timer a contar.", "actions": [], "instant": "timers"}
+            return {"say": "Não há nenhum timer a contar.", "actions": [], "show": "Ação · Timer", "instant": "timers"}
         bits = [f"{x['label'] or 'timer'} (faltam {_dur(x['end'] - now)})" for x in ts[:5]]
-        return {"say": f"{_plural(len(ts), 'timer a contar', 'timers a contar')}: " + "; ".join(bits) + ".", "actions": [], "instant": "timers"}
+        return {"say": f"{_plural(len(ts), 'timer a contar', 'timers a contar')}: " + "; ".join(bits) + ".", "actions": [], "show": "Ação · Timer", "instant": "timers"}
 
     if re.search(r"\blembretes?\b", t) and not re.search(r"\b(lembra|lembrar|poe|cria|marca|apaga)\b", t):
         rs = [r for r in V.load()["lembretes"] if not r.get("done")]
         if not rs:
-            return {"say": "Não tens lembretes por fazer.", "actions": [], "instant": "lembretes"}
+            return {"say": "Não tens lembretes por fazer.", "actions": [], "show": "Ação · Lembretes", "instant": "lembretes"}
         def w(r):
             return datetime.fromtimestamp(r["due"]).strftime("%d/%m %H:%M") if r.get("due") else "sem hora"
         return {"say": f"{_plural(len(rs), 'lembrete', 'lembretes')}: " + "; ".join(f"{r['text']} ({w(r)})" for r in rs[:6]) + ".",
-                "actions": [], "instant": "lembretes"}
+                "actions": [], "show": "Ação · Lembretes", "instant": "lembretes"}
 
     if re.search(r"\boperac(ao|oes)\b", t) or re.search(r"\bo que (esta|andas) a (correr|fazer|executar)\b", t):
         ops = await _operations(user)
@@ -1147,19 +1330,19 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
         if not act:
             last = ops["items"][:3]
             tail = (" As últimas: " + "; ".join(f"{o['title']} ({o['state']})" for o in last) + ".") if last else ""
-            return {"say": "Não há nada a correr agora." + tail, "actions": [], "instant": "operacoes"}
+            return {"say": "Não há nada a correr agora." + tail, "actions": [], "show": "Ação · Operações", "instant": "operacoes"}
         return {"say": f"{_plural(len(act), 'operação ativa', 'operações ativas')}: "
-                + "; ".join(f"{o['title']} ({o['state']})" for o in act[:6]) + ".", "actions": [], "instant": "operacoes"}
+                + "; ".join(f"{o['title']} ({o['state']})" for o in act[:6]) + ".", "actions": [], "show": "Ação · Operações", "instant": "operacoes"}
 
     if re.search(r"\bbloquead", t) and re.search(r"\b(tarefa|tarefas|o que|que|quais|ha|algo|mostra|ver)\b", t):
         state = await company(db, user)
         bl = state["blocked"]
         if not bl:
-            return {"say": "Não há nenhuma tarefa bloqueada agora.", "actions": [], "instant": "bloqueadas"}
+            return {"say": "Não há nenhuma tarefa bloqueada agora.", "actions": [], "show": "Ação · Tarefas", "instant": "bloqueadas"}
         mine = [x for x in bl if x.assignee_id == user.id]
         return {"say": f"{_plural(len(bl), 'tarefa bloqueada', 'tarefas bloqueadas')}"
                 + (f", {len(mine)} tua{'s' if len(mine) != 1 else ''}" if mine else ", nenhuma tua") + ": "
-                + "; ".join(f"«{x.title}»" for x in bl[:5]) + ".", "actions": [], "instant": "bloqueadas"}
+                + "; ".join(f"«{x.title}»" for x in bl[:5]) + ".", "actions": [], "show": "Ação · Tarefas", "instant": "bloqueadas"}
 
     if re.search(r"\b(negocios?|crm|leads?|pipeline|funil)\b", t) and re.search(
             r"\b(quantos|quantas|parados?|atrasad\w*|abertos?|estado|como esta|como estao|situacao|ponto de situacao|resumo)\b", t):
@@ -1177,7 +1360,7 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
         if r["quentes"]:
             say += f" No Radar há {_plural(r['quentes'], 'empresa quente', 'empresas quentes')} fora do CRM"
             say += f", a melhor é {top[0]['nome']} ({top[0]['pontos']}/100)." if top else "."
-        return {"say": say, "actions": [], "instant": "crm"}
+        return {"say": say, "actions": [], "show": "Ação · CRM", "instant": "crm"}
 
     if re.search(r"\btarefas?\b", t) and re.search(r"\b(quantas|abertas|pendentes|estado|resumo|tenho|temos|faltam)\b", t) \
             and not re.search(r"\b(nova|cria|faz|adiciona)\b", t):
@@ -1187,7 +1370,7 @@ async def _instant(user: User, db: AsyncSession, text: str) -> dict | None:
         late = [x.title for x in state["late"][:3]]
         if late:
             say += " Atrasadas: " + "; ".join(f"«{x}»" for x in late) + "."
-        return {"say": say, "actions": [], "instant": "tarefas"}
+        return {"say": say, "actions": [], "show": "Ação · Tarefas", "instant": "tarefas"}
     return None
 
 
@@ -1411,7 +1594,7 @@ async def grafo(user: User = Depends(current_user), db: AsyncSession = Depends(g
 # ------------------------------------------------------------------------------------- o painel do entalhe (farol-painel.html)
 # 19 dez, Marco (o reel do Kobi): clicar no topo do ecrã abre a app do Farol: início, conversa, WhatsApp, memória, tarefas,
 # lembretes, hábitos, timers, copiados, rotinas, o Mac e as definições. Tudo a sério, nada de fachada.
-MODELS = {"haiku": "Haiku · o mais rápido", "sonnet": "Sonnet · rápido e esperto", "opus": "Opus · o mais esperto"}
+MODELS = {"auto": "Auto · router rápido/profundo", "haiku": "Haiku · o mais rápido", "sonnet": "Sonnet · rápido e esperto", "opus": "Opus · o mais esperto"}
 
 
 @router.get("/farol/painel")
@@ -1419,9 +1602,22 @@ async def painel(user: User = Depends(current_user)):
     await _owner(user)
     v = await asyncio.to_thread(V.graph)
     turns = history(user)
+    import shutil as _sh
+    from ..tradingroom.council import claude_exe as _cexe
+    _ct_n = len(F.load_contacts())
+    _ag_n = len(HUD.agenda_rows() or [])
+    _vinfo = F.voice_info()
+    _integrations = [
+        {"name": "Hub Local (SQLite)", "ok": True, "detail": "127.0.0.1:8000 · ativo"},
+        {"name": "Voz PT-PT", "ok": True, "detail": f"{'Raquel' if 'Raquel' in _vinfo['voice'] else 'Duarte'} ({_vinfo['rate']}) · {_vinfo['engine']}"},
+        {"name": "Claude Code CLI", "ok": bool(_cexe()), "detail": "Pronto (Auto / Haiku / Sonnet / Opus)" if _cexe() else "Não instalado"},
+        {"name": "GitHub CLI (gh)", "ok": bool(_sh.which("gh")), "detail": "Disponível" if _sh.which("gh") else "Não instalado"},
+        {"name": "Calendário macOS", "ok": _ag_n > 0, "detail": f"{_ag_n} eventos sincronizados" if _ag_n else "Sem eventos hoje"},
+        {"name": "WhatsApp Contactos", "ok": _ct_n > 0, "detail": f"{_ct_n} contactos" if _ct_n else "Sem permissão macOS"},
+    ]
     return {**v, "nome": F.nome(), "user": user.display_name or user.username, "login": user.username,
             "model": BRAIN, "models": MODELS, "turns": turns[-30:], "level": 1 + len(turns) // 25,
-            "xp": len(turns) % 25, "contacts": len(F.load_contacts()), "voice": F.voice_info()}
+            "xp": len(turns) % 25, "contacts": _ct_n, "voice": _vinfo, "integrations": _integrations}
 
 
 # as empresas dos três (CLAUDE.md do Marco e o Escritório): nome, o que é, palavras que as encontram em tarefas e sessões
@@ -1548,7 +1744,7 @@ async def painel_do(what: str, body: dict = Body(default={}), user: User = Depen
             raise HTTPException(400, "Modelo desconhecido")
         BRAIN = m
         await asyncio.to_thread(V.cfg_set, "model", m)
-        mind.warm(BRAIN, _system(user), F.HOME / "brain")
+        mind.warm("haiku" if BRAIN == "auto" else BRAIN, _system(user), F.HOME / "brain")
         return {"model": BRAIN}
     if what == "voz":
         if b.get("voice"):
@@ -1629,7 +1825,7 @@ async def warm(user: User = Depends(current_user)):
     even the first time after a long while."""
     await _owner(user)
     ear.warm()
-    mind.warm(BRAIN, _system(user), F.HOME / "brain")
+    mind.warm("haiku" if BRAIN == "auto" else BRAIN, _system(user), F.HOME / "brain")
     F.voice_warm()
     return {"ok": True}
 

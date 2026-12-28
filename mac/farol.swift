@@ -525,6 +525,12 @@ struct FCallCapsule: View {
                     HStack(spacing: 6) {
                         Circle().fill(m.muted ? FC.red : tint).frame(width: 6, height: 6)
                         Text(label).font(.system(size: 12, weight: .semibold)).foregroundColor(tint)
+                        if m.phase == .answer, !m.status.isEmpty {
+                            Text(m.status).font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.85))
+                                .padding(.horizontal, 7).padding(.vertical, 2)
+                                .background(Capsule().fill(Color.white.opacity(0.12)))
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Color.clear.frame(width: m.notchW + 16)   // a câmara
@@ -2335,6 +2341,15 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
             if (a["on"] as? Bool) == false { FarolHUD.shared.hide() } else { FarolHUD.shared.show() }
         case "hub":
             (NSApp.delegate as? AppDelegate)?.openHub(a["page"] as? String ?? "")
+        case "panel":
+            FarolDash.shared.toggle(a["page"] as? String ?? "")
+        case "shot":
+            background {
+                let df = DateFormatter(); df.dateFormat = "yyyyMMdd-HHmmss"
+                let out = NSHomeDirectory() + "/Desktop/Captura-Farol-" + df.string(from: Date()) + ".png"
+                shell("/usr/sbin/screencapture", ["-x", out])
+                shell("/usr/sbin/screencapture", ["-x", "-c"])
+            }
         case "lock":
             background { shell("/usr/bin/pmset", ["displaysleepnow"]) }
         case "whatsapp_send":

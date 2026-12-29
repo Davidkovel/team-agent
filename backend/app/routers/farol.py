@@ -2173,6 +2173,20 @@ async def brief(user: User = Depends(current_user), db: AsyncSession = Depends(g
     return {"say": say}
 
 
+@router.get("/farol/call", dependencies=[Depends(only_local)])
+async def call_state(user: User = Depends(current_user)):
+    """Estado da chamada que a app do Mac escreve em ~/.team-agent/farol/call.json, para o avatar Léow do painel."""
+    await _owner(user)
+    path = Path.home() / ".team-agent" / "farol" / "call.json"
+    try:
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict):
+            data = {}
+    except Exception:
+        data = {}
+    return data
+
+
 @router.post("/farol/call", dependencies=[Depends(only_local)])
 async def ring(user: User = Depends(current_user)):
     """The page's «Ligar ao Farol» on the Mac: the call is the app's (its microphone, voice and hands), so it is asked to

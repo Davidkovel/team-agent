@@ -2248,6 +2248,12 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         m.light.speaking = false
         unduck()
         guard isOpen, m.phase == .answer else { return }
+        if m.muted {
+            // Em silêncio a resposta em texto fica à vista: não volta a ouvir nem esconde a pílula sozinha.
+            listenAfter = false
+            hideLater?.cancel()
+            return
+        }
         if listenAfter || m.inCall {
             listenAfter = false
             listen(fresh: false)

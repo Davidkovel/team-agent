@@ -78,6 +78,11 @@ input, textarea { font: inherit; color: var(--text); user-select: text; }
 .oj-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.03); border: 1px solid var(--line); margin-top: 10px; font-size: 12.5px; }
 .av-wrap { position: relative; height: 158px; margin: 2px 4px 10px; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 34%, #122430 0%, #090c11 76%); border: 1px solid rgba(36,201,209,.24); flex: none; }
 .av-stage { width: 100%; height: 100%; }
+.av-wrap { height: auto; aspect-ratio: 1 / 1; background: #402512; }
+.av-stage .leow { width: 100%; height: 100%; }
+.me .orb.leow-mini { background: #402512; overflow: hidden; }
+.me .orb.leow-mini::before, .me .orb.leow-mini::after { display: none; }
+
 .av-bar { position: absolute; left: 7px; right: 7px; bottom: 6px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .av-pill { pointer-events: auto; font: 600 9.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 3px 7px; border-radius: 999px; background: rgba(8,12,16,.76); border: 1px solid rgba(36,201,209,.32); color: #9be7eb; }
 .av-pill.thinking { border-color: rgba(245,84,60,.65); color: #ff9c87; }
@@ -248,8 +253,8 @@ select { background: var(--p3); color: var(--text); border: 1px solid var(--line
     <div class="av-wrap" id="av-wrap">
       <div class="av-stage" id="farol-avatar-stage"></div>
       <div class="av-bar">
-        <span class="av-pill" id="av-state">Idle</span>
-        <button class="av-cam" id="av-cam-btn" title="Espelho facial por câmara (opcional, desligado por omissão)">Câmara Off</button>
+        <span class="av-pill" id="av-state">Parado</span>
+        <button class="av-cam" id="av-cam-btn" title="Espelho facial por câmara (opcional, desligado por omissão)">Som On</button>
       </div>
     </div>
     <nav id="nav"></nav>
@@ -975,7 +980,9 @@ window.farolPanel = { show(p) {
 } };
 let OJ_BRIEF = null, OJ_APPR = [], OJ_SCHED = null, OJ_GOOGLE = null;
 function setOrbState(state) {
-  const norm = state === "working" ? "thinking" : (state || "idle");
+  // «a trabalhar» fica «a trabalhar»: antes passava a «a pensar».
+  const norm = state || "idle";
+  window.__farolOrbState = norm;
   const o = document.querySelector(".me .orb");
   if (o) {
     o.classList.toggle("working", norm === "thinking");
@@ -984,7 +991,7 @@ function setOrbState(state) {
   if (window.__farolAvatar) window.__farolAvatar.setState(norm);
   const pill = $("av-state");
   if (pill) {
-    const labels = { idle: "Idle", listening: "A ouvir", thinking: "A pensar", speaking: "A falar" };
+    const labels = { idle: "Parado", listening: "A ouvir", thinking: "A pensar", working: "A trabalhar", speaking: "A falar", done: "Terminou" };
     pill.textContent = labels[norm] || norm;
     pill.className = "av-pill " + norm;
   }
@@ -1051,7 +1058,9 @@ async function loadOpenJarvisPanel() {
     OJ_APPR = ap?.pending || [];
     if (sc) OJ_SCHED = sc;
     if (go) OJ_GOOGLE = go;
-    setOrbState(OJ_APPR.length ? "working" : "idle");
+    // O refresco de 20 em 20 s redesenha o início e chamava isto: não pode apagar
+    // «a falar», «a pensar» ou «a trabalhar» enquanto a chamada do Mac está ativa.
+    if (!window.__farolCallLive && !curAudio) setOrbState(OJ_APPR.length ? "working" : "idle");
     renderOpenJarvisBoxes();
   } catch {}
 }
@@ -1093,6 +1102,69 @@ async function connectGoogleUI() {
 }
 load();
 </script>
+<script src="/hub/leow/leow.js"></script>
+<script>
+// O Léow, a capivara pintada, é o avatar. O VRM (farol-avatar.js) fica no repositório, desligado.
+(function () {
+  const stage = document.getElementById("farol-avatar-stage");
+  if (!stage || !window.Leow) return;
+  stage.style.height = "100%";
+  const av = Leow.mount(stage, { base: "/hub/leow/" });
+  window.__farolAvatar = av;
+  window.__farolLeow = av;
+  const mini = document.querySelector(".me .orb");
+  if (mini) {
+    mini.innerHTML = "";
+    mini.classList.add("leow-mini");
+    window.__farolLeowMini = Leow.mount(mini, { base: "/hub/leow/", small: true });
+  }
+  let soundOn = localStorage.getItem("leow-sound") !== "0";
+  const applySound = () => {
+    av.setSound(soundOn);
+    const b = document.getElementById("av-cam-btn");
+    if (b) { b.textContent = soundOn ? "Som On" : "Som Off"; b.classList.toggle("on", soundOn); b.title = "Sons pequenos do Léow"; }
+  };
+  const camBtn = document.getElementById("av-cam-btn");
+  if (camBtn) camBtn.addEventListener("click", () => { soundOn = !soundOn; localStorage.setItem("leow-sound", soundOn ? "1" : "0"); applySound(); });
+  applySound();
+
+  const setBoth = (st) => { if (av.state !== st) { setOrbState(st); if (window.__farolLeowMini) window.__farolLeowMini.setState(st); } };
+  const origSet = window.__farolAvatar.setState.bind(av);
+  // keep mini in sync whenever the panel changes state
+  const prev = setOrbState;
+  setOrbState = function (state) { prev(state); if (window.__farolLeowMini && window.__farolLeowMini.state !== (state || "idle")) window.__farolLeowMini.setState(state || "idle"); };
+
+  let doneUntil = 0, wasTalking = false;
+  async function pollCall() {
+    try {
+      const r = await fetch("/api/farol/call", { credentials: "same-origin", headers: token ? { Authorization: "Bearer " + token } : {} });
+      if (!r.ok) return;
+      const c = await r.json();
+      const fresh = c && c.at && (Date.now() / 1000 - c.at) < 10;
+      let st = "idle";
+      if (fresh) {
+        if (c.speaking) st = "speaking";
+        else if (c.working) st = "working";
+        else if (c.preparing || c.phase === "thinking") st = "thinking";
+        else if (c.phase === "answer") st = "done";
+        else if (c.visible && c.phase === "listening") st = "listening";
+      }
+      if (wasTalking && st !== "speaking" && st !== "thinking" && st !== "working") doneUntil = Date.now() + 3500;
+      wasTalking = st === "speaking";
+      if (st === "idle" && Date.now() < doneUntil) st = "done";
+      window.__farolCallLive = fresh && st !== "idle";
+      av.setMuted(!!(c && c.muted));
+      if (window.__farolLeowMini) window.__farolLeowMini.setMuted(true);
+      if (curAudio) return; // a voz do próprio painel manda enquanto toca
+      if (st === "speaking") { av._externalLevel = true; av.setLevel(Number(c.level) || 0); }
+      setBoth(st);
+    } catch (e) {}
+  }
+  setInterval(pollCall, 250);
+  pollCall();
+})();
+</script>
+<!-- VRM desligado, não apagado
 <script type="module">
 import { FarolAvatar } from "/hub/farol-avatar.js";
 const stage = document.getElementById("farol-avatar-stage");
@@ -1109,5 +1181,6 @@ if (stage) {
   }
 }
 </script>
+-->
 </body>
 </html>

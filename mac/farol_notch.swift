@@ -90,7 +90,7 @@ struct FNotchView: View {
     var closed: some View {
         HStack(spacing: 8) {
             // o olho do Farol: clicar chama-o (passar o rato no resto do entalhe abre-o)
-            Button { FarolNotch.shared.talk() } label: { FEye(size: 22, log: true).contentShape(Rectangle()) }
+            Button { FarolNotch.shared.talk() } label: { FLeowRound(size: 22).contentShape(Rectangle()) }
                 .buttonStyle(.plain).help("Chamar o Farol")
             if n.notchWidth > 0 {
                 Spacer(minLength: 0)
@@ -497,5 +497,24 @@ final class FarolNotch {
                 if key != self.lastTrack { self.lastTrack = key; self.n.art = img }
             }
         }
+    }
+}
+
+
+// O Léow, a capivara pintada (29 dez): a versão redonda pequena no lugar do orbe do entalhe fechado.
+// Se a imagem faltar, fica o olho de antes.
+struct FLeowRound: View {
+    var size: CGFloat
+    var body: some View {
+        Group {
+            if let img = Bundle.main.image(forResource: "leow-round") {
+                Image(nsImage: img).resizable().interpolation(.high)
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
+            } else {
+                FEye(size: size, log: true)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }

@@ -1404,7 +1404,12 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
 
     /// Arranca com a app: contactos do WhatsApp para o Hub e o correio do telemóvel (o que o telemóvel manda fazer no Mac).
     func boot() {
-        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.shareCall() }
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.shareTicks += 1
+            // A falar, o nível da voz vai para o painel 10 vezes por segundo; no resto, a cada 0,4 s.
+            if self.m.light.speaking || self.shareTicks % 4 == 0 { self.shareCall() }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.syncContacts() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.pollQueue() }
@@ -1481,6 +1486,7 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     /// enquanto há chamada, para o widget saber que a app continua viva.
     var shared = ""
     var sharedAt = Date.distantPast
+    var shareTicks = 0
     func shareCall() {
         // chamada esquecida (aberta com «Farol» e ninguém fala há 90 s): desliga-se sozinha, o micro não fica aberto
         if m.inCall, m.phase == .listening, m.heard.isEmpty, !m.light.speaking,
@@ -1496,7 +1502,8 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
                                     "since": m.inCall ? Int(m.callStart.timeIntervalSince1970) : 0]
         guard let d = try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys),
               let line = String(data: d, encoding: .utf8),
-              line != shared || (m.inCall && Date().timeIntervalSince(sharedAt) > 3) else { return }
+              line != shared || ((m.inCall || m.light.visible || m.light.working || m.light.speaking || m.phase == .thinking)
+                               && Date().timeIntervalSince(sharedAt) > 3) else { return }
         shared = line
         sharedAt = Date()
         var out = state

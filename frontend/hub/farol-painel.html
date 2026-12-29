@@ -1135,8 +1135,13 @@ load();
   setOrbState = function (state) { prev(state); if (window.__farolLeowMini && window.__farolLeowMini.state !== (state || "idle")) window.__farolLeowMini.setState(state || "idle"); };
 
   let doneUntil = 0, wasTalking = false;
+  let polling = false;
   async function pollCall() {
+    // Espera pela autenticação do painel e não acumula pedidos se o Hub demorar.
+    if (polling) return;
+    polling = true;
     try {
+      if (!token) return;
       const r = await fetch("/api/farol/call", { credentials: "same-origin", headers: token ? { Authorization: "Bearer " + token } : {} });
       if (!r.ok) return;
       const c = await r.json();
@@ -1158,7 +1163,7 @@ load();
       if (curAudio) return; // a voz do próprio painel manda enquanto toca
       if (st === "speaking") { av._externalLevel = true; av.setLevel(Number(c.level) || 0); }
       setBoth(st);
-    } catch (e) {}
+    } catch (e) {} finally { polling = false; }
   }
   setInterval(pollCall, 250);
   pollCall();

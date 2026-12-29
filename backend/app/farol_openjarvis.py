@@ -394,9 +394,11 @@ async def _tasks_and_mail_snapshot(user: User, db: AsyncSession | None) -> tuple
     if db is None:
         return tasks_info, hub_mail
     try:
-        rows = (await db.execute(select(Task).where(Task.status != "done").order_by(desc(Task.id)).limit(100))).scalars().all()
+        from .routers.work import OPEN_STATUSES, visible_tasks
+        # Mesma fonte do painel (pulse): estados abertos, sem as tarefas mandadas para o lixo.
+        rows = (await db.execute(visible_tasks(select(Task).where(Task.status.in_(OPEN_STATUSES)), user).order_by(desc(Task.id)).limit(200))).scalars().all()
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
-        open_rows = [t for t in rows if t.status not in ("done", "archived", "deleted")]
+        open_rows = list(rows)
         mine = [t for t in open_rows if t.assignee_id == user.id]
         blocked = [t for t in open_rows if t.status == "blocked"]
         late = [t for t in open_rows if getattr(t, "due_at", None) and t.due_at < now_naive]

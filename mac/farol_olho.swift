@@ -11,9 +11,10 @@ enum FEyeState: String {
     case idle = "parado", listening = "a ouvir", thinking = "a pensar", speaking = "a falar", muted = "em silêncio"
 
     static func of(_ m: FarolModel) -> FEyeState {
-        if m.muted { return .muted }
         if m.light.speaking { return .speaking }
+        // Em silêncio o trabalho continua: a pensar / a trabalhar mantém-se à vista.
         if m.phase == .thinking || m.light.working || m.light.preparing { return .thinking }
+        if m.muted { return .muted }
         // a fase fica em «a ouvir» depois de fechar: só conta com o Farol à vista
         if m.light.visible && m.phase == .listening { return .listening }
         return .idle

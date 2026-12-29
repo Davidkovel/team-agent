@@ -238,7 +238,7 @@ struct FNotchView: View {
                 }
             }
         }
-        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 14)
+        .padding(.horizontal, 16).padding(.top, n.notchWidth > 0 ? n.notchHeight + 10 : 12).padding(.bottom, 14)
         .frame(width: 400)
     }
 

@@ -1490,6 +1490,9 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         }
         let state: [String: Any] = ["inCall": m.inCall, "muted": m.muted, "phase": "\(m.phase)",
                                     "heard": String(m.heard.suffix(160)), "say": String(m.say.prefix(160)),
+                                    "speaking": m.light.speaking, "preparing": m.light.preparing,
+                                    "working": m.light.working, "level": Double((m.light.energy * 100).rounded() / 100),
+                                    "visible": m.light.visible,
                                     "since": m.inCall ? Int(m.callStart.timeIntervalSince1970) : 0]
         guard let d = try? JSONSerialization.data(withJSONObject: state, options: .sortedKeys),
               let line = String(data: d, encoding: .utf8),
@@ -1505,16 +1508,37 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
     func toggleMute() {
         m.muted.toggle()
         if m.muted {
+            // Silenciar só cala a voz e o microfone. O pedido em curso, as ações e a fila seguem.
+            // A fase não volta a «a ouvir» se estava a pensar ou a responder: o texto e o cartão ficam.
             tick?.invalidate()
             ear.stop()
-            shutUp()
-            m.heard = ""
-            m.status = "Em silêncio"
-            m.phase = .listening
+            barge = false
+            hushOutput()
+            if m.phase == .listening {
+                m.heard = ""
+                m.status = "Em silêncio"
+            } else if m.status.isEmpty {
+                m.status = "Em silêncio"
+            }
         } else {
-            m.status = ""
-            listen(fresh: false)
+            if m.status == "Em silêncio" { m.status = "" }
+            // Se ainda está a pensar ou a mostrar a resposta, não recomeça a ouvir por cima.
+            if m.phase == .listening { listen(fresh: false) }
         }
+    }
+
+    /// Cala só o que está a sair pelos altifalantes, sem cancelar o pedido.
+    func hushOutput() {
+        speakTurn += 1
+        mouthTimer?.invalidate()
+        mouth?.stop()
+        mouth = nil
+        ear.hush()
+        voice.stopSpeaking(at: .immediate)
+        talking = false
+        m.light.speaking = false
+        m.light.preparing = false
+        unduck()
     }
 
     var isOpen: Bool { panel?.isVisible == true && (panel?.alphaValue ?? 0) > 0.01 }
@@ -2034,6 +2058,16 @@ final class Farol: NSObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate 
         shutUp()
         listenAfter = thenListen
         guard !text.isEmpty else { afterSpeech(); return }
+        if m.muted {
+            // Em silêncio a resposta fica em texto e cartão; só a voz é suprimida.
+            m.phase = .answer
+            talking = false
+            m.light.speaking = false
+            m.light.preparing = false
+            flog("voz: em silêncio, resposta só em texto")
+            afterSpeech()
+            return
+        }
         talking = true
         m.light.preparing = true
         duck()

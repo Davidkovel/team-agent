@@ -24,7 +24,6 @@ cp build/icon_512.png  build/AppIcon.iconset/icon_512x512.png
 cp build/icon_1024.png build/AppIcon.iconset/icon_512x512@2x.png
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp ../widget/team_widget/assets/farol-idle-black.png "$APP/Contents/Resources/farol-robo.png"
-cp ../frontend/hub/leow/leow-round.png "$APP/Contents/Resources/leow-round.png"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>

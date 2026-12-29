@@ -2175,7 +2175,7 @@ async def brief(user: User = Depends(current_user), db: AsyncSession = Depends(g
 
 @router.get("/farol/call", dependencies=[Depends(only_local)])
 async def call_state(user: User = Depends(current_user)):
-    """Estado da chamada que a app do Mac escreve em ~/.team-agent/farol/call.json, para o avatar Léow do painel."""
+    """Estado da chamada que a app do Mac escreve em ~/.team-agent/farol/call.json, para o reator do painel."""
     await _owner(user)
     path = Path.home() / ".team-agent" / "farol" / "call.json"
     try:

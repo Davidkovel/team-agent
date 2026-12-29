@@ -481,12 +481,12 @@ struct FOrbMini: View {
                 let isSpeaking = light.speaking
 
                 // Estados do orbe (inspirado no OpenJarvis): idle teal, ouvir azul-ciano, pensar/ação anel vermelho-âmbar, falar ciano luminoso
-                let coreCol: Color = muted ? Color.white.opacity(0.35)
+                let coreCol: Color = muted && !isWorking ? Color.white.opacity(0.35)
                     : isWorking ? Color(red: 0.96, green: 0.36, blue: 0.24)
                     : isSpeaking ? Color(red: 0.88, green: 0.97, blue: 1.0)
                     : idle ? Color(red: 0.14, green: 0.78, blue: 0.82)
                     : Color(red: 0.28, green: 0.72, blue: 1.0)
-                let ringCol: Color = muted ? Color.white.opacity(0.22)
+                let ringCol: Color = muted && !isWorking ? Color.white.opacity(0.22)
                     : isWorking ? Color(red: 0.98, green: 0.28, blue: 0.20)
                     : isSpeaking ? Color(red: 0.45, green: 0.90, blue: 1.0)
                     : idle ? Color(red: 0.18, green: 0.84, blue: 0.86)
